@@ -1,0 +1,69 @@
+using KHvision.Core.Models;
+
+namespace KHvision.Core.Interfaces;
+
+/// <summary>
+/// Contratto del motore di commutazione e compositing video GPU (Preview / Program + Output Live).
+/// Privo di qualsiasi dipendenza da framework UI o librerie grafiche OS-specifiche.
+/// </summary>
+public interface IVideoSwitcherEngine : IDisposable
+{
+    InputSource? PreviewSource { get; }
+    InputSource? ProgramSource { get; }
+    InputSource? OutgoingProgramSource { get; }
+
+    /// <summary>
+    /// Avanzamento della transizione attiva (0.0 .. 1.0). Vale 1.0 a riposo.
+    /// </summary>
+    double TransitionProgress { get; }
+
+    bool IsTransitioning { get; }
+    bool IsFadeToBlack { get; }
+
+    /// <summary>
+    /// Opacità corrente dell'oscuramento Fade to Black (0.0 = visibile, 1.0 = nero pieno).
+    /// </summary>
+    double FadeToBlackAmount { get; }
+
+    int PreviewFrameWidth { get; }
+    int PreviewFrameHeight { get; }
+
+    EngineTelemetry Telemetry { get; }
+    string EngineStatusText { get; }
+
+    void Initialize(InputSource initialPreview, InputSource initialProgram);
+    void Start();
+    void Stop();
+
+    void SetPreview(InputSource source);
+    void Cut();
+    void StartFade(int durationMs);
+    void ToggleFadeToBlack(int durationMs = 350);
+
+    /// <summary>
+    /// Collega l'handle Win32 (HWND) dedicato all'uscita fullscreen SwapChain zero-copy.
+    /// </summary>
+    void AttachOutputWindow(nint hwnd, int width, int height);
+
+    /// <summary>
+    /// Ridimensiona la SwapChain dell'uscita fullscreen in seguito a cambio risoluzione o monitor.
+    /// </summary>
+    void ResizeOutputWindow(int width, int height);
+
+    /// <summary>
+    /// Scollega e rilascia in modo deterministico tutte le risorse GPU legate alla OutputWindow.
+    /// </summary>
+    void DetachOutputWindow();
+
+    /// <summary>
+    /// Copia il frame di anteprima PVW in un buffer BGRA32 preallocato dalla UI senza allocazioni.
+    /// Restituisce false se non è disponibile un frame più recente di <paramref name="lastSequence"/>.
+    /// </summary>
+    bool TryCopyPreviewFrame(Span<byte> destinationBgra, ref long lastSequence, out PreviewFrameData frameInfo);
+
+    /// <summary>
+    /// Copia il frame di anteprima PGM in un buffer BGRA32 preallocato dalla UI senza allocazioni.
+    /// Restituisce false se non è disponibile un frame più recente di <paramref name="lastSequence"/>.
+    /// </summary>
+    bool TryCopyProgramFrame(Span<byte> destinationBgra, ref long lastSequence, out PreviewFrameData frameInfo);
+}

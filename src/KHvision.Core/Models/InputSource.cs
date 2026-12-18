@@ -1,0 +1,19 @@
+using KHvision.Core.Enums;
+
+namespace KHvision.Core.Models;
+
+/// <summary>
+/// Rappresenta una sorgente di ingresso configurata nello switcher.
+/// </summary>
+public sealed record InputSource
+{
+    public required string Id { get; init; }
+    public required int SlotNumber { get; init; }
+    public required string Name { get; init; }
+    public required string ShortTag { get; init; }
+    public required string TechnicalSpec { get; init; }
+    public required SourceKind Kind { get; init; }
+    public required bool HasAudio { get; init; }
+    public bool IsSystemSource { get; init; }
+    public double AudioSeed { get; init; }
+}

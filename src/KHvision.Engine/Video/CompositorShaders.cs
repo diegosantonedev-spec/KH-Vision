@@ -1,0 +1,159 @@
+using System.Runtime.InteropServices;
+using Vortice.D3DCompiler;
+using Vortice.Direct3D11;
+
+namespace KHvision.Engine.Video;
+
+/// <summary>
+/// Parametri del Pixel Shader Compositor allineati a 16 byte (3 x float4 = 48 byte).
+/// </summary>
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+internal struct CompositorConstantBuffer
+{
+    public float MixFactor;
+    public float FtbAmount;
+    public float SyncCursorPos;
+    public float SourceAIsTestBars;
+
+    public float SourceBIsTestBars;
+    public float DownscaleFilter;
+    public float InvTargetWidth;
+    public float InvTargetHeight;
+
+    // Rettangolo normalizzato [0..1] in cui mappare il frame 16:9 (letterbox/pillarbox su nero puro)
+    public float ContentLeft;
+    public float ContentTop;
+    public float ContentWidth;
+    public float ContentHeight;
+}
+
+/// <summary>
+/// Compila a runtime gli shader HLSL embedded (Vertex fullscreen triangle + Pixel Compositor & Present).
+/// </summary>
+internal static class CompositorShaders
+{
+    private const string HlslSource = """
+        Texture2D SourceA : register(t0);
+        Texture2D SourceB : register(t1);
+        SamplerState LinearSampler : register(s0);
+
+        cbuffer CompositorParams : register(b0)
+        {
+            float MixFactor;
+            float FtbAmount;
+            float SyncCursorPos;
+            float SourceAIsTestBars;
+
+            float SourceBIsTestBars;
+            float DownscaleFilter;
+            float InvTargetWidth;
+            float InvTargetHeight;
+
+            float4 ContentRect; // x=left, y=top, z=width, w=height
+        };
+
+        struct VSOut
+        {
+            float4 Pos : SV_POSITION;
+            float2 UV  : TEXCOORD0;
+        };
+
+        // Fullscreen triangle senza vertex buffer (3 vertici da SV_VertexID)
+        VSOut VSMain(uint vertexId : SV_VertexID)
+        {
+            VSOut output;
+            float2 uv = float2((vertexId << 1) & 2, vertexId & 2);
+            output.UV = uv;
+            output.Pos = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, 0.0f, 1.0f);
+            return output;
+        }
+
+        float3 ApplyTestBarsSyncCursor(float3 color, float2 uv)
+        {
+            // Pista calibrata nella fascia inferiore di TEST BARS (x: 0.125..0.875, y: 0.9055..0.9388)
+            if (uv.x >= 0.125f && uv.x <= 0.875f && uv.y >= 0.9055f && uv.y <= 0.9388f)
+            {
+                float trackU = (uv.x - 0.125f) / 0.75f;
+                float dist = abs(trackU - SyncCursorPos);
+
+                // Cursore bianco nitido (largo ~2.6% della pista) + bordo anti-aliased
+                float halfWidth = 0.013f;
+                float cursorMask = 1.0f - smoothstep(halfWidth - 0.002f, halfWidth + 0.002f, dist);
+
+                // Traccia morbida discreta per percepire immediatamente il motion 60fps
+                float glowMask = exp(-dist * 24.0f) * 0.22f;
+
+                color = lerp(color, float3(0.95f, 0.96f, 0.98f), saturate(cursorMask + glowMask));
+            }
+            return color;
+        }
+
+        // Passaggio principale di compositing 1080p: CUT / FADE / FTB + cursore sync 60fps
+        float4 PSCompose(VSOut input) : SV_TARGET
+        {
+            float2 uv = input.UV;
+
+            float3 colA = SourceA.Sample(LinearSampler, uv).rgb;
+            if (SourceAIsTestBars > 0.5f)
+            {
+                colA = ApplyTestBarsSyncCursor(colA, uv);
+            }
+
+            float3 colB = SourceB.Sample(LinearSampler, uv).rgb;
+            if (SourceBIsTestBars > 0.5f)
+            {
+                colB = ApplyTestBarsSyncCursor(colB, uv);
+            }
+
+            float3 mixed = lerp(colA, colB, saturate(MixFactor));
+            mixed *= (1.0f - saturate(FtbAmount));
+
+            return float4(mixed, 1.0f);
+        }
+
+        // Passaggio di presentazione su SwapChain (aspect-ratio 16:9 letterbox/pillarbox)
+        // oppure downscale nitido 4-tap per anteprime UI 640x360
+        float4 PSPresent(VSOut input) : SV_TARGET
+        {
+            float2 uv = input.UV;
+
+            if (uv.x < ContentRect.x || uv.x > ContentRect.x + ContentRect.z ||
+                uv.y < ContentRect.y || uv.y > ContentRect.y + ContentRect.w)
+            {
+                return float4(0.0f, 0.0f, 0.0f, 1.0f);
+            }
+
+            float2 sampleUv = float2(
+                (uv.x - ContentRect.x) / max(ContentRect.z, 0.0001f),
+                (uv.y - ContentRect.y) / max(ContentRect.w, 0.0001f));
+
+            if (DownscaleFilter > 0.5f)
+            {
+                // Supersampling 4-tap bilineare per downscale pulito 1080p -> 360p senza Moire
+                float2 d = float2(InvTargetWidth * 0.35f, InvTargetHeight * 0.35f);
+                float3 c =
+                    SourceA.Sample(LinearSampler, sampleUv + float2(-d.x, -d.y)).rgb +
+                    SourceA.Sample(LinearSampler, sampleUv + float2( d.x, -d.y)).rgb +
+                    SourceA.Sample(LinearSampler, sampleUv + float2(-d.x,  d.y)).rgb +
+                    SourceA.Sample(LinearSampler, sampleUv + float2( d.x,  d.y)).rgb;
+                return float4(c * 0.25f, 1.0f);
+            }
+
+            return float4(SourceA.Sample(LinearSampler, sampleUv).rgb, 1.0f);
+        }
+        """;
+
+    public static (ID3D11VertexShader VertexShader, ID3D11PixelShader ComposeShader, ID3D11PixelShader PresentShader)
+        CompileAll(ID3D11Device device)
+    {
+        var vsBytecode = Compiler.Compile(HlslSource, "VSMain", "Compositor.hlsl", "vs_5_0");
+        var psComposeBytecode = Compiler.Compile(HlslSource, "PSCompose", "Compositor.hlsl", "ps_5_0");
+        var psPresentBytecode = Compiler.Compile(HlslSource, "PSPresent", "Compositor.hlsl", "ps_5_0");
+
+        var vs = device.CreateVertexShader(vsBytecode.Span);
+        var psCompose = device.CreatePixelShader(psComposeBytecode.Span);
+        var psPresent = device.CreatePixelShader(psPresentBytecode.Span);
+
+        return (vs, psCompose, psPresent);
+    }
+}

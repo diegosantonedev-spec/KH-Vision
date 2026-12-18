@@ -1,0 +1,613 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:KHvision.App.ViewModels"
+        xmlns:models="using:KHvision.Core.Models"
+        xmlns:controls="using:KHvision.App.Controls"
+        x:Class="KHvision.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="KHvision — Broadcast Control"
+        Width="1360"
+        Height="752"
+        MinWidth="1180"
+        MinHeight="670"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgMainBrush}">
+
+  <Grid RowDefinitions="40,*,24">
+
+    <!-- ===================================================================== -->
+    <!-- ROW 0: TOP BAR COMPATTA (40px)                                        -->
+    <!-- ===================================================================== -->
+    <Border Grid.Row="0"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="12,0">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+
+        <!-- Brand minimale + versione -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+          <Border Width="8" Height="8" CornerRadius="1" Background="{StaticResource ProgramRedBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="KHvision"
+                     FontSize="15"
+                     FontWeight="Bold"
+                     LetterSpacing="0.6"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     VerticalAlignment="Center" />
+          <Border Background="{StaticResource BgSurfaceBrush}"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="6,2"
+                  VerticalAlignment="Center">
+            <TextBlock Text="v0.2-dev"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="10"
+                       Foreground="{StaticResource TextSecondaryBrush}" />
+          </Border>
+        </StackPanel>
+
+        <!-- Controlli Monitor Output + OUTPUT LIVE -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+          <TextBlock Text="MONITOR OUTPUT"
+                     FontSize="10"
+                     FontWeight="SemiBold"
+                     LetterSpacing="0.8"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     VerticalAlignment="Center" />
+
+          <ComboBox Classes="bc-combo"
+                    Width="270"
+                    ItemsSource="{Binding AvailableMonitors}"
+                    SelectedItem="{Binding SelectedMonitor}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="models:MonitorInfo">
+                <TextBlock Text="{Binding DisplayLabel}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="11" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+
+          <Button Classes="bc-btn"
+                  Height="28"
+                  Padding="10,0"
+                  FontSize="11"
+                  Content="Aggiorna Monitor"
+                  Command="{Binding RefreshMonitorsCommand}" />
+
+          <Border Width="1" Height="20" Background="{StaticResource BorderBrush}" Margin="2,0" />
+
+          <ToggleButton Classes="bc-live-toggle"
+                        Height="28"
+                        MinWidth="156"
+                        IsChecked="{Binding IsOutputLive, Mode=TwoWay}">
+            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+              <Border Width="7"
+                      Height="7"
+                      CornerRadius="1"
+                      Background="{StaticResource TextPrimaryBrush}"
+                      VerticalAlignment="Center" />
+              <TextBlock Text="{Binding OutputLiveLabel}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="11"
+                         FontWeight="Bold"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
+        </StackPanel>
+
+      </Grid>
+    </Border>
+
+    <!-- ===================================================================== -->
+    <!-- ROW 1: CORPO REGIA (FASCIA SUPERIORE MONITOR + FASCIA INFERIORE DECK) -->
+    <!-- ===================================================================== -->
+    <Grid Grid.Row="1"
+          RowDefinitions="1.38*,8,1*"
+          Margin="8">
+
+      <!-- ................................................................... -->
+      <!-- FASCIA SUPERIORE: PREVIEW (PVW) | TRANSIZIONI | PROGRAM (PGM)       -->
+      <!-- ................................................................... -->
+      <Grid Grid.Row="0" ColumnDefinitions="*,8,164,8,*">
+
+        <!-- SINISTRA: MONITOR PREVIEW (PVW) + VU METER -->
+        <Border Grid.Column="0" Classes="pvw-panel">
+          <Grid RowDefinitions="26,*">
+            <!-- Header PVW verde -->
+            <Border Grid.Row="0"
+                    Background="{StaticResource PreviewGreenBgBrush}"
+                    BorderBrush="{StaticResource PreviewGreenBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="8,0">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Border Width="7" Height="7" CornerRadius="1" Background="{StaticResource PreviewGreenBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="PREVIEW (PVW)"
+                             FontSize="11"
+                             FontWeight="Bold"
+                             LetterSpacing="0.7"
+                             Foreground="{StaticResource PreviewGreenBrush}"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Grid.Column="2"
+                           Text="{Binding PreviewHeaderName}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="11"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}"
+                           VerticalAlignment="Center" />
+              </Grid>
+            </Border>
+
+            <!-- Video 16:9 + VU Meter Stereo -->
+            <Grid Grid.Row="1" ColumnDefinitions="*,6,56" Margin="6">
+              <Border Grid.Column="0"
+                      Background="#000000"
+                      BorderBrush="{StaticResource BorderSubtleBrush}"
+                      BorderThickness="1"
+                      CornerRadius="2">
+                <controls:BroadcastVideoSurface
+                    FrameBitmap="{Binding PreviewFrameBitmap}"
+                    FrameVersion="{Binding PreviewFrameVersion}"
+                    PrimarySource="{Binding PreviewSource}"
+                    IsThumbnail="False" />
+              </Border>
+              <controls:StereoVuMeter Grid.Column="2"
+                                      Levels="{Binding PreviewAudioLevels}" />
+            </Grid>
+          </Grid>
+        </Border>
+
+        <!-- CENTRO: COLONNA TRANSIZIONI (CUT / FADE / DURATA / FTB) -->
+        <Border Grid.Column="2" Classes="deck-panel">
+          <Grid RowDefinitions="26,*,Auto">
+            <Border Grid.Row="0"
+                    Background="{StaticResource BgMainBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="8,0">
+              <TextBlock Text="TRANSITIONS"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         LetterSpacing="0.9"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+            </Border>
+
+            <!-- CUT + FADE + Durata -->
+            <StackPanel Grid.Row="1" Margin="8,10,8,8" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="bc-transition"
+                      Content="CUT"
+                      Height="44"
+                      Command="{Binding CutCommand}" />
+
+              <StackPanel Spacing="4">
+                <Button Classes="bc-transition"
+                        Classes.active-fade="{Binding IsTransitioning}"
+                        Content="FADE"
+                        Height="44"
+                        Command="{Binding FadeCommand}" />
+
+                <!-- Indicatore avanzamento dissolvenza -->
+                <ProgressBar Minimum="0"
+                             Maximum="1"
+                             Value="{Binding TransitionProgress}"
+                             Height="3"
+                             CornerRadius="1"
+                             Background="{StaticResource BgMainBrush}"
+                             Foreground="{StaticResource ProgramRedBrush}" />
+              </StackPanel>
+
+              <StackPanel Spacing="4" Margin="0,2,0,0">
+                <TextBlock Text="FADE DURATION"
+                           FontSize="9"
+                           FontWeight="SemiBold"
+                           LetterSpacing="0.7"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           HorizontalAlignment="Center" />
+                <Grid ColumnDefinitions="*,3,*,3,*">
+                  <Button Grid.Column="0"
+                          Classes="bc-seg"
+                          Classes.selected="{Binding IsFade300Selected}"
+                          Content="300"
+                          Command="{Binding SetFadeDurationCommand}"
+                          CommandParameter="300" />
+                  <Button Grid.Column="2"
+                          Classes="bc-seg"
+                          Classes.selected="{Binding IsFade500Selected}"
+                          Content="500"
+                          Command="{Binding SetFadeDurationCommand}"
+                          CommandParameter="500" />
+                  <Button Grid.Column="4"
+                          Classes="bc-seg"
+                          Classes.selected="{Binding IsFade1000Selected}"
+                          Content="1000"
+                          Command="{Binding SetFadeDurationCommand}"
+                          CommandParameter="1000" />
+                </Grid>
+                <TextBlock Text="ms"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           HorizontalAlignment="Center" />
+              </StackPanel>
+            </StackPanel>
+
+            <!-- Emergenza FTB -->
+            <Border Grid.Row="2"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="8">
+              <Button Classes="bc-ftb"
+                      Classes.ftb-active="{Binding IsFadeToBlack}"
+                      Classes.ftb-blink="{Binding IsFtbBlinkLit}"
+                      Height="42"
+                      Command="{Binding ToggleFtbCommand}">
+                <StackPanel HorizontalAlignment="Center" Spacing="1">
+                  <TextBlock Text="FTB"
+                             FontSize="13"
+                             FontWeight="Bold"
+                             HorizontalAlignment="Center" />
+                  <TextBlock Text="FADE TO BLACK"
+                             FontSize="8.5"
+                             LetterSpacing="0.5"
+                             HorizontalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </Border>
+          </Grid>
+        </Border>
+
+        <!-- DESTRA: MONITOR PROGRAM (PGM) + VU METER -->
+        <Border Grid.Column="4" Classes="pgm-panel">
+          <Grid RowDefinitions="26,*">
+            <!-- Header PGM rosso -->
+            <Border Grid.Row="0"
+                    Background="{StaticResource ProgramRedBgBrush}"
+                    BorderBrush="{StaticResource ProgramRedBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="8,0">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Border Width="7" Height="7" CornerRadius="1" Background="{StaticResource ProgramRedBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="PROGRAM (PGM)"
+                             FontSize="11"
+                             FontWeight="Bold"
+                             LetterSpacing="0.7"
+                             Foreground="{StaticResource ProgramRedBrush}"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding ProgramHeaderName}"
+                             FontFamily="{StaticResource MonoFont}"
+                             FontSize="11"
+                             FontWeight="Bold"
+                             Foreground="{StaticResource TextPrimaryBrush}"
+                             VerticalAlignment="Center" />
+                  <Border Background="{StaticResource ProgramRedBrush}"
+                          CornerRadius="2"
+                          Padding="5,1"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ProgramStateBadge}"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="9.5"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFF" />
+                  </Border>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- Video 16:9 sincronizzato con OutputWindow + VU Meter Stereo -->
+            <Grid Grid.Row="1" ColumnDefinitions="*,6,56" Margin="6">
+              <Border Grid.Column="0"
+                      Background="#000000"
+                      BorderBrush="{StaticResource BorderSubtleBrush}"
+                      BorderThickness="1"
+                      CornerRadius="2">
+                <controls:BroadcastVideoSurface
+                    FrameBitmap="{Binding ProgramFrameBitmap}"
+                    FrameVersion="{Binding ProgramFrameVersion}"
+                    PrimarySource="{Binding ProgramSource}"
+                    IsThumbnail="False" />
+              </Border>
+              <controls:StereoVuMeter Grid.Column="2"
+                                      Levels="{Binding ProgramAudioLevels}" />
+            </Grid>
+          </Grid>
+        </Border>
+
+      </Grid>
+
+      <!-- ................................................................... -->
+      <!-- FASCIA INFERIORE: DECK SORGENTI (70%) + MIXER AUDIO (30%)           -->
+      <!-- ................................................................... -->
+      <Grid Grid.Row="2" ColumnDefinitions="7*,8,3*">
+
+        <!-- SINISTRA (70%): DECK SORGENTI INPUT -->
+        <Border Grid.Column="0" Classes="deck-panel">
+          <Grid RowDefinitions="30,*">
+            <Border Grid.Row="0"
+                    Background="{StaticResource BgMainBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="10,0">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Text="INPUT SOURCES"
+                             FontSize="10.5"
+                             FontWeight="Bold"
+                             LetterSpacing="0.8"
+                             Foreground="{StaticResource TextPrimaryBrush}" />
+                  <TextBlock Text="Click per instradare in PREVIEW"
+                             FontSize="10.5"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                </StackPanel>
+
+                <Button Grid.Column="2"
+                        Classes="bc-btn"
+                        Height="22"
+                        Padding="8,0"
+                        FontSize="10.5"
+                        Content="+ Aggiungi Sorgente"
+                        Command="{Binding AddSourcePlaceholderCommand}" />
+              </Grid>
+            </Border>
+
+            <ItemsControl Grid.Row="1"
+                          ItemsSource="{Binding Sources}"
+                          Margin="4">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <UniformGrid Columns="4" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:SourceTileViewModel">
+                  <Button Classes="bc-source-tile"
+                          Classes.is-preview="{Binding IsPreview}"
+                          Classes.is-program="{Binding IsProgram}"
+                          Margin="4"
+                          Command="{Binding SelectPreviewCommand}">
+                    <Grid RowDefinitions="*,36">
+                      <!-- Mini preview 16:9 -->
+                      <Border Grid.Row="0" Background="#000000" Margin="4,4,4,0" CornerRadius="1">
+                        <controls:BroadcastVideoSurface
+                            PrimarySource="{Binding Source}"
+                            IsThumbnail="True" />
+                      </Border>
+
+                      <!-- Footer tile con indice, nome, tag sistema e tally -->
+                      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="6,4,6,4" VerticalAlignment="Center">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding SlotIndexLabel}"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   FontSize="10"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="0,0,5,0"
+                                   VerticalAlignment="Center" />
+
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding Name}"
+                                   FontSize="11"
+                                   FontWeight="Bold"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                   VerticalAlignment="Center" />
+
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                          <Border IsVisible="{Binding IsSystemSource}"
+                                  Background="{StaticResource BgMainBrush}"
+                                  BorderBrush="{StaticResource BorderBrush}"
+                                  BorderThickness="1"
+                                  CornerRadius="2"
+                                  Padding="4,1">
+                            <TextBlock Text="SYS"
+                                       FontFamily="{StaticResource MonoFont}"
+                                       FontSize="8"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                          </Border>
+                          <Border IsVisible="{Binding IsPreview}"
+                                  Background="{StaticResource PreviewGreenBrush}"
+                                  CornerRadius="2"
+                                  Padding="4,1">
+                            <TextBlock Text="PVW"
+                                       FontFamily="{StaticResource MonoFont}"
+                                       FontSize="8.5"
+                                       FontWeight="Bold"
+                                       Foreground="#111214" />
+                          </Border>
+                          <Border IsVisible="{Binding IsProgram}"
+                                  Background="{StaticResource ProgramRedBrush}"
+                                  CornerRadius="2"
+                                  Padding="4,1">
+                            <TextBlock Text="PGM"
+                                       FontFamily="{StaticResource MonoFont}"
+                                       FontSize="8.5"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF" />
+                          </Border>
+                        </StackPanel>
+                      </Grid>
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Grid>
+        </Border>
+
+        <!-- DESTRA (30%): MIXER AUDIO ESSENZIALE (PVW CUE / PGM MASTER) -->
+        <Border Grid.Column="2" Classes="deck-panel">
+          <Grid RowDefinitions="30,*">
+            <Border Grid.Row="0"
+                    Background="{StaticResource BgMainBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="10,0">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0"
+                           Text="AUDIO MIXER"
+                           FontSize="10.5"
+                           FontWeight="Bold"
+                           LetterSpacing="0.8"
+                           Foreground="{StaticResource TextPrimaryBrush}"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1"
+                           Text="CUE / MASTER"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="10"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+              </Grid>
+            </Border>
+
+            <Grid Grid.Row="1" ColumnDefinitions="*,8,*" Margin="8">
+
+              <!-- STRIP 1: PVW (CUE) -->
+              <Border Grid.Column="0"
+                      Background="{StaticResource BgMainBrush}"
+                      BorderBrush="{StaticResource BorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="2"
+                      Padding="8,6">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
+                    <Border Width="6" Height="6" CornerRadius="1" Background="{StaticResource PreviewGreenBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="PVW · CUE"
+                               FontSize="10.5"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource PreviewGreenBrush}" />
+                  </StackPanel>
+
+                  <TextBlock Grid.Row="1"
+                             Text="{Binding PreviewAudioStrip.VolumeDbText}"
+                             FontFamily="{StaticResource MonoFont}"
+                             FontSize="10.5"
+                             Foreground="{StaticResource TextPrimaryBrush}"
+                             HorizontalAlignment="Center"
+                             Margin="0,3,0,4" />
+
+                  <Slider Grid.Row="2"
+                          Classes="bc-fader"
+                          Orientation="Vertical"
+                          Minimum="0"
+                          Maximum="100"
+                          Value="{Binding PreviewAudioStrip.VolumePercent, Mode=TwoWay}" />
+
+                  <Grid Grid.Row="3" ColumnDefinitions="*,4,*" Margin="0,6,0,0">
+                    <ToggleButton Grid.Column="0"
+                                  Classes="bc-mixer-btn mute-btn"
+                                  Content="MUTE"
+                                  IsChecked="{Binding PreviewAudioStrip.IsMuted, Mode=TwoWay}" />
+                    <ToggleButton Grid.Column="2"
+                                  Classes="bc-mixer-btn afv-btn"
+                                  Content="AFV"
+                                  IsChecked="{Binding PreviewAudioStrip.AudioFollowsVideo, Mode=TwoWay}" />
+                  </Grid>
+                </Grid>
+              </Border>
+
+              <!-- STRIP 2: PGM (MASTER) -->
+              <Border Grid.Column="2"
+                      Background="{StaticResource BgMainBrush}"
+                      BorderBrush="{StaticResource BorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="2"
+                      Padding="8,6">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
+                    <Border Width="6" Height="6" CornerRadius="1" Background="{StaticResource ProgramRedBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="PGM · MASTER"
+                               FontSize="10.5"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource ProgramRedBrush}" />
+                  </StackPanel>
+
+                  <TextBlock Grid.Row="1"
+                             Text="{Binding ProgramAudioStrip.VolumeDbText}"
+                             FontFamily="{StaticResource MonoFont}"
+                             FontSize="10.5"
+                             Foreground="{StaticResource TextPrimaryBrush}"
+                             HorizontalAlignment="Center"
+                             Margin="0,3,0,4" />
+
+                  <Slider Grid.Row="2"
+                          Classes="bc-fader"
+                          Orientation="Vertical"
+                          Minimum="0"
+                          Maximum="100"
+                          Value="{Binding ProgramAudioStrip.VolumePercent, Mode=TwoWay}" />
+
+                  <Grid Grid.Row="3" ColumnDefinitions="*,4,*" Margin="0,6,0,0">
+                    <ToggleButton Grid.Column="0"
+                                  Classes="bc-mixer-btn mute-btn"
+                                  Content="MUTE"
+                                  IsChecked="{Binding ProgramAudioStrip.IsMuted, Mode=TwoWay}" />
+                    <ToggleButton Grid.Column="2"
+                                  Classes="bc-mixer-btn afv-btn"
+                                  Content="AFV"
+                                  IsChecked="{Binding ProgramAudioStrip.AudioFollowsVideo, Mode=TwoWay}" />
+                  </Grid>
+                </Grid>
+              </Border>
+
+            </Grid>
+          </Grid>
+        </Border>
+
+      </Grid>
+
+    </Grid>
+
+    <!-- ===================================================================== -->
+    <!-- ROW 2: BOTTOM STATUS BAR (24px)                                       -->
+    <!-- ===================================================================== -->
+    <Border Grid.Row="2"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="10,0">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Border Width="6" Height="6" CornerRadius="1" Background="{StaticResource PreviewGreenBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding TelemetryStatusText}"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="10.5"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <TextBlock Grid.Column="1"
+                   Text="{Binding StatusMessage}"
+                   FontSize="10.5"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   TextTrimming="CharacterEllipsis"
+                   Margin="18,0"
+                   VerticalAlignment="Center" />
+
+        <TextBlock Grid.Column="2"
+                   Text="{Binding TargetOutputResolution}"
+                   FontFamily="{StaticResource MonoFont}"
+                   FontSize="10.5"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   Margin="0,0,14,0"
+                   VerticalAlignment="Center" />
+
+        <TextBlock Grid.Column="3"
+                   Text="{Binding ClockText}"
+                   FontFamily="{StaticResource MonoFont}"
+                   FontSize="10.5"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimaryBrush}"
+                   VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+  </Grid>
+
+</Window>

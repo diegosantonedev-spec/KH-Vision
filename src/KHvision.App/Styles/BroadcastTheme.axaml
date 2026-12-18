@@ -1,0 +1,341 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <Styles.Resources>
+    <!-- Palette Broadcast Dark Matte -->
+    <Color x:Key="BgMainColor">#111214</Color>
+    <Color x:Key="BgPanelColor">#181A1E</Color>
+    <Color x:Key="BgSurfaceColor">#22252B</Color>
+    <Color x:Key="BgSurfaceHoverColor">#2B2F37</Color>
+    <Color x:Key="BgSurfacePressedColor">#1B1E23</Color>
+    <Color x:Key="BorderColor">#2E323B</Color>
+    <Color x:Key="BorderSubtleColor">#242830</Color>
+
+    <Color x:Key="TextPrimaryColor">#E6E8EC</Color>
+    <Color x:Key="TextSecondaryColor">#8E95A2</Color>
+
+    <!-- Colori Semantici Broadcast -->
+    <Color x:Key="PreviewGreenColor">#22C55E</Color>
+    <Color x:Key="PreviewGreenBgColor">#132A1C</Color>
+    <Color x:Key="ProgramRedColor">#EF4444</Color>
+    <Color x:Key="ProgramRedBgColor">#351618</Color>
+    <Color x:Key="WarningAmberColor">#F59E0B</Color>
+    <Color x:Key="WarningAmberBgColor">#35250D</Color>
+
+    <SolidColorBrush x:Key="BgMainBrush" Color="{StaticResource BgMainColor}" />
+    <SolidColorBrush x:Key="BgPanelBrush" Color="{StaticResource BgPanelColor}" />
+    <SolidColorBrush x:Key="BgSurfaceBrush" Color="{StaticResource BgSurfaceColor}" />
+    <SolidColorBrush x:Key="BgSurfaceHoverBrush" Color="{StaticResource BgSurfaceHoverColor}" />
+    <SolidColorBrush x:Key="BgSurfacePressedBrush" Color="{StaticResource BgSurfacePressedColor}" />
+    <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}" />
+    <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderSubtleColor}" />
+
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
+
+    <SolidColorBrush x:Key="PreviewGreenBrush" Color="{StaticResource PreviewGreenColor}" />
+    <SolidColorBrush x:Key="PreviewGreenBgBrush" Color="{StaticResource PreviewGreenBgColor}" />
+    <SolidColorBrush x:Key="ProgramRedBrush" Color="{StaticResource ProgramRedColor}" />
+    <SolidColorBrush x:Key="ProgramRedBgBrush" Color="{StaticResource ProgramRedBgColor}" />
+    <SolidColorBrush x:Key="WarningAmberBrush" Color="{StaticResource WarningAmberColor}" />
+    <SolidColorBrush x:Key="WarningAmberBgBrush" Color="{StaticResource WarningAmberBgColor}" />
+
+    <FontFamily x:Key="UiFont">avares://Avalonia.Fonts.Inter/Assets#Inter, Segoe UI, Arial</FontFamily>
+    <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas, Courier New, Monospace</FontFamily>
+  </Styles.Resources>
+
+  <!-- Base Window -->
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+
+  <!-- Panel Containers -->
+  <Style Selector="Border.deck-panel">
+    <Setter Property="Background" Value="{StaticResource BgPanelBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+  </Style>
+
+  <Style Selector="Border.pvw-panel">
+    <Setter Property="Background" Value="{StaticResource BgPanelBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+  </Style>
+
+  <Style Selector="Border.pgm-panel">
+    <Setter Property="Background" Value="{StaticResource BgPanelBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+  </Style>
+
+  <!-- Flat Broadcast Button -->
+  <Style Selector="Button.bc-btn">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="10,5" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="BorderBrush" Value="#434957" />
+  </Style>
+  <Style Selector="Button.bc-btn:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfacePressedBrush}" />
+  </Style>
+
+  <!-- Transition Action Buttons (CUT / FADE) -->
+  <Style Selector="Button.bc-transition">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="#3A3F4B" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Padding" Value="8,10" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-transition:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="BorderBrush" Value="#555D6E" />
+  </Style>
+  <Style Selector="Button.bc-transition:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfacePressedBrush}" />
+  </Style>
+  <Style Selector="Button.bc-transition.active-fade">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- Duration Selector Segment Buttons -->
+  <Style Selector="Button.bc-seg">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="4,4" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-seg:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.bc-seg.selected">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+
+  <!-- FTB Emergency Button -->
+  <Style Selector="Button.bc-ftb">
+    <Setter Property="Background" Value="#1C1914" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderBrush" Value="#5A4218" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Padding" Value="8,9" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-ftb:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#2A2216" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Button.bc-ftb.ftb-active">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Button.bc-ftb.ftb-blink">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderBrush" Value="#FCD34D" />
+    <Setter Property="Foreground" Value="#111214" />
+  </Style>
+
+  <!-- OUTPUT LIVE ToggleButton -->
+  <Style Selector="ToggleButton.bc-live-toggle">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ToggleButton.bc-live-toggle:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="BorderBrush" Value="#4B5263" />
+  </Style>
+  <Style Selector="ToggleButton.bc-live-toggle:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBrush}" />
+    <Setter Property="BorderBrush" Value="#F87171" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="ToggleButton.bc-live-toggle:checked:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#DC2626" />
+    <Setter Property="BorderBrush" Value="#FCA5A5" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- Mixer Small Toggle Buttons (MUTE / AFV) -->
+  <Style Selector="ToggleButton.bc-mixer-btn">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ToggleButton.bc-mixer-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.bc-mixer-btn.mute-btn:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderBrush" Value="#FCD34D" />
+    <Setter Property="Foreground" Value="#111214" />
+  </Style>
+  <Style Selector="ToggleButton.bc-mixer-btn.afv-btn:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+
+  <!-- Source Tile Button -->
+  <Style Selector="Button.bc-source-tile">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-source-tile:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+  </Style>
+  <Style Selector="Button.bc-source-tile.is-preview">
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Button.bc-source-tile.is-program">
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+
+  <!-- Compact Broadcast ComboBox -->
+  <Style Selector="ComboBox.bc-combo">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Padding" Value="8,3,6,3" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+
+  <!-- Vertical Broadcast Audio Fader Slider -->
+  <Style Selector="Slider.bc-fader:vertical">
+    <Setter Property="MinWidth" Value="30" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Background="Transparent">
+          <!-- Fader Track Groove -->
+          <Border Width="4"
+                  HorizontalAlignment="Center"
+                  Margin="0,6"
+                  Background="#0B0C0E"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="1" />
+
+          <Track Name="PART_Track"
+                 Orientation="Vertical"
+                 Minimum="{TemplateBinding Minimum}"
+                 Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}"
+                 IsDirectionReversed="False">
+            <Track.DecreaseButton>
+              <RepeatButton Name="PART_DecreaseButton"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Stretch"
+                            Width="6">
+                <RepeatButton.Template>
+                  <ControlTemplate>
+                    <Border Background="#2E6F49" Width="2" HorizontalAlignment="Center" Margin="0,0,0,6" />
+                  </ControlTemplate>
+                </RepeatButton.Template>
+              </RepeatButton>
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton Name="PART_IncreaseButton"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Stretch" />
+            </Track.IncreaseButton>
+            <Track.Thumb>
+              <Thumb Width="24" Height="14">
+                <Thumb.Template>
+                  <ControlTemplate>
+                    <Border Background="#3A3F4B"
+                            BorderBrush="#677084"
+                            BorderThickness="1"
+                            CornerRadius="2">
+                      <Border Height="2"
+                              Margin="3,0"
+                              VerticalAlignment="Center"
+                              Background="#E6E8EC" />
+                    </Border>
+                  </ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+          </Track>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+</Styles>
