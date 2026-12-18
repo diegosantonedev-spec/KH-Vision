@@ -33,7 +33,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private const int DxgiErrorDeviceHung = unchecked((int)0x887A0006);
     private const int DxgiErrorDeviceReset = unchecked((int)0x887A0007);
     private const int DxgiStatusOccluded = 0x087A0001;
-    private const int BaseCompositorTextureCount = 10; // 2 system + 2 canvas RT + 2 preview RT + 4 staging
+    private const int BaseCompositorTextureCount = 12; // 2 system + 2 canvas RT + 2 preview RT + 4 staging + 2 DSK/Timer overlay
 
     private readonly IAudioEngine? _audioEngine;
     private readonly IAppLogger _logger;
@@ -57,11 +57,12 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private readonly ID3D11SamplerState _linearSampler;
     private readonly ID3D11RasterizerState _rasterizerState;
 
-    // Texture GPU di sistema 1920x1080
+    // Texture GPU di sistema 1920x1080 + Downstream Keyer (DSK) & Timer Overlay
     private readonly ID3D11Texture2D _safeSlateTexture;
     private readonly ID3D11ShaderResourceView _safeSlateSrv;
     private readonly ID3D11Texture2D _testBarsTexture;
     private readonly ID3D11ShaderResourceView _testBarsSrv;
+    private readonly DskOverlayRenderer _dskRenderer;
 
     // Registro thread-safe delle sorgenti utente dinamiche (Immagini + Video FFmpeg + Finestre WGC)
     private readonly Dictionary<string, DynamicSourceEntry> _dynamicSources = new(StringComparer.Ordinal);
@@ -124,6 +125,13 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private double _ftbDurationSeconds = 0.35;
     private double _syncPhaseSeconds;
 
+    // Stato Downstream Keyer (DSK) indipendente & overlay KH Timer protetto da _stateLock
+    private DskState _dskState = DskState.Default;
+    private double _dskFadeProgress;
+    private double _dskFadeTarget;
+    private double _dskFadeDurationSeconds = 0.35;
+    private KhTimerState _khTimerState = KhTimerState.Disconnected;
+
     // Telemetria thread-safe
     private EngineTelemetry _telemetry;
 
@@ -174,6 +182,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
         (_safeSlateTexture, _safeSlateSrv) = SystemTextureGenerator.CreateSafeSlateTexture(device);
         (_testBarsTexture, _testBarsSrv) = SystemTextureGenerator.CreateTestBarsTexture(device);
+        _dskRenderer = new DskOverlayRenderer(device);
 
         (_pvwRt, _pvwRtv, _pvwSrv) = CreateRenderTargetWithSrv(device, CanvasWidth, CanvasHeight);
         (_pgmRt, _pgmRtv, _pgmSrv) = CreateRenderTargetWithSrv(device, CanvasWidth, CanvasHeight);
@@ -231,6 +240,107 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     public double FadeToBlackAmount
     {
         get { lock (_stateLock) return _fadeToBlackAmount; }
+    }
+
+    public DskState CurrentDskState
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                bool transitioning = Math.Abs(_dskFadeProgress - _dskFadeTarget) > 0.0005;
+                return _dskState with
+                {
+                    FadeProgress = _dskFadeProgress,
+                    IsTransitioning = transitioning
+                };
+            }
+        }
+    }
+
+    public void UpdateDskState(DskState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        lock (_stateLock)
+        {
+            int clampedMs = Math.Clamp(state.FadeDurationMs, 50, 3000);
+            _dskFadeDurationSeconds = clampedMs / 1000.0;
+            _dskFadeTarget = state.IsOnAir ? 1.0 : 0.0;
+            bool transitioning = Math.Abs(_dskFadeProgress - _dskFadeTarget) > 0.0005;
+
+            _dskState = state with
+            {
+                FadeDurationMs = clampedMs,
+                FadeProgress = _dskFadeProgress,
+                IsTransitioning = transitioning
+            };
+        }
+    }
+
+    public void ToggleDskOnAir(int? durationMs = null)
+    {
+        lock (_stateLock)
+        {
+            if (durationMs.HasValue)
+            {
+                int clampedMs = Math.Clamp(durationMs.Value, 50, 3000);
+                _dskFadeDurationSeconds = clampedMs / 1000.0;
+                _dskState = _dskState with { FadeDurationMs = clampedMs };
+            }
+
+            bool nextOnAir = !_dskState.IsOnAir;
+            _dskFadeTarget = nextOnAir ? 1.0 : 0.0;
+            bool transitioning = Math.Abs(_dskFadeProgress - _dskFadeTarget) > 0.0005;
+
+            _dskState = _dskState with
+            {
+                IsOnAir = nextOnAir,
+                IsTransitioning = transitioning,
+                FadeProgress = _dskFadeProgress
+            };
+        }
+    }
+
+    public void SetDskFadeDuration(int durationMs)
+    {
+        int clampedMs = Math.Clamp(durationMs, 50, 3000);
+        lock (_stateLock)
+        {
+            _dskFadeDurationSeconds = clampedMs / 1000.0;
+            _dskState = _dskState with { FadeDurationMs = clampedMs };
+        }
+    }
+
+    public bool SetDskLogoImage(string? imagePath, out string? errorMessage)
+    {
+        if (!_dskRenderer.TryPreloadCustomLogo(imagePath, out errorMessage))
+        {
+            _logger.Warn("DSK", errorMessage ?? "Errore caricamento logo evento DSK");
+            return false;
+        }
+
+        lock (_stateLock)
+        {
+            var updatedLogo = _dskState.Logo with
+            {
+                ImagePath = string.IsNullOrWhiteSpace(imagePath) ? null : imagePath,
+                UseOfficialBrandLogo = string.IsNullOrWhiteSpace(imagePath) && _dskState.Logo.UseOfficialBrandLogo
+            };
+            _dskState = _dskState with { Logo = updatedLogo };
+        }
+
+        _logger.Info("DSK", string.IsNullOrWhiteSpace(imagePath) ? "Logo DSK rimosso" : $"Logo DSK caricato: '{imagePath}'");
+        return true;
+    }
+
+    public void UpdateKhTimerOverlayState(KhTimerState timerState)
+    {
+        ArgumentNullException.ThrowIfNull(timerState);
+        lock (_stateLock)
+        {
+            _khTimerState = timerState;
+        }
     }
 
     public int PreviewFrameWidth => PreviewWidth;
@@ -1889,6 +1999,22 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                     : Math.Max(_ftbTarget, _fadeToBlackAmount - step);
             }
 
+            if (Math.Abs(_dskFadeProgress - _dskFadeTarget) > 0.0001)
+            {
+                double dskStep = deltaSeconds / _dskFadeDurationSeconds;
+                _dskFadeProgress = _dskFadeProgress < _dskFadeTarget
+                    ? Math.Min(_dskFadeTarget, _dskFadeProgress + dskStep)
+                    : Math.Max(_dskFadeTarget, _dskFadeProgress - dskStep);
+            }
+
+            bool dskTransitioning = Math.Abs(_dskFadeProgress - _dskFadeTarget) > 0.0005;
+            DskState dskSnap = _dskState with
+            {
+                FadeProgress = _dskFadeProgress,
+                IsTransitioning = dskTransitioning
+            };
+            _dskState = dskSnap;
+
             double cycle = (_syncPhaseSeconds / 1.5) % 2.0;
             float syncPos = (float)(cycle <= 1.0 ? cycle : 2.0 - cycle);
 
@@ -1902,7 +2028,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 TransitionProgress: (float)_transitionProgress,
                 IsTransitioning: _isTransitioning,
                 FadeToBlackAmount: (float)_fadeToBlackAmount,
-                SyncCursorPos: syncPos);
+                SyncCursorPos: syncPos,
+                DskState: dskSnap,
+                DskFadeProgress: (float)_dskFadeProgress,
+                KhTimerState: _khTimerState);
         }
     }
 
@@ -1924,6 +2053,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
         // Drena a 60fps i frame GPU zero-copy di tutte le sorgenti finestra WGC attive
         UpdateActiveWgcSourcesOnGpuThread(ctx);
+
+        // Aggiorna le texture DSK e KH Timer SOLO se dirty (zero lavoro sul loop 60fps a regime)
+        _dskRenderer.UpdateDskIfDirty(ctx, s.DskState);
+        _dskRenderer.UpdateTimerOverlayIfDirty(ctx, s.DskState.ShowKhTimerOnProgram, s.KhTimerState, s.DskState);
 
         // Carica eventuali nuovi frame video FFmpeg solo per le sorgenti visibili in questo frame
         var pvwTex = ResolveSourceTexture(ctx, s.PreviewId, s.PreviewKind);
@@ -1973,13 +2106,16 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             SourceBFlipH = pvwTex.FlipHorizontal ? 1.0f : 0.0f
         };
 
-        DrawComposePass(ctx, _pvwRtv, CanvasWidth, CanvasHeight, pvwTex.Srv, pvwTex.Srv, in pvwParams);
+        DrawComposePass(ctx, _pvwRtv, CanvasWidth, CanvasHeight, pvwTex.Srv, pvwTex.Srv, dskSrv: null, timerSrv: null, in pvwParams);
 
-        // 2. Render PROGRAM (1920x1080) con cross-dissolve (FADE) + FTB + aspect-fit e FlipH indipendenti per A e B
+        // 2. Render PROGRAM (1920x1080) con ordine broadcast corretto:
+        //    PGM (A/B crossfade) -> DSK Layer (indipendente da CUT/FADE) -> eventuale KH Timer -> FTB sopra tutto
         ComputeAspectFitRect(pgmTexA.Width, pgmTexA.Height, CanvasWidth, CanvasHeight, out float aL, out float aT, out float aW, out float aH);
         ComputeAspectFitRect(pgmTexB.Width, pgmTexB.Height, CanvasWidth, CanvasHeight, out float bL, out float bT, out float bW, out float bH);
 
         float mix = blending ? s.TransitionProgress : 0.0f;
+        float dskOpacity = _dskRenderer.HasVisibleDskContent ? s.DskFadeProgress : 0.0f;
+        float timerOpacity = (s.DskState.ShowKhTimerOnProgram && _dskRenderer.HasVisibleTimerContent) ? 1.0f : 0.0f;
         var pgmParams = new CompositorConstantBuffer
         {
             MixFactor = mix,
@@ -2003,10 +2139,21 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             SourceBWidth = bW,
             SourceBHeight = bH,
             SourceAFlipH = pgmTexA.FlipHorizontal ? 1.0f : 0.0f,
-            SourceBFlipH = pgmTexB.FlipHorizontal ? 1.0f : 0.0f
+            SourceBFlipH = pgmTexB.FlipHorizontal ? 1.0f : 0.0f,
+            DskOpacity = dskOpacity,
+            TimerOverlayOpacity = timerOpacity
         };
 
-        DrawComposePass(ctx, _pgmRtv, CanvasWidth, CanvasHeight, pgmTexA.Srv, pgmTexB.Srv, in pgmParams);
+        DrawComposePass(
+            ctx,
+            _pgmRtv,
+            CanvasWidth,
+            CanvasHeight,
+            pgmTexA.Srv,
+            pgmTexB.Srv,
+            _dskRenderer.DskSrv,
+            _dskRenderer.TimerSrv,
+            in pgmParams);
 
         // 3. Downscale GPU 640x360 + ping-pong staging readback (~30fps, zero stall sul 60fps)
         if (readbackPreviews)
@@ -2035,6 +2182,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
         ctx.PSSetShaderResource(0, null!);
         ctx.PSSetShaderResource(1, null!);
+        ctx.PSSetShaderResource(2, null!);
+        ctx.PSSetShaderResource(3, null!);
     }
 
     private void UpdateActiveWgcSourcesOnGpuThread(ID3D11DeviceContext ctx)
@@ -2188,6 +2337,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         int height,
         ID3D11ShaderResourceView srvA,
         ID3D11ShaderResourceView srvB,
+        ID3D11ShaderResourceView? dskSrv,
+        ID3D11ShaderResourceView? timerSrv,
         in CompositorConstantBuffer parameters)
     {
         UpdateConstantBuffer(ctx, in parameters);
@@ -2196,6 +2347,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetShader(_composeShader);
         ctx.PSSetShaderResource(0, srvA);
         ctx.PSSetShaderResource(1, srvB);
+        ctx.PSSetShaderResource(2, dskSrv!);
+        ctx.PSSetShaderResource(3, timerSrv!);
         ctx.Draw(3, 0);
     }
 
@@ -2213,6 +2366,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetShader(_presentShader);
         ctx.PSSetShaderResource(0, sourceSrv);
         ctx.PSSetShaderResource(1, null!);
+        ctx.PSSetShaderResource(2, null!);
+        ctx.PSSetShaderResource(3, null!);
         ctx.Draw(3, 0);
     }
 
@@ -2697,6 +2852,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         _pgmRtv.Dispose();
         _pgmRt.Dispose();
 
+        _dskRenderer.Dispose();
         _safeSlateSrv.Dispose();
         _safeSlateTexture.Dispose();
         _testBarsSrv.Dispose();
@@ -2740,7 +2896,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         float TransitionProgress,
         bool IsTransitioning,
         float FadeToBlackAmount,
-        float SyncCursorPos);
+        float SyncCursorPos,
+        DskState DskState,
+        float DskFadeProgress,
+        KhTimerState KhTimerState);
 
     private sealed class DynamicSourceEntry(
         InputSource source,

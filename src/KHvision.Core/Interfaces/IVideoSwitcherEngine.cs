@@ -62,6 +62,14 @@ public interface IVideoSwitcherEngine : IDisposable
     void StartFade(int durationMs);
     void ToggleFadeToBlack(int durationMs = 350);
 
+    // Downstream Keyer (DSK) indipendente in GPU sopra PGM e sotto FTB
+    DskState CurrentDskState { get; }
+    void UpdateDskState(DskState state);
+    void ToggleDskOnAir(int? durationMs = null);
+    void SetDskFadeDuration(int durationMs);
+    bool SetDskLogoImage(string? imagePath, out string? errorMessage);
+    void UpdateKhTimerOverlayState(KhTimerState timerState);
+
     // Gestione sorgenti dinamiche a runtime
     IReadOnlyList<WindowCaptureTarget> GetCapturableWindows();
     Task<IReadOnlyList<CameraDeviceInfo>> GetCameraDevicesAsync(CancellationToken ct = default);

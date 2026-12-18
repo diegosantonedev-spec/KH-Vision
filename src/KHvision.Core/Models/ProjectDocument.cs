@@ -14,6 +14,8 @@ public sealed class ProjectDocument
 
     public ProjectOutputPreferences OutputPreferences { get; set; } = new();
     public ProjectAudioPreferences AudioPreferences { get; set; } = new();
+    public ProjectDskPreferences? DskPreferences { get; set; }
+    public ProjectKhTimerPreferences? KhTimerPreferences { get; set; }
     public List<ProjectSourceEntry> Sources { get; set; } = [];
 }
 
@@ -73,4 +75,35 @@ public sealed class ProjectSourceEntry
     public string? PreferredFormatId { get; set; }
     public string? AudioCaptureDeviceId { get; set; }
     public bool FlipHorizontal { get; set; }
+}
+
+/// <summary>
+/// Preferenze opzionali del Downstream Keyer (DSK) salvate nel progetto .khv.json (retrocompatibile con schema v1).
+/// </summary>
+public sealed class ProjectDskPreferences
+{
+    public DskOverlayKind ActiveKind { get; set; } = DskOverlayKind.LowerThird;
+    public int FadeDurationMs { get; set; } = 350;
+    public string LowerThirdTitle { get; set; } = string.Empty;
+    public string LowerThirdSubtitle { get; set; } = string.Empty;
+    public DskLowerThirdPosition LowerThirdPosition { get; set; } = DskLowerThirdPosition.BottomLeft;
+    public string AccentColorHex { get; set; } = "#E6E8EC";
+    public string? LogoImageAbsolutePath { get; set; }
+    public string? LogoImageRelativePath { get; set; }
+    public bool LogoUseOfficialBrand { get; set; }
+    public DskLogoCorner LogoCorner { get; set; } = DskLogoCorner.TopRight;
+    public double LogoScalePercent { get; set; } = 14.0;
+    public double LogoOpacity { get; set; } = 0.90;
+    public bool ShowKhTimerOnProgram { get; set; }
+}
+
+/// <summary>
+/// Preferenze opzionali del connettore nativo KH Timer salvate nel progetto .khv.json (retrocompatibile con schema v1).
+/// </summary>
+public sealed class ProjectKhTimerPreferences
+{
+    public bool Enabled { get; set; } = true;
+    public int UdpPort { get; set; } = 48700;
+    public bool ShowOverlayOnProgram { get; set; }
+    public int WarningThresholdSeconds { get; set; } = 60;
 }

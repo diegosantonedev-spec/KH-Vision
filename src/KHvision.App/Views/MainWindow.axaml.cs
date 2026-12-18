@@ -79,6 +79,8 @@ public partial class MainWindow : Window
             _boundViewModel.SaveProjectRequested -= OnSaveProjectRequested;
             _boundViewModel.SaveProjectAsRequested -= OnSaveProjectAsRequested;
             _boundViewModel.OpenDiagnosticsRequested -= OnOpenDiagnosticsRequested;
+            _boundViewModel.OpenKhTimerRequested -= OnOpenKhTimerRequested;
+            _boundViewModel.PickDskLogoRequested -= OnPickDskLogoRequested;
         }
 
         _boundViewModel = DataContext as MainWindowViewModel;
@@ -96,6 +98,8 @@ public partial class MainWindow : Window
             _boundViewModel.SaveProjectRequested += OnSaveProjectRequested;
             _boundViewModel.SaveProjectAsRequested += OnSaveProjectAsRequested;
             _boundViewModel.OpenDiagnosticsRequested += OnOpenDiagnosticsRequested;
+            _boundViewModel.OpenKhTimerRequested += OnOpenKhTimerRequested;
+            _boundViewModel.PickDskLogoRequested += OnPickDskLogoRequested;
         }
     }
 
@@ -131,9 +135,16 @@ public partial class MainWindow : Window
         bool shift = mods.HasFlag(KeyModifiers.Shift);
         bool alt = mods.HasFlag(KeyModifiers.Alt);
 
-        // Scorciatoie Progetto (Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S)
+        // Scorciatoie SAFE LOCK (Ctrl+L) e Progetto (Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S)
         if (ctrl && !alt)
         {
+            if (e.Key == Key.L && !shift)
+            {
+                e.Handled = true;
+                _boundViewModel.ToggleSafeLockCommand.Execute(null);
+                return;
+            }
+
             if (e.Key == Key.S && shift)
             {
                 e.Handled = true;
@@ -151,6 +162,12 @@ public partial class MainWindow : Window
             if (e.Key == Key.O && !shift)
             {
                 e.Handled = true;
+                if (_boundViewModel.IsSafeLocked)
+                {
+                    _boundViewModel.RequestOpenProjectCommand.Execute(null);
+                    return;
+                }
+
                 OnOpenProjectRequested();
                 return;
             }
@@ -158,6 +175,12 @@ public partial class MainWindow : Window
             if (e.Key == Key.N && !shift)
             {
                 e.Handled = true;
+                if (_boundViewModel.IsSafeLocked)
+                {
+                    _boundViewModel.RequestNewProjectCommand.Execute(null);
+                    return;
+                }
+
                 OnNewProjectRequested();
                 return;
             }
@@ -477,6 +500,38 @@ public partial class MainWindow : Window
 
         _diagnosticsWindow.Closed += (_, _) => _diagnosticsWindow = null;
         _diagnosticsWindow.Show(this);
+    }
+
+    private async void OnOpenKhTimerRequested()
+    {
+        if (_boundViewModel is null)
+        {
+            return;
+        }
+
+        var dialog = new KhTimerDialog(_boundViewModel);
+        await dialog.ShowDialog(this);
+    }
+
+    private async void OnPickDskLogoRequested()
+    {
+        if (_boundViewModel is null || StorageProvider is null)
+        {
+            return;
+        }
+
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Seleziona Logo Evento DSK (PNG consigliato)",
+            AllowMultiple = false,
+            FileTypeFilter = [ImageFileFilter]
+        });
+
+        string? path = files.FirstOrDefault()?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            _boundViewModel.SetDskLogoFromFile(path);
+        }
     }
 
     // =========================================================================

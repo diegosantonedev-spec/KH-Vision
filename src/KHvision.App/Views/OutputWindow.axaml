@@ -5,6 +5,7 @@
         x:Class="KHvision.App.Views.OutputWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="KHvision Output Live"
+        Icon="avares://KHvision.App/Assets/branding/windows_app_icon.png"
         Background="#000000"
         SystemDecorations="None"
         CanResize="False"

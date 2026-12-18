@@ -28,7 +28,7 @@ public sealed class BroadcastVideoSurface : Control
         AvaloniaProperty.Register<BroadcastVideoSurface, bool>(nameof(IsThumbnail), false);
 
     private static readonly IBrush PureBlackBrush = Brushes.Black;
-    private static readonly IBrush SlateBgBrush = new SolidColorBrush(Color.Parse("#0C0E12"));
+    private static readonly IBrush SlateBgBrush = new SolidColorBrush(Color.Parse("#0B0C0E"));
     private static readonly IBrush TextPrimaryBrush = new SolidColorBrush(Color.Parse("#E6E8EC"));
     private static readonly IBrush TextMutedBrush = new SolidColorBrush(Color.Parse("#8E95A2"));
     private static readonly IBrush SlateAccentBrush = new SolidColorBrush(Color.Parse("#363D4A"));
@@ -136,10 +136,31 @@ public sealed class BroadcastVideoSurface : Control
     {
         context.FillRectangle(SlateBgBrush, frame);
 
-        double mX = frame.Width * 0.08;
-        double mY = frame.Height * 0.10;
-        var safePen = new Pen(new SolidColorBrush(Color.Parse("#1F242D")), 1.0);
-        context.DrawRectangle(null, safePen, new Rect(frame.X + mX, frame.Y + mY, frame.Width - mX * 2, frame.Height - mY * 2));
+        Bitmap? logo = BrandingAssets.LogoWhiteBitmap;
+        if (logo is not null && logo.PixelSize.Width > 0 && logo.PixelSize.Height > 0)
+        {
+            double targetW = frame.Width * 0.44;
+            double targetH = targetW * (logo.PixelSize.Height / (double)logo.PixelSize.Width);
+            if (targetH > frame.Height * 0.42)
+            {
+                targetH = frame.Height * 0.42;
+                targetW = targetH * (logo.PixelSize.Width / (double)logo.PixelSize.Height);
+            }
+
+            var dst = new Rect(
+                frame.Center.X - targetW * 0.5,
+                frame.Center.Y - targetH * 0.5,
+                targetW,
+                targetH);
+            var src = new Rect(0, 0, logo.PixelSize.Width, logo.PixelSize.Height);
+
+            using (context.PushOpacity(0.90))
+            {
+                context.DrawImage(logo, src, dst);
+            }
+
+            return;
+        }
 
         double lineW = frame.Width * 0.22;
         double centerX = frame.Center.X;
@@ -148,7 +169,7 @@ public sealed class BroadcastVideoSurface : Control
 
         DrawCenteredText(
             context,
-            "KHVISION",
+            "KH VISION",
             centerX,
             centerY - frame.Height * 0.09,
             Math.Clamp(frame.Height * 0.14, 9, 18),

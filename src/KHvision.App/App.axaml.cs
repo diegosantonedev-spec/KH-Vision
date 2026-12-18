@@ -7,6 +7,7 @@ using KHvision.App.Views;
 using KHvision.Engine.Audio;
 using KHvision.Engine.Diagnostics;
 using KHvision.Engine.Projects;
+using KHvision.Engine.Timers;
 using KHvision.Engine.Video;
 
 namespace KHvision.App;
@@ -36,12 +37,14 @@ public partial class App : Application
             var audioEngine = new WasapiAudioEngine(_logger);
             var switcherEngine = new D3D11VideoCompositor(audioEngine, _logger);
             var projectService = new JsonProjectService(_logger);
+            var khTimerConnector = new UdpKhTimerConnector(_logger);
 
             var mainViewModel = new MainWindowViewModel(
                 sourceProvider,
                 switcherEngine,
                 audioEngine,
                 projectService,
+                khTimerConnector,
                 _logger);
 
             desktop.MainWindow = new MainWindow

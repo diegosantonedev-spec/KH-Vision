@@ -21,6 +21,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\branding\logo_white_trimmed.png" LogicalName="KHvision.Engine.Assets.logo_white_trimmed.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\KHvision.Core\KHvision.Core.csproj" />
   </ItemGroup>
 

@@ -30,6 +30,9 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
     private bool _isSignalLost;
 
     [ObservableProperty]
+    private bool _isSafeLocked;
+
+    [ObservableProperty]
     private WriteableBitmap? _thumbnailBitmap;
 
     [ObservableProperty]
@@ -73,6 +76,7 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
 
     public bool IsSystemSource => Source.IsSystemSource;
     public bool IsRemovable => Source.IsRemovable;
+    public bool CanRemoveNow => Source.IsRemovable && !IsSafeLocked;
     public bool IsImage => Source.Kind == SourceKind.Image;
     public bool IsVideo => Source.Kind == SourceKind.Media;
     public bool IsWindowCapture => Source.Kind == SourceKind.AppCapture;
@@ -112,10 +116,15 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
         _onSelectPreview(Source);
     }
 
+    partial void OnIsSafeLockedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanRemoveNow));
+    }
+
     [RelayCommand]
     private void Remove()
     {
-        if (IsRemovable)
+        if (CanRemoveNow)
         {
             _onRemove?.Invoke(this);
         }

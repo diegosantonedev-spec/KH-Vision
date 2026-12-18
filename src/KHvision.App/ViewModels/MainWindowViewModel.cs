@@ -25,6 +25,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IVideoSwitcherEngine _switcherEngine;
     private readonly IAudioEngine _audioEngine;
     private readonly IProjectService _projectService;
+    private readonly IKhTimerConnector _khTimerConnector;
     private readonly IAppLogger _logger;
     private readonly DispatcherTimer _uiRefreshTimer;
     private readonly Stopwatch _clockWatch = Stopwatch.StartNew();
@@ -40,6 +41,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _suppressTransportCallbacks;
     private bool _suppressWindowCaptureCallbacks;
     private bool _suppressCameraCallbacks;
+    private bool _suppressDskCallbacks;
     private bool _suppressDirtyTracking;
     private bool _isUserSeeking;
     private string? _activeTransportSourceId;
@@ -63,6 +65,93 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _isWindowCaptureReconnecting;
+
+    // Modalità Blocco Operatore (SAFE LOCK - Ctrl+L)
+    [ObservableProperty]
+    private bool _isSafeLocked;
+
+    // Stato Widget & Connettore KH Timer
+    [ObservableProperty]
+    private bool _isKhTimerConnected;
+
+    [ObservableProperty]
+    private bool _isKhTimerWarning;
+
+    [ObservableProperty]
+    private bool _isKhTimerOvertime;
+
+    [ObservableProperty]
+    private bool _isKhTimerSimulating;
+
+    [ObservableProperty]
+    private string _khTimerTimeText = "--:--";
+
+    [ObservableProperty]
+    private string _khTimerPartTitle = string.Empty;
+
+    [ObservableProperty]
+    private string _khTimerStatusLabel = "IN ATTESA";
+
+    [ObservableProperty]
+    private string _khTimerProtocolInfo = "In attesa UDP :48700";
+
+    [ObservableProperty]
+    private bool _khTimerEnabled = true;
+
+    [ObservableProperty]
+    private int _khTimerUdpPort = 48700;
+
+    [ObservableProperty]
+    private int _khTimerWarningThresholdSeconds = 60;
+
+    [ObservableProperty]
+    private bool _showKhTimerOnProgram;
+
+    // Stato Downstream Keyer (DSK) & Tab Deck (SORGENTI | DSK OVERLAY)
+    [ObservableProperty]
+    private bool _isDskTabSelected;
+
+    [ObservableProperty]
+    private bool _isDskOnAir;
+
+    [ObservableProperty]
+    private bool _isDskTransitioning;
+
+    [ObservableProperty]
+    private double _dskFadeProgress;
+
+    [ObservableProperty]
+    private int _dskFadeDurationMs = 350;
+
+    [ObservableProperty]
+    private DskOverlayKind _dskActiveKind = DskOverlayKind.LowerThird;
+
+    [ObservableProperty]
+    private string _dskTitle = string.Empty;
+
+    [ObservableProperty]
+    private string _dskSubtitle = string.Empty;
+
+    [ObservableProperty]
+    private DskLowerThirdPosition _dskPosition = DskLowerThirdPosition.BottomLeft;
+
+    [ObservableProperty]
+    private string _dskAccentColorHex = "#E6E8EC";
+
+    [ObservableProperty]
+    private string? _dskLogoImagePath;
+
+    [ObservableProperty]
+    private bool _dskLogoUseOfficialBrand;
+
+    [ObservableProperty]
+    private DskLogoCorner _dskLogoCorner = DskLogoCorner.TopRight;
+
+    [ObservableProperty]
+    private double _dskLogoScalePercent = 14.0;
+
+    [ObservableProperty]
+    private double _dskLogoOpacityPercent = 90.0;
 
     [ObservableProperty]
     private MonitorInfo? _selectedMonitor;
@@ -207,12 +296,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IVideoSwitcherEngine switcherEngine,
         IAudioEngine audioEngine,
         IProjectService projectService,
+        IKhTimerConnector khTimerConnector,
         IAppLogger logger)
     {
         _sourceProvider = sourceProvider;
         _switcherEngine = switcherEngine;
         _audioEngine = audioEngine;
         _projectService = projectService;
+        _khTimerConnector = khTimerConnector;
         _logger = logger;
 
         AppVersionBadge = ResolveAppVersionBadge();
@@ -245,10 +336,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _switcherEngine.SourceSignalLost += OnSourceSignalLost;
         _switcherEngine.OutputFaulted += OnOutputFaulted;
         _audioEngine.AudioAlert += OnAudioEngineAlert;
+        _khTimerConnector.StateChanged += OnKhTimerStateChanged;
+        _khTimerConnector.ConnectorAlert += OnKhTimerAlert;
 
         _audioEngine.IsTestToneEnabled = false;
         _audioEngine.Start();
         PopulateAudioDevices(announceStatus: false);
+
+        _khTimerConnector.Start();
+        ApplyKhTimerStateToUi(_khTimerConnector.CurrentState);
+        PushDskStateToEngine(markDirty: false);
 
         _switcherEngine.Start();
         SyncSwitcherState();
@@ -274,6 +371,47 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public event Action? SaveProjectRequested;
     public event Action? SaveProjectAsRequested;
     public event Action? OpenDiagnosticsRequested;
+    public event Action? OpenKhTimerRequested;
+    public event Action? PickDskLogoRequested;
+
+    public bool IsNotSafeLocked => !IsSafeLocked;
+    public string SafeLockLabel => IsSafeLocked ? "LOCKED" : "SAFE LOCK";
+
+    public bool IsSourcesTabSelected => !IsDskTabSelected;
+    public string DskOnAirButtonLabel => IsDskOnAir ? "DSK ON AIR" : "DSK OFF";
+    public string DskStatusBadge => IsDskTransitioning ? "FADING" : (IsDskOnAir ? "ON AIR" : "OFF");
+    public bool IsDskLowerThirdSelected => DskActiveKind == DskOverlayKind.LowerThird;
+    public bool IsDskNoticeBannerSelected => DskActiveKind == DskOverlayKind.NoticeBanner;
+    public bool IsDskEventLogoSelected => DskActiveKind == DskOverlayKind.EventLogo;
+    public bool IsDskTextModeSelected => DskActiveKind is DskOverlayKind.LowerThird or DskOverlayKind.NoticeBanner;
+    public bool IsDskFade200Selected => DskFadeDurationMs == 200;
+    public bool IsDskFade350Selected => DskFadeDurationMs == 350;
+    public bool IsDskFade600Selected => DskFadeDurationMs == 600;
+    public bool IsDskPosLeftSelected => DskPosition == DskLowerThirdPosition.BottomLeft;
+    public bool IsDskPosCenterSelected => DskPosition == DskLowerThirdPosition.BottomCenter;
+    public bool IsDskPosRightSelected => DskPosition == DskLowerThirdPosition.BottomRight;
+    public string DskTitleFieldLabel => DskActiveKind == DskOverlayKind.NoticeBanner
+        ? "ETICHETTA AVVISO (OPZ.)"
+        : "TITOLO (ORATORE / TEMA)";
+    public string DskSubtitleFieldLabel => DskActiveKind == DskOverlayKind.NoticeBanner
+        ? "TESTO AVVISO SALA"
+        : "SOTTOTITOLO (CONGREGAZIONE / SCRITTURA)";
+    public string DskPosLeftLabel => DskActiveKind == DskOverlayKind.NoticeBanner ? "Basso Sx" : "Basso Sx";
+    public string DskPosCenterLabel => DskActiveKind == DskOverlayKind.NoticeBanner ? "Basso Centro" : "Basso Centro";
+    public string DskPosRightLabel => DskActiveKind == DskOverlayKind.NoticeBanner ? "Alto" : "Basso Dx";
+    public bool IsDskAccentWhiteSelected => string.Equals(DskAccentColorHex, "#E6E8EC", StringComparison.OrdinalIgnoreCase);
+    public bool IsDskAccentBlueSelected => string.Equals(DskAccentColorHex, "#3B82F6", StringComparison.OrdinalIgnoreCase);
+    public bool IsDskAccentGreenSelected => string.Equals(DskAccentColorHex, "#22C55E", StringComparison.OrdinalIgnoreCase);
+    public bool IsDskAccentAmberSelected => string.Equals(DskAccentColorHex, "#F59E0B", StringComparison.OrdinalIgnoreCase);
+    public bool IsDskCornerTopRightSelected => DskLogoCorner == DskLogoCorner.TopRight;
+    public bool IsDskCornerTopLeftSelected => DskLogoCorner == DskLogoCorner.TopLeft;
+    public bool IsDskCornerBottomRightSelected => DskLogoCorner == DskLogoCorner.BottomRight;
+    public bool IsDskCornerBottomLeftSelected => DskLogoCorner == DskLogoCorner.BottomLeft;
+    public string DskLogoDisplayName => DskLogoUseOfficialBrand
+        ? "Logo Ufficiale KH Vision (bianco)"
+        : (!string.IsNullOrWhiteSpace(DskLogoImagePath) ? Path.GetFileName(DskLogoImagePath) : "Nessun file PNG selezionato");
+    public string DskLogoScaleLabel => $"{Math.Round(DskLogoScalePercent):0}%";
+    public string DskLogoOpacityLabel => $"{Math.Round(DskLogoOpacityPercent):0}%";
 
     public string AppVersionBadge { get; }
     public string LogDirectoryPath => _logger.LogDirectoryPath;
@@ -474,6 +612,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             PreviewAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: true);
             ProgramAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: true);
 
+            ResetDskToDefaults();
+
             CurrentProjectPath = null;
             IsDirty = false;
             SyncSwitcherState();
@@ -530,6 +670,29 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 PvwVolume = Math.Clamp(PreviewAudioStrip.VolumePercent / 100.0, 0.0, 1.0),
                 PvwMuted = PreviewAudioStrip.IsMuted,
                 PvwAfv = PreviewAudioStrip.AudioFollowsVideo
+            },
+            DskPreferences = new ProjectDskPreferences
+            {
+                ActiveKind = DskActiveKind,
+                FadeDurationMs = DskFadeDurationMs,
+                LowerThirdTitle = DskTitle,
+                LowerThirdSubtitle = DskSubtitle,
+                LowerThirdPosition = DskPosition,
+                AccentColorHex = DskAccentColorHex,
+                LogoImageAbsolutePath = DskLogoImagePath,
+                LogoImageRelativePath = _projectService.ComputeRelativePath(targetFilePath, DskLogoImagePath),
+                LogoUseOfficialBrand = DskLogoUseOfficialBrand,
+                LogoCorner = DskLogoCorner,
+                LogoScalePercent = DskLogoScalePercent,
+                LogoOpacity = Math.Clamp(DskLogoOpacityPercent / 100.0, 0.1, 1.0),
+                ShowKhTimerOnProgram = ShowKhTimerOnProgram
+            },
+            KhTimerPreferences = new ProjectKhTimerPreferences
+            {
+                Enabled = KhTimerEnabled,
+                UdpPort = KhTimerUdpPort,
+                ShowOverlayOnProgram = ShowKhTimerOnProgram,
+                WarningThresholdSeconds = KhTimerWarningThresholdSeconds
             }
         };
 
@@ -675,6 +838,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             // 3. Preferenze Audio WASAPI (dispositivi + fader/mute/AFV)
             ApplyAudioPreferencesFromProject(doc.AudioPreferences, warnings);
+
+            // 3b. Preferenze opzionali DSK & KH Timer (piena retrocompatibilità con file .khv.json Fase 5)
+            ApplyDskAndKhTimerPreferencesFromProject(filePath, doc.DskPreferences, doc.KhTimerPreferences, warnings);
 
             // 4. Pre-enumerazione finestre e telecamere una sola volta per caricamento rapido
             IReadOnlyList<WindowCaptureTarget>? openWindows = doc.Sources.Any(s => s.Kind == ProjectSourceKind.WindowCapture)
@@ -1046,28 +1212,293 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void RefreshMonitors() => MonitorRefreshRequested?.Invoke();
+    private void ToggleSafeLock()
+    {
+        IsSafeLocked = !IsSafeLocked;
+    }
 
     [RelayCommand]
-    private void RefreshAudioDevices() => PopulateAudioDevices(announceStatus: true);
+    private void SelectSourcesTab() => IsDskTabSelected = false;
 
     [RelayCommand]
-    private void RequestAddImage() => AddImageFileRequested?.Invoke();
+    private void SelectDskTab() => IsDskTabSelected = true;
 
     [RelayCommand]
-    private void RequestAddVideo() => AddVideoFileRequested?.Invoke();
+    private void RequestOpenKhTimer() => OpenKhTimerRequested?.Invoke();
 
     [RelayCommand]
-    private void RequestAddWindowCapture() => AddWindowCaptureRequested?.Invoke();
+    private void ToggleDskOnAir()
+    {
+        _switcherEngine.ToggleDskOnAir(DskFadeDurationMs);
+        DskState current = _switcherEngine.CurrentDskState;
+        IsDskOnAir = current.IsOnAir;
+        IsDskTransitioning = current.IsTransitioning;
+        DskFadeProgress = current.FadeProgress;
+        _logger.Info("DSK", $"DSK {(IsDskOnAir ? "ON AIR" : "OFF")} (Kind={DskActiveKind}, Fade={DskFadeDurationMs}ms)");
+        SetStatus(IsDskOnAir
+            ? $"DSK ON AIR ({DskActiveKind}, fade {DskFadeDurationMs}ms) — indipendente da CUT/FADE"
+            : "DSK disattivato (fade out)");
+    }
 
     [RelayCommand]
-    private void RequestAddCamera() => AddCameraRequested?.Invoke();
+    private void SetDskOverlayKind(string kindKey)
+    {
+        DskOverlayKind kind = kindKey switch
+        {
+            "NoticeBanner" => DskOverlayKind.NoticeBanner,
+            "EventLogo" => DskOverlayKind.EventLogo,
+            _ => DskOverlayKind.LowerThird
+        };
+
+        if (DskActiveKind != kind)
+        {
+            DskActiveKind = kind;
+            PushDskStateToEngine(markDirty: true);
+        }
+    }
 
     [RelayCommand]
-    private void RequestNewProject() => NewProjectRequested?.Invoke();
+    private void SetDskFadeDuration(string durationMsText)
+    {
+        if (int.TryParse(durationMsText, out int ms) && ms is 200 or 350 or 600)
+        {
+            if (DskFadeDurationMs != ms)
+            {
+                DskFadeDurationMs = ms;
+                _switcherEngine.SetDskFadeDuration(ms);
+                MarkDirty();
+            }
+
+            SetStatus($"Durata dissolvenza DSK impostata a {ms}ms");
+        }
+    }
 
     [RelayCommand]
-    private void RequestOpenProject() => OpenProjectRequested?.Invoke();
+    private void SetDskPosition(string posKey)
+    {
+        DskLowerThirdPosition pos = posKey switch
+        {
+            "Center" => DskLowerThirdPosition.BottomCenter,
+            "Right" => DskLowerThirdPosition.BottomRight,
+            _ => DskLowerThirdPosition.BottomLeft
+        };
+
+        if (DskPosition != pos)
+        {
+            DskPosition = pos;
+            PushDskStateToEngine(markDirty: true);
+        }
+    }
+
+    [RelayCommand]
+    private void SetDskAccentColor(string hex)
+    {
+        if (!string.IsNullOrWhiteSpace(hex) && !string.Equals(DskAccentColorHex, hex, StringComparison.OrdinalIgnoreCase))
+        {
+            DskAccentColorHex = hex;
+            PushDskStateToEngine(markDirty: true);
+        }
+    }
+
+    [RelayCommand]
+    private void SetDskLogoCorner(string cornerKey)
+    {
+        DskLogoCorner corner = cornerKey switch
+        {
+            "TopLeft" => DskLogoCorner.TopLeft,
+            "BottomRight" => DskLogoCorner.BottomRight,
+            "BottomLeft" => DskLogoCorner.BottomLeft,
+            _ => DskLogoCorner.TopRight
+        };
+
+        if (DskLogoCorner != corner)
+        {
+            DskLogoCorner = corner;
+            PushDskStateToEngine(markDirty: true);
+        }
+    }
+
+    [RelayCommand]
+    private void RequestPickDskLogo() => PickDskLogoRequested?.Invoke();
+
+    [RelayCommand]
+    private void UseOfficialDskLogo()
+    {
+        DskLogoUseOfficialBrand = true;
+        DskLogoImagePath = null;
+        _switcherEngine.SetDskLogoImage(null, out _);
+        PushDskStateToEngine(markDirty: true);
+        SetStatus("DSK Logo Evento impostato sul logo ufficiale KH Vision");
+    }
+
+    [RelayCommand]
+    private void ClearDskLogo()
+    {
+        DskLogoUseOfficialBrand = false;
+        DskLogoImagePath = null;
+        _switcherEngine.SetDskLogoImage(null, out _);
+        PushDskStateToEngine(markDirty: true);
+        SetStatus("Logo Evento DSK rimosso");
+    }
+
+    public void SetDskLogoFromFile(string filePath)
+    {
+        if (!_switcherEngine.SetDskLogoImage(filePath, out string? error))
+        {
+            SetStatus(error ?? "Impossibile caricare il logo DSK selezionato", isWarning: true);
+            return;
+        }
+
+        DskLogoUseOfficialBrand = false;
+        DskLogoImagePath = filePath;
+        PushDskStateToEngine(markDirty: true);
+        SetStatus($"Logo Evento DSK caricato: {Path.GetFileName(filePath)}");
+    }
+
+    public KhTimerState GetKhTimerState() => _khTimerConnector.CurrentState;
+    public KhTimerSettings GetKhTimerSettings() => _khTimerConnector.Settings;
+
+    public void ApplyKhTimerSettings(bool enabled, int udpPort, int warningThresholdSeconds, bool showOnProgram)
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per modificare le impostazioni KH Timer", isWarning: true);
+            return;
+        }
+
+        int safePort = Math.Clamp(udpPort, 1024, 65535);
+        int safeWarn = Math.Clamp(warningThresholdSeconds, 5, 3600);
+
+        KhTimerEnabled = enabled;
+        KhTimerUdpPort = safePort;
+        KhTimerWarningThresholdSeconds = safeWarn;
+        ShowKhTimerOnProgram = showOnProgram;
+
+        var settings = new KhTimerSettings(enabled, safePort, showOnProgram, safeWarn);
+        _khTimerConnector.UpdateSettings(settings);
+        PushDskStateToEngine(markDirty: false);
+        MarkDirty();
+
+        SetStatus(enabled
+            ? $"KH Timer configurato su UDP :{safePort} (Overlay PGM: {(showOnProgram ? "ON" : "OFF")})"
+            : "Connettore UDP KH Timer disattivato");
+    }
+
+    public void ToggleKhTimerSimulation()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per controllare il simulatore KH Timer", isWarning: true);
+            return;
+        }
+
+        if (_khTimerConnector.IsSimulating)
+        {
+            _khTimerConnector.StopSimulation();
+            SetStatus("Simulatore KH Timer fermato");
+        }
+        else
+        {
+            _khTimerConnector.StartSimulation(initialSeconds: 75, partTitle: "Discorso Principale (Test)");
+            SetStatus("Simulatore KH Timer avviato (01:15 -> soglia ambra < 01:00 -> Overtime rosso)");
+        }
+    }
+
+    [RelayCommand]
+    private void RefreshMonitors()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — aggiornamento monitor bloccato", isWarning: true);
+            return;
+        }
+
+        MonitorRefreshRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void RefreshAudioDevices()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — cambio dispositivi audio bloccato", isWarning: true);
+            return;
+        }
+
+        PopulateAudioDevices(announceStatus: true);
+    }
+
+    [RelayCommand]
+    private void RequestAddImage()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — aggiunta sorgenti bloccata", isWarning: true);
+            return;
+        }
+
+        AddImageFileRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void RequestAddVideo()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — aggiunta sorgenti bloccata", isWarning: true);
+            return;
+        }
+
+        AddVideoFileRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void RequestAddWindowCapture()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — aggiunta sorgenti bloccata", isWarning: true);
+            return;
+        }
+
+        AddWindowCaptureRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void RequestAddCamera()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — aggiunta sorgenti bloccata", isWarning: true);
+            return;
+        }
+
+        AddCameraRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void RequestNewProject()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — comando NUOVO PROGETTO bloccato", isWarning: true);
+            return;
+        }
+
+        NewProjectRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void RequestOpenProject()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — comando APRI PROGETTO bloccato", isWarning: true);
+            return;
+        }
+
+        OpenProjectRequested?.Invoke();
+    }
 
     [RelayCommand]
     private void RequestSaveProject() => SaveProjectRequested?.Invoke();
@@ -1268,6 +1699,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void RemoveUserSource(SourceTileViewModel tile)
     {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — rimozione sorgenti bloccata (premi Ctrl+L per sbloccare)", isWarning: true);
+            return;
+        }
+
         if (!tile.IsRemovable)
         {
             return;
@@ -1316,6 +1753,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (_suppressOutputEvent)
         {
+            return;
+        }
+
+        if (IsSafeLocked)
+        {
+            SetOutputLiveWithoutEvent(!value);
+            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per modificare OUTPUT LIVE", isWarning: true);
             return;
         }
 
@@ -1382,10 +1826,339 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnIsTestToneEnabledChanged(bool value)
     {
+        if (IsSafeLocked && value)
+        {
+            IsTestToneEnabled = false;
+            SetStatus("SAFE LOCK attivo — tono 1kHz bloccato durante l'evento", isWarning: true);
+            return;
+        }
+
         _audioEngine.IsTestToneEnabled = value;
         StatusMessage = value
             ? "1kHz TONE (-20 dBFS) ATTIVO su sorgente TEST BARS"
             : "1kHz TONE disattivato";
+    }
+
+    partial void OnIsSafeLockedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsNotSafeLocked));
+        OnPropertyChanged(nameof(SafeLockLabel));
+
+        foreach (var tile in Sources)
+        {
+            tile.IsSafeLocked = value;
+        }
+
+        _logger.Info("SafeLock", value ? "Modalità SAFE LOCK ATTIVATA" : "Modalità SAFE LOCK DISATTIVATA");
+        SetStatus(
+            value
+                ? "SAFE LOCK ATTIVO — Controlli distruttivi bloccati (CUT/FADE/FTB/DSK/Fader operativi · Ctrl+L per sbloccare)"
+                : "SAFE LOCK disattivato — Controllo completo ripristinato",
+            isWarning: value);
+    }
+
+    partial void OnIsDskTabSelectedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsSourcesTabSelected));
+    }
+
+    partial void OnIsDskOnAirChanged(bool value)
+    {
+        OnPropertyChanged(nameof(DskOnAirButtonLabel));
+        OnPropertyChanged(nameof(DskStatusBadge));
+    }
+
+    partial void OnIsDskTransitioningChanged(bool value)
+    {
+        OnPropertyChanged(nameof(DskStatusBadge));
+    }
+
+    partial void OnDskFadeDurationMsChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsDskFade200Selected));
+        OnPropertyChanged(nameof(IsDskFade350Selected));
+        OnPropertyChanged(nameof(IsDskFade600Selected));
+    }
+
+    partial void OnDskActiveKindChanged(DskOverlayKind value)
+    {
+        OnPropertyChanged(nameof(IsDskLowerThirdSelected));
+        OnPropertyChanged(nameof(IsDskNoticeBannerSelected));
+        OnPropertyChanged(nameof(IsDskEventLogoSelected));
+        OnPropertyChanged(nameof(IsDskTextModeSelected));
+        OnPropertyChanged(nameof(DskTitleFieldLabel));
+        OnPropertyChanged(nameof(DskSubtitleFieldLabel));
+        OnPropertyChanged(nameof(DskPosLeftLabel));
+        OnPropertyChanged(nameof(DskPosCenterLabel));
+        OnPropertyChanged(nameof(DskPosRightLabel));
+    }
+
+    partial void OnDskTitleChanged(string value)
+    {
+        if (!_suppressDskCallbacks)
+        {
+            PushDskStateToEngine(markDirty: true);
+        }
+    }
+
+    partial void OnDskSubtitleChanged(string value)
+    {
+        if (!_suppressDskCallbacks)
+        {
+            PushDskStateToEngine(markDirty: true);
+        }
+    }
+
+    partial void OnDskPositionChanged(DskLowerThirdPosition value)
+    {
+        OnPropertyChanged(nameof(IsDskPosLeftSelected));
+        OnPropertyChanged(nameof(IsDskPosCenterSelected));
+        OnPropertyChanged(nameof(IsDskPosRightSelected));
+    }
+
+    partial void OnDskAccentColorHexChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsDskAccentWhiteSelected));
+        OnPropertyChanged(nameof(IsDskAccentBlueSelected));
+        OnPropertyChanged(nameof(IsDskAccentGreenSelected));
+        OnPropertyChanged(nameof(IsDskAccentAmberSelected));
+    }
+
+    partial void OnDskLogoImagePathChanged(string? value)
+    {
+        OnPropertyChanged(nameof(DskLogoDisplayName));
+    }
+
+    partial void OnDskLogoUseOfficialBrandChanged(bool value)
+    {
+        OnPropertyChanged(nameof(DskLogoDisplayName));
+    }
+
+    partial void OnDskLogoCornerChanged(DskLogoCorner value)
+    {
+        OnPropertyChanged(nameof(IsDskCornerTopRightSelected));
+        OnPropertyChanged(nameof(IsDskCornerTopLeftSelected));
+        OnPropertyChanged(nameof(IsDskCornerBottomRightSelected));
+        OnPropertyChanged(nameof(IsDskCornerBottomLeftSelected));
+    }
+
+    partial void OnDskLogoScalePercentChanged(double value)
+    {
+        OnPropertyChanged(nameof(DskLogoScaleLabel));
+        if (!_suppressDskCallbacks)
+        {
+            PushDskStateToEngine(markDirty: true);
+        }
+    }
+
+    partial void OnDskLogoOpacityPercentChanged(double value)
+    {
+        OnPropertyChanged(nameof(DskLogoOpacityLabel));
+        if (!_suppressDskCallbacks)
+        {
+            PushDskStateToEngine(markDirty: true);
+        }
+    }
+
+    private void PushDskStateToEngine(bool markDirty)
+    {
+        var current = _switcherEngine.CurrentDskState;
+        var next = new DskState(
+            IsOnAir: IsDskOnAir,
+            IsTransitioning: current.IsTransitioning,
+            FadeProgress: current.FadeProgress,
+            FadeDurationMs: DskFadeDurationMs,
+            ActiveKind: DskActiveKind,
+            LowerThird: new DskLowerThirdConfig(
+                Title: DskTitle ?? string.Empty,
+                Subtitle: DskSubtitle ?? string.Empty,
+                Position: DskPosition,
+                AccentColorHex: string.IsNullOrWhiteSpace(DskAccentColorHex) ? "#E6E8EC" : DskAccentColorHex),
+            Logo: new DskLogoConfig(
+                ImagePath: DskLogoImagePath,
+                Corner: DskLogoCorner,
+                ScalePercent: Math.Clamp(DskLogoScalePercent, 5.0, 25.0),
+                Opacity: Math.Clamp(DskLogoOpacityPercent / 100.0, 0.1, 1.0),
+                UseOfficialBrandLogo: DskLogoUseOfficialBrand),
+            ShowKhTimerOnProgram: ShowKhTimerOnProgram);
+
+        _switcherEngine.UpdateDskState(next);
+        if (markDirty)
+        {
+            MarkDirty();
+        }
+    }
+
+    private void ResetDskToDefaults()
+    {
+        _suppressDskCallbacks = true;
+        try
+        {
+            IsDskOnAir = false;
+            DskFadeDurationMs = 350;
+            DskActiveKind = DskOverlayKind.LowerThird;
+            DskTitle = string.Empty;
+            DskSubtitle = string.Empty;
+            DskPosition = DskLowerThirdPosition.BottomLeft;
+            DskAccentColorHex = "#E6E8EC";
+            DskLogoImagePath = null;
+            DskLogoUseOfficialBrand = false;
+            DskLogoCorner = DskLogoCorner.TopRight;
+            DskLogoScalePercent = 14.0;
+            DskLogoOpacityPercent = 90.0;
+            ShowKhTimerOnProgram = false;
+        }
+        finally
+        {
+            _suppressDskCallbacks = false;
+        }
+
+        _switcherEngine.SetDskLogoImage(null, out _);
+        PushDskStateToEngine(markDirty: false);
+    }
+
+    private void ApplyDskAndKhTimerPreferencesFromProject(
+        string projectFilePath,
+        ProjectDskPreferences? dskPrefs,
+        ProjectKhTimerPreferences? timerPrefs,
+        List<string> warnings)
+    {
+        _suppressDskCallbacks = true;
+        try
+        {
+            IsDskOnAir = false; // Sicurezza: all'apertura di un progetto il DSK parte sempre OFF AIR
+
+            if (dskPrefs is not null)
+            {
+                DskActiveKind = dskPrefs.ActiveKind == DskOverlayKind.None ? DskOverlayKind.LowerThird : dskPrefs.ActiveKind;
+                DskFadeDurationMs = dskPrefs.FadeDurationMs is 200 or 350 or 600 ? dskPrefs.FadeDurationMs : 350;
+                DskTitle = dskPrefs.LowerThirdTitle ?? string.Empty;
+                DskSubtitle = dskPrefs.LowerThirdSubtitle ?? string.Empty;
+                DskPosition = dskPrefs.LowerThirdPosition;
+                DskAccentColorHex = string.IsNullOrWhiteSpace(dskPrefs.AccentColorHex) ? "#E6E8EC" : dskPrefs.AccentColorHex;
+                DskLogoUseOfficialBrand = dskPrefs.LogoUseOfficialBrand;
+                DskLogoCorner = dskPrefs.LogoCorner;
+                DskLogoScalePercent = Math.Clamp(dskPrefs.LogoScalePercent, 5.0, 25.0);
+                DskLogoOpacityPercent = Math.Round(Math.Clamp(dskPrefs.LogoOpacity, 0.1, 1.0) * 100.0);
+
+                string? resolvedLogo = null;
+                if (!dskPrefs.LogoUseOfficialBrand &&
+                    (!string.IsNullOrWhiteSpace(dskPrefs.LogoImageRelativePath) || !string.IsNullOrWhiteSpace(dskPrefs.LogoImageAbsolutePath)))
+                {
+                    resolvedLogo = _projectService.ResolveMediaPath(
+                        projectFilePath,
+                        dskPrefs.LogoImageRelativePath,
+                        dskPrefs.LogoImageAbsolutePath);
+
+                    if (resolvedLogo is not null)
+                    {
+                        if (!_switcherEngine.SetDskLogoImage(resolvedLogo, out string? err))
+                        {
+                            warnings.Add(err ?? $"Logo DSK non caricabile: '{resolvedLogo}'");
+                            resolvedLogo = null;
+                        }
+                    }
+                    else
+                    {
+                        warnings.Add($"Logo DSK non trovato: '{dskPrefs.LogoImageAbsolutePath ?? dskPrefs.LogoImageRelativePath}'");
+                    }
+                }
+                else
+                {
+                    _switcherEngine.SetDskLogoImage(null, out _);
+                }
+
+                DskLogoImagePath = resolvedLogo;
+                ShowKhTimerOnProgram = dskPrefs.ShowKhTimerOnProgram;
+            }
+            else
+            {
+                DskActiveKind = DskOverlayKind.LowerThird;
+                DskFadeDurationMs = 350;
+                DskTitle = string.Empty;
+                DskSubtitle = string.Empty;
+                DskPosition = DskLowerThirdPosition.BottomLeft;
+                DskAccentColorHex = "#E6E8EC";
+                DskLogoImagePath = null;
+                DskLogoUseOfficialBrand = false;
+                DskLogoCorner = DskLogoCorner.TopRight;
+                DskLogoScalePercent = 14.0;
+                DskLogoOpacityPercent = 90.0;
+                ShowKhTimerOnProgram = false;
+                _switcherEngine.SetDskLogoImage(null, out _);
+            }
+
+            if (timerPrefs is not null)
+            {
+                KhTimerEnabled = timerPrefs.Enabled;
+                KhTimerUdpPort = Math.Clamp(timerPrefs.UdpPort, 1024, 65535);
+                KhTimerWarningThresholdSeconds = Math.Clamp(timerPrefs.WarningThresholdSeconds, 5, 3600);
+                ShowKhTimerOnProgram = timerPrefs.ShowOverlayOnProgram;
+                _khTimerConnector.UpdateSettings(new KhTimerSettings(
+                    KhTimerEnabled,
+                    KhTimerUdpPort,
+                    ShowKhTimerOnProgram,
+                    KhTimerWarningThresholdSeconds));
+            }
+        }
+        finally
+        {
+            _suppressDskCallbacks = false;
+        }
+
+        PushDskStateToEngine(markDirty: false);
+    }
+
+    private void OnKhTimerStateChanged(KhTimerState state)
+    {
+        // Aggiorna subito anche il compositor GPU (thread-safe) per eventuale overlay sul Program
+        _switcherEngine.UpdateKhTimerOverlayState(state);
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed)
+            {
+                ApplyKhTimerStateToUi(state);
+            }
+        });
+    }
+
+    private void OnKhTimerAlert(string message)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed)
+            {
+                SetStatus(message, isWarning: true);
+            }
+        });
+    }
+
+    private void ApplyKhTimerStateToUi(KhTimerState state)
+    {
+        IsKhTimerConnected = state.IsConnected;
+        IsKhTimerOvertime = state.IsConnected && state.IsOvertime;
+        IsKhTimerWarning = state.IsConnected && state.IsWarning;
+        IsKhTimerSimulating = state.IsSimulating;
+        KhTimerPartTitle = state.SpeakerOrPartTitle ?? string.Empty;
+        KhTimerProtocolInfo = state.ProtocolInfo;
+
+        if (!state.IsConnected)
+        {
+            KhTimerTimeText = "--:--";
+            KhTimerStatusLabel = KhTimerEnabled ? "IN ATTESA" : "DISATTIVATO";
+            return;
+        }
+
+        TimeSpan abs = state.Remaining < TimeSpan.Zero ? state.Remaining.Duration() : state.Remaining;
+        string sign = state.IsOvertime || state.Remaining < TimeSpan.Zero ? "-" : string.Empty;
+        KhTimerTimeText = abs.TotalHours >= 1.0
+            ? $"{sign}{(int)abs.TotalHours:D2}:{abs.Minutes:D2}:{abs.Seconds:D2}"
+            : $"{sign}{abs.Minutes:D2}:{abs.Seconds:D2}";
+
+        KhTimerStatusLabel = state.IsOvertime
+            ? (state.IsSimulating ? "SIM · OVERTIME" : "OVERTIME")
+            : (state.IsSimulating ? "SIMULATORE" : (state.IsRunning ? "ATTIVO" : "PAUSA"));
     }
 
     partial void OnTransportAutoStartOnLiveChanged(bool value)
@@ -2183,6 +2956,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IsTransitioning = _switcherEngine.IsTransitioning;
         IsFadeToBlack = _switcherEngine.IsFadeToBlack;
 
+        DskState dsk = _switcherEngine.CurrentDskState;
+        IsDskOnAir = dsk.IsOnAir;
+        IsDskTransitioning = dsk.IsTransitioning;
+        DskFadeProgress = dsk.FadeProgress;
+
         if (previewChanged)
         {
             OnPropertyChanged(nameof(PreviewHeaderName));
@@ -2256,6 +3034,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _switcherEngine.SourceSignalLost -= OnSourceSignalLost;
         _switcherEngine.OutputFaulted -= OnOutputFaulted;
         _audioEngine.AudioAlert -= OnAudioEngineAlert;
+        _khTimerConnector.StateChanged -= OnKhTimerStateChanged;
+        _khTimerConnector.ConnectorAlert -= OnKhTimerAlert;
+
+        _khTimerConnector.Stop();
+        _khTimerConnector.Dispose();
 
         _switcherEngine.DetachOutputWindow();
         _switcherEngine.Stop();

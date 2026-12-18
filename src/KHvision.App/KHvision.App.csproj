@@ -11,9 +11,15 @@
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\assets\branding\khvision.ico</ApplicationIcon>
     <RootNamespace>KHvision.App</RootNamespace>
     <AssemblyName>KHvision.App</AssemblyName>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="..\..\assets\branding\windows_app_icon.png" Link="Assets\branding\windows_app_icon.png" />
+    <AvaloniaResource Include="..\..\assets\branding\logo_white_trimmed.png" Link="Assets\branding\logo_white_trimmed.png" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.0" />

@@ -39,11 +39,11 @@ internal struct CompositorConstantBuffer
     public float SourceBWidth;
     public float SourceBHeight;
 
-    // Specchiatura orizzontale GPU a costo zero per SourceA / SourceB (allineamento 16 byte = 96 byte totali)
+    // Specchiatura orizzontale GPU + opacità DSK / Timer (allineamento 16 byte = 96 byte totali)
     public float SourceAFlipH;
     public float SourceBFlipH;
-    public float Reserved0;
-    public float Reserved1;
+    public float DskOpacity;
+    public float TimerOverlayOpacity;
 }
 
 /// <summary>
@@ -54,6 +54,8 @@ internal static class CompositorShaders
     private const string HlslSource = """
         Texture2D SourceA : register(t0);
         Texture2D SourceB : register(t1);
+        Texture2D DskOverlay : register(t2);
+        Texture2D TimerOverlay : register(t3);
         SamplerState LinearSampler : register(s0);
 
         cbuffer CompositorParams : register(b0)
@@ -71,7 +73,7 @@ internal static class CompositorShaders
             float4 ContentRect; // x=left, y=top, z=width, w=height
             float4 SourceARect; // x=left, y=top, z=width, w=height
             float4 SourceBRect; // x=left, y=top, z=width, w=height
-            float4 SourceFlags; // x=SourceAFlipH, y=SourceBFlipH, z/w=reserved
+            float4 SourceFlags; // x=SourceAFlipH, y=SourceBFlipH, z=DskOpacity, w=TimerOverlayOpacity
         };
 
         struct VSOut
@@ -133,7 +135,10 @@ internal static class CompositorShaders
             return col;
         }
 
-        // Passaggio principale di compositing 1080p: CUT / FADE / FTB + aspect-fit + FlipH GPU + sync cursor 60fps
+        // Passaggio principale di compositing 1080p:
+        // 1. CUT / FADE sorgenti video (aspect-fit + FlipH GPU + sync cursor 60fps)
+        // 2. DSK Layer GPU (premultiplied alpha indipendente da CUT/FADE) + eventuale Timer Program
+        // 3. FTB (Fade to Black) applicato SOPRA TUTTO fino al nero assoluto #000000
         float4 PSCompose(VSOut input) : SV_TARGET
         {
             float2 uv = input.UV;
@@ -142,6 +147,21 @@ internal static class CompositorShaders
             float3 colB = SampleWithAspectRect(SourceB, uv, SourceBRect, SourceBIsTestBars, SourceFlags.y);
 
             float3 mixed = lerp(colA, colB, saturate(MixFactor));
+
+            float dskFade = saturate(SourceFlags.z);
+            if (dskFade > 0.0005f)
+            {
+                float4 dsk = DskOverlay.Sample(LinearSampler, uv);
+                mixed = dsk.rgb * dskFade + mixed * (1.0f - saturate(dsk.a * dskFade));
+            }
+
+            float timerFade = saturate(SourceFlags.w);
+            if (timerFade > 0.0005f)
+            {
+                float4 tmr = TimerOverlay.Sample(LinearSampler, uv);
+                mixed = tmr.rgb * timerFade + mixed * (1.0f - saturate(tmr.a * timerFade));
+            }
+
             mixed *= (1.0f - saturate(FtbAmount));
 
             return float4(mixed, 1.0f);
