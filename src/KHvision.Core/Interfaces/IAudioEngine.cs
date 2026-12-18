@@ -4,21 +4,49 @@ using KHvision.Core.Models;
 namespace KHvision.Core.Interfaces;
 
 /// <summary>
-/// Contratto del motore audio broadcast (mock dBFS in Fase 1, WASAPI in Fase 3).
+/// Contratto del motore audio broadcast reale (WASAPI 32-bit float 48kHz stereo in Fase 3).
+/// Privo di dipendenze NAudio o Windows API.
 /// </summary>
-public interface IAudioEngine
+public interface IAudioEngine : IDisposable
 {
     AudioMeterLevels PreviewLevels { get; }
     AudioMeterLevels ProgramLevels { get; }
+    AudioEngineTelemetry Telemetry { get; }
+
+    /// <summary>
+    /// Abilita il tono di test sinusoidale 1 kHz stereo a -20 dBFS associato a TEST BARS (default: false).
+    /// </summary>
+    bool IsTestToneEnabled { get; set; }
+
+    AudioDeviceInfo? ActiveMasterDevice { get; }
+    AudioDeviceInfo ActiveCueDevice { get; }
+
+    /// <summary>
+    /// Notifica discreta di eventi hardware audio (es. scollegamento cuffie/USB) senza bloccare il video.
+    /// </summary>
+    event Action<string>? AudioAlert;
+
+    IReadOnlyList<AudioDeviceInfo> GetOutputDevices();
+    IReadOnlyList<AudioDeviceInfo> RefreshDevices();
+
+    bool SetMasterOutputDevice(string? deviceId);
+    bool SetCueOutputDevice(string? deviceId);
 
     AudioChannelState GetChannelState(AudioBusType bus);
     void SetVolume(AudioBusType bus, double volume);
     void SetMute(AudioBusType bus, bool isMuted);
     void SetAudioFollowsVideo(AudioBusType bus, bool enabled);
 
-    void Tick(
-        InputSource? previewSource,
-        InputSource? programSource,
-        double fadeToBlackAmount,
-        double deltaSeconds);
+    /// <summary>
+    /// Converte posizione fader normalizzata [0.0..1.0] in guadagno dB secondo la curva logaritmica broadcast.
+    /// </summary>
+    double NormalizedToGainDb(double normalized);
+
+    /// <summary>
+    /// Riceve lo stato corrente dello switcher video per sincronizzare AFV, crossfade FADE e oscuramento FTB.
+    /// </summary>
+    void UpdateSwitcherState(in AudioSwitcherSyncState state);
+
+    void Start();
+    void Stop();
 }

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -15,8 +16,8 @@ namespace KHvision.App.ViewModels;
 
 /// <summary>
 /// ViewModel principale della console di regia KHvision.
-/// Coordina il compositor GPU Direct3D 11, le anteprime WriteableBitmap zero-allocation,
-/// il mixer audio, la selezione monitor e la telemetria in tempo reale.
+/// Coordina il compositor GPU Direct3D 11, il motore audio WASAPI,
+/// le anteprime WriteableBitmap zero-allocation, i monitor e la telemetria in tempo reale.
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
@@ -31,6 +32,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private long _lastPreviewFrameSeq;
     private long _lastProgramFrameSeq;
     private bool _suppressOutputEvent;
+    private bool _suppressAudioDeviceEvents;
     private bool _disposed;
 
     [ObservableProperty]
@@ -73,10 +75,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private AudioMeterLevels _programAudioLevels = AudioMeterLevels.Silent;
 
     [ObservableProperty]
+    private AudioDeviceInfo? _selectedMasterAudioDevice;
+
+    [ObservableProperty]
+    private AudioDeviceInfo? _selectedCueAudioDevice;
+
+    [ObservableProperty]
+    private bool _isTestToneEnabled;
+
+    [ObservableProperty]
     private string _telemetryStatusText = "Engine: D3D11 Hardware | Initializing...";
 
     [ObservableProperty]
-    private string _statusMessage = "Pronto · Compositor GPU Direct3D 11 attivo (60fps)";
+    private string _statusMessage = "Pronto · Compositor D3D11 (60fps) + Audio WASAPI attivi";
 
     [ObservableProperty]
     private string _clockText = DateTime.Now.ToString("HH:mm:ss");
@@ -88,6 +99,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         _switcherEngine = switcherEngine;
         _audioEngine = audioEngine;
+
+        AppVersionBadge = ResolveAppVersionBadge();
 
         var initialSources = sourceProvider.GetInitialSources();
         foreach (var src in initialSources)
@@ -109,12 +122,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         PreviewAudioStrip = new AudioStripViewModel(AudioBusType.Preview, "PVW", "CUE", isProgramBus: false, _audioEngine);
         ProgramAudioStrip = new AudioStripViewModel(AudioBusType.Program, "PGM", "MASTER", isProgramBus: true, _audioEngine);
 
-        // Avvia il thread compositor GPU a 60fps
+        // Collega la sincronizzazione 60Hz dello switcher video al motore audio WASAPI (AFV / FADE / FTB)
+        _switcherEngine.SwitcherStateUpdated += OnSwitcherStateUpdated;
+        _audioEngine.AudioAlert += OnAudioEngineAlert;
+
+        // Avvia compositor GPU e motore audio WASAPI (tono 1kHz tassativamente spento all'avvio)
+        _audioEngine.IsTestToneEnabled = false;
+        _audioEngine.Start();
+        PopulateAudioDevices(announceStatus: false);
+
         _switcherEngine.Start();
         SyncSwitcherState();
         UpdateTelemetryText();
 
-        // Loop UI ~30Hz per aggiornamento anteprime GPU, VU meter e telemetria senza saturare il UI thread
+        // Loop UI ~30Hz per aggiornamento anteprime GPU, VU meter reali e telemetria
         _uiRefreshTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(33)
@@ -126,8 +147,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public event Action? MonitorRefreshRequested;
     public event Action<bool, MonitorInfo?>? OutputLiveStateChanged;
 
+    public string AppVersionBadge { get; }
+
     public ObservableCollection<MonitorInfo> AvailableMonitors { get; } = [];
     public ObservableCollection<SourceTileViewModel> Sources { get; } = [];
+
+    public ObservableCollection<AudioDeviceInfo> MasterAudioDevices { get; } = [];
+    public ObservableCollection<AudioDeviceInfo> CueAudioDevices { get; } = [];
 
     public WriteableBitmap PreviewFrameBitmap { get; }
     public WriteableBitmap ProgramFrameBitmap { get; }
@@ -149,20 +175,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsFade500Selected => FadeDurationMs == 500;
     public bool IsFade1000Selected => FadeDurationMs == 1000;
 
-    public void AttachOutputWindow(nint hwnd, int width, int height)
-    {
+    public void AttachOutputWindow(nint hwnd, int width, int height) =>
         _switcherEngine.AttachOutputWindow(hwnd, width, height);
-    }
 
-    public void ResizeOutputWindow(int width, int height)
-    {
+    public void ResizeOutputWindow(int width, int height) =>
         _switcherEngine.ResizeOutputWindow(width, height);
-    }
 
-    public void DetachOutputWindow()
-    {
+    public void DetachOutputWindow() =>
         _switcherEngine.DetachOutputWindow();
-    }
 
     public void UpdateMonitors(IReadOnlyList<MonitorInfo> monitors, bool announceStatus = false)
     {
@@ -217,6 +237,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void RefreshMonitors()
     {
         MonitorRefreshRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void RefreshAudioDevices()
+    {
+        PopulateAudioDevices(announceStatus: true);
     }
 
     [RelayCommand]
@@ -307,6 +333,44 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             : "Output LIVE disattivato";
     }
 
+    partial void OnSelectedMasterAudioDeviceChanged(AudioDeviceInfo? value)
+    {
+        if (_suppressAudioDeviceEvents || value is null)
+        {
+            return;
+        }
+
+        if (_audioEngine.SetMasterOutputDevice(value.Id))
+        {
+            StatusMessage = value.IsDisabled
+                ? "Audio PGM OUT (Master) disabilitato"
+                : $"Audio PGM OUT (Master): {value.Name} ({value.SampleRate} Hz)";
+        }
+    }
+
+    partial void OnSelectedCueAudioDeviceChanged(AudioDeviceInfo? value)
+    {
+        if (_suppressAudioDeviceEvents || value is null)
+        {
+            return;
+        }
+
+        if (_audioEngine.SetCueOutputDevice(value.Id))
+        {
+            StatusMessage = value.IsDisabled
+                ? "Audio CUE OUT (Monitor/Cuffie) disabilitato"
+                : $"Audio CUE OUT (Monitor/Cuffie): {value.Name}";
+        }
+    }
+
+    partial void OnIsTestToneEnabledChanged(bool value)
+    {
+        _audioEngine.IsTestToneEnabled = value;
+        StatusMessage = value
+            ? "1kHz TONE (-20 dBFS) ATTIVO su sorgente TEST BARS"
+            : "1kHz TONE disattivato";
+    }
+
     partial void OnFadeDurationMsChanged(int value)
     {
         OnPropertyChanged(nameof(IsFade300Selected));
@@ -320,6 +384,64 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (!value)
         {
             IsFtbBlinkLit = false;
+        }
+    }
+
+    private void OnSwitcherStateUpdated(AudioSwitcherSyncState state)
+    {
+        _audioEngine.UpdateSwitcherState(in state);
+    }
+
+    private void OnAudioEngineAlert(string alertMessage)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed)
+            {
+                StatusMessage = alertMessage;
+            }
+        });
+    }
+
+    private void PopulateAudioDevices(bool announceStatus)
+    {
+        var devices = _audioEngine.RefreshDevices();
+
+        string? activeMasterId = _audioEngine.ActiveMasterDevice?.Id;
+        string activeCueId = _audioEngine.ActiveCueDevice.Id;
+
+        _suppressAudioDeviceEvents = true;
+        try
+        {
+            MasterAudioDevices.Clear();
+            MasterAudioDevices.Add(AudioDeviceInfo.Disabled);
+            foreach (var d in devices)
+            {
+                MasterAudioDevices.Add(d);
+            }
+
+            CueAudioDevices.Clear();
+            CueAudioDevices.Add(AudioDeviceInfo.Disabled);
+            foreach (var d in devices)
+            {
+                CueAudioDevices.Add(d);
+            }
+
+            SelectedMasterAudioDevice = !string.IsNullOrEmpty(activeMasterId)
+                ? MasterAudioDevices.FirstOrDefault(d => d.Id == activeMasterId) ?? AudioDeviceInfo.Disabled
+                : AudioDeviceInfo.Disabled;
+
+            SelectedCueAudioDevice = CueAudioDevices.FirstOrDefault(d => d.Id == activeCueId)
+                ?? AudioDeviceInfo.Disabled;
+        }
+        finally
+        {
+            _suppressAudioDeviceEvents = false;
+        }
+
+        if (announceStatus)
+        {
+            StatusMessage = $"Dispositivi audio WASAPI aggiornati: {devices.Count} output rilevati";
         }
     }
 
@@ -348,15 +470,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         // 2. Sincronizza stato transizioni / tally dallo switcher GPU
         SyncSwitcherState();
 
-        // 3. Aggiorna VU meter audio (mock in attesa di WASAPI Fase 3)
-        _audioEngine.Tick(
-            _switcherEngine.PreviewSource,
-            _switcherEngine.ProgramSource,
-            _switcherEngine.FadeToBlackAmount,
-            delta);
-
+        // 3. Legge i livelli reali dBFS e lo stato Safety Limiter dal motore WASAPI
         PreviewAudioLevels = _audioEngine.PreviewLevels;
         ProgramAudioLevels = _audioEngine.ProgramLevels;
+        ProgramAudioStrip.IsLimiting = _audioEngine.Telemetry.IsLimiting;
 
         // 4. Lampeggio FTB 1Hz
         if (IsFadeToBlack)
@@ -398,12 +515,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void UpdateTelemetryText()
     {
         EngineTelemetry t = _switcherEngine.Telemetry;
+        AudioEngineTelemetry a = _audioEngine.Telemetry;
         string mode = t.IsHardwareAccelerated ? "D3D11 Hardware" : "D3D11 WARP";
         string fpsText = t.Fps.ToString("0.0", CultureInfo.InvariantCulture);
         string frameMsText = t.FrameTimeMs.ToString("0.00", CultureInfo.InvariantCulture);
+        string audioTag = a.IsMasterActive ? $"WASAPI {a.SampleRate / 1000.0:0.#}kHz" : "WASAPI Off";
 
         TelemetryStatusText =
-            $"Engine: {mode} | GPU: {t.GpuAdapterName} | {t.CanvasWidth}x{t.CanvasHeight} @ {fpsText} fps | Frame: {frameMsText} ms | Drops: {t.DroppedFrames}";
+            $"Engine: {mode} | GPU: {t.GpuAdapterName} | {t.CanvasWidth}x{t.CanvasHeight} @ {fpsText} fps | Frame: {frameMsText} ms | Drops: {t.DroppedFrames} | {audioTag}";
     }
 
     private void SyncSwitcherState()
@@ -456,6 +575,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    private static string ResolveAppVersionBadge()
+    {
+        var assembly = Assembly.GetExecutingAssembly();
+        string? infoVersion = assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+
+        if (!string.IsNullOrWhiteSpace(infoVersion))
+        {
+            return $"v{infoVersion}";
+        }
+
+        Version? fallback = assembly.GetName().Version;
+        return fallback is not null
+            ? $"v{fallback.Major}.{fallback.Minor}.{fallback.Build}"
+            : "v0.0.0";
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -467,9 +604,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _uiRefreshTimer.Stop();
         _uiRefreshTimer.Tick -= OnUiTimerTick;
 
+        _switcherEngine.SwitcherStateUpdated -= OnSwitcherStateUpdated;
+        _audioEngine.AudioAlert -= OnAudioEngineAlert;
+
         _switcherEngine.DetachOutputWindow();
         _switcherEngine.Stop();
         _switcherEngine.Dispose();
+
+        _audioEngine.Stop();
+        _audioEngine.Dispose();
 
         PreviewFrameBitmap.Dispose();
         ProgramFrameBitmap.Dispose();

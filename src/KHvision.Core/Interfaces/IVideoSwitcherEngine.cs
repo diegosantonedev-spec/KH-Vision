@@ -31,6 +31,11 @@ public interface IVideoSwitcherEngine : IDisposable
     EngineTelemetry Telemetry { get; }
     string EngineStatusText { get; }
 
+    /// <summary>
+    /// Notifica ad ogni frame (60Hz) lo stato dello switcher video per sincronizzare il motore audio (AFV/FADE/FTB).
+    /// </summary>
+    event Action<AudioSwitcherSyncState>? SwitcherStateUpdated;
+
     void Initialize(InputSource initialPreview, InputSource initialProgram);
     void Start();
     void Stop();

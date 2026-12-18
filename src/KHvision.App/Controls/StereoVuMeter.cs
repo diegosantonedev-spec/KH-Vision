@@ -7,7 +7,7 @@ using KHvision.Core.Models;
 namespace KHvision.App.Controls;
 
 /// <summary>
-/// VU Meter verticale stereo (L/R) a segmenti LED con scala dBFS e indicatore Peak Hold.
+/// VU Meter verticale stereo (L/R) a segmenti LED con scala dBFS reale, Peak Hold (1.5s) e spia CLIP (-0.5 dBFS).
 /// Colorazione semantica broadcast: Verde (-60..-12 dB), Ambra (-12..-3 dB), Rosso (-3..0 dB).
 /// </summary>
 public sealed class StereoVuMeter : Control
@@ -28,6 +28,8 @@ public sealed class StereoVuMeter : Control
     private static readonly IBrush AmberDimBrush = new SolidColorBrush(Color.Parse("#272013"));
     private static readonly IBrush RedLitBrush = new SolidColorBrush(Color.Parse("#EF4444"));
     private static readonly IBrush RedDimBrush = new SolidColorBrush(Color.Parse("#2B1718"));
+    private static readonly IBrush ClipLedLitBrush = new SolidColorBrush(Color.Parse("#FF3B30"));
+    private static readonly IBrush ClipLedDimBrush = new SolidColorBrush(Color.Parse("#251618"));
 
     private static readonly IBrush ScaleTextBrush = new SolidColorBrush(Color.Parse("#7B8290"));
     private static readonly IBrush ChannelTextBrush = new SolidColorBrush(Color.Parse("#AEB5C2"));
@@ -51,7 +53,7 @@ public sealed class StereoVuMeter : Control
         base.Render(context);
 
         var rect = new Rect(Bounds.Size);
-        if (rect.Width < 24 || rect.Height < 40)
+        if (rect.Width < 24 || rect.Height < 44)
         {
             return;
         }
@@ -59,14 +61,15 @@ public sealed class StereoVuMeter : Control
         // Alloggiamento dark matte con bordo 1px
         context.DrawRectangle(HousingBgBrush, HousingBorderPen, rect.Deflate(0.5), 2, 2);
 
-        const double topPad = 6;
+        const double clipTopPad = 4;
+        const double clipHeight = 3;
+        const double meterTop = clipTopPad + clipHeight + 3;
         const double bottomFooter = 16;
         const double leftScaleWidth = 22;
         const double rightPad = 5;
         const double barGap = 3;
 
-        double meterTop = topPad;
-        double meterHeight = Math.Max(20, rect.Height - topPad - bottomFooter);
+        double meterHeight = Math.Max(20, rect.Height - meterTop - bottomFooter);
         double barsStartX = leftScaleWidth;
         double barsTotalW = Math.Max(12, rect.Width - leftScaleWidth - rightPad);
         double barW = Math.Max(4, (barsTotalW - barGap) * 0.5);
@@ -75,8 +78,17 @@ public sealed class StereoVuMeter : Control
         double rightBarX = barsStartX + barW + barGap;
 
         var levels = Levels;
-        DrawChannelBar(context, leftBarX, meterTop, barW, meterHeight, levels.LeftDb, levels.LeftPeakDb);
-        DrawChannelBar(context, rightBarX, meterTop, barW, meterHeight, levels.RightDb, levels.RightPeakDb);
+
+        // Spie CLIP superiori indipendenti per L / R (accese >= -0.5 dBFS)
+        context.FillRectangle(
+            levels.IsClippingLeft ? ClipLedLitBrush : ClipLedDimBrush,
+            new Rect(leftBarX, clipTopPad, barW, clipHeight));
+        context.FillRectangle(
+            levels.IsClippingRight ? ClipLedLitBrush : ClipLedDimBrush,
+            new Rect(rightBarX, clipTopPad, barW, clipHeight));
+
+        DrawChannelBar(context, leftBarX, meterTop, barW, meterHeight, levels.PeakLeftDb, levels.PeakHoldLeftDb);
+        DrawChannelBar(context, rightBarX, meterTop, barW, meterHeight, levels.PeakRightDb, levels.PeakHoldRightDb);
 
         // Scala dB minimale a sinistra
         foreach (int db in ScaleMarksDb)
@@ -109,7 +121,7 @@ public sealed class StereoVuMeter : Control
         double width,
         double height,
         double levelDb,
-        double peakDb)
+        double peakHoldDb)
     {
         double segGap = 1.5;
         double segHeight = Math.Max(1.5, (height - segGap * (SegmentCount - 1)) / SegmentCount);
@@ -118,13 +130,12 @@ public sealed class StereoVuMeter : Control
             ? 0
             : (int)Math.Round(levelNorm * SegmentCount);
 
-        int peakSegment = peakDb <= AudioMeterLevels.MinDb + 0.5
+        int peakSegment = peakHoldDb <= AudioMeterLevels.MinDb + 0.5
             ? -1
-            : Math.Clamp((int)Math.Ceiling(DbToNormalized(peakDb) * SegmentCount) - 1, 0, SegmentCount - 1);
+            : Math.Clamp((int)Math.Ceiling(DbToNormalized(peakHoldDb) * SegmentCount) - 1, 0, SegmentCount - 1);
 
         for (int i = 0; i < SegmentCount; i++)
         {
-            // i = 0 in basso (-60dB), i = SegmentCount - 1 in alto (0dB)
             double segTop = top + height - (i + 1) * segHeight - i * segGap;
             double segDb = AudioMeterLevels.MinDb + ((i + 1) / (double)SegmentCount) * (AudioMeterLevels.MaxDb - AudioMeterLevels.MinDb);
 

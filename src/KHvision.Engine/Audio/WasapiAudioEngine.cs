@@ -1,0 +1,456 @@
+using KHvision.Core.Enums;
+using KHvision.Core.Interfaces;
+using KHvision.Core.Models;
+using KHvision.Engine.Video;
+using NAudio.CoreAudioApi;
+
+namespace KHvision.Engine.Audio;
+
+/// <summary>
+/// Motore audio broadcast reale basato su NAudio WASAPI Shared (32-bit IEEE Float, 48.000 Hz, Stereo).
+/// Gestisce bus indipendenti PGM Master (con Safety Limiter -1.0 dBFS) e PVW Cue (default Off),
+/// tono di calibrazione 1 kHz a -20 dBFS su TEST BARS e metering reale dBFS a zero allocazioni.
+/// </summary>
+public sealed class WasapiAudioEngine : IAudioEngine
+{
+    private const int IdlePumpFrames = 960; // 20ms a 48kHz
+
+    private readonly object _stateLock = new();
+    private readonly MMDeviceEnumerator _deviceEnumerator = new();
+
+    private readonly AudioBusMeter _previewMeter = new();
+    private readonly AudioBusMeter _programMeter = new();
+    private readonly MasterSafetyLimiter _masterLimiter = new();
+
+    private readonly BroadcastBusSampleProvider _previewBusProvider;
+    private readonly BroadcastBusSampleProvider _programBusProvider;
+
+    private readonly WasapiOutputChannel _masterOutput;
+    private readonly WasapiOutputChannel _cueOutput;
+
+    private readonly float[] _idlePvwScratch = new float[IdlePumpFrames * 2];
+    private readonly float[] _idlePgmScratch = new float[IdlePumpFrames * 2];
+
+    private List<AudioDeviceInfo> _cachedDevices = [];
+
+    private AudioChannelState _previewChannel = new()
+    {
+        Bus = AudioBusType.Preview,
+        Volume = 0.75,
+        IsMuted = false,
+        AudioFollowsVideo = true
+    };
+
+    private AudioChannelState _programChannel = new()
+    {
+        Bus = AudioBusType.Program,
+        Volume = 0.75,
+        IsMuted = false,
+        AudioFollowsVideo = true
+    };
+
+    private bool _isTestToneEnabled; // Tassativamente false all'avvio per sicurezza operatore
+    private Thread? _idleMeterPumpThread;
+    private volatile bool _running;
+    private bool _disposed;
+
+    public WasapiAudioEngine()
+    {
+        // Feed indipendenti per PVW e PGM così le fasi del generatore sinusoidale restano continue su entrambi i bus
+        var pvwFeeds = CreateSystemFeeds();
+        var pgmFeeds = CreateSystemFeeds();
+
+        _previewBusProvider = new BroadcastBusSampleProvider(
+            AudioBusType.Preview,
+            pvwFeeds,
+            safetyLimiter: null,
+            _previewMeter);
+
+        _programBusProvider = new BroadcastBusSampleProvider(
+            AudioBusType.Program,
+            pgmFeeds,
+            safetyLimiter: _masterLimiter,
+            _programMeter);
+
+        _masterOutput = new WasapiOutputChannel("PGM Master", _programBusProvider);
+        _cueOutput = new WasapiOutputChannel("PVW Cue", _previewBusProvider);
+
+        _masterOutput.DeviceFaulted += msg => AudioAlert?.Invoke(msg);
+        _cueOutput.DeviceFaulted += msg => AudioAlert?.Invoke(msg);
+
+        RefreshDevices();
+    }
+
+    public event Action<string>? AudioAlert;
+
+    public AudioMeterLevels PreviewLevels => _previewMeter.Snapshot;
+    public AudioMeterLevels ProgramLevels => _programMeter.Snapshot;
+
+    public AudioDeviceInfo? ActiveMasterDevice =>
+        _masterOutput.ActiveDevice.IsDisabled ? null : _masterOutput.ActiveDevice;
+
+    public AudioDeviceInfo ActiveCueDevice => _cueOutput.ActiveDevice;
+
+    public bool IsTestToneEnabled
+    {
+        get
+        {
+            lock (_stateLock) return _isTestToneEnabled;
+        }
+        set
+        {
+            lock (_stateLock)
+            {
+                _isTestToneEnabled = value;
+            }
+
+            _previewBusProvider.SetTestToneEnabled(value);
+            _programBusProvider.SetTestToneEnabled(value);
+        }
+    }
+
+    public AudioEngineTelemetry Telemetry
+    {
+        get
+        {
+            var master = _masterOutput.ActiveDevice;
+            var cue = _cueOutput.ActiveDevice;
+            return new AudioEngineTelemetry(
+                MasterDeviceName: master.Name,
+                CueDeviceName: cue.Name,
+                SampleRate: master.IsDisabled ? BroadcastBusSampleProvider.EngineSampleRate : master.SampleRate,
+                IsMasterActive: _masterOutput.IsActive,
+                IsCueActive: _cueOutput.IsActive,
+                IsLimiting: _masterLimiter.IsLimiting);
+        }
+    }
+
+    public IReadOnlyList<AudioDeviceInfo> GetOutputDevices()
+    {
+        lock (_stateLock)
+        {
+            return _cachedDevices.ToList();
+        }
+    }
+
+    public IReadOnlyList<AudioDeviceInfo> RefreshDevices()
+    {
+        var list = new List<AudioDeviceInfo>();
+
+        try
+        {
+            string? defaultId = null;
+            try
+            {
+                using var def = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                defaultId = def.ID;
+            }
+            catch
+            {
+                // Sistema senza dispositivo audio predefinito
+            }
+
+            var endpoints = _deviceEnumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
+            foreach (var endpoint in endpoints)
+            {
+                using (endpoint)
+                {
+                    int sampleRate = BroadcastBusSampleProvider.EngineSampleRate;
+                    int channels = BroadcastBusSampleProvider.EngineChannels;
+
+                    try
+                    {
+                        var mix = endpoint.AudioClient.MixFormat;
+                        sampleRate = mix.SampleRate;
+                        channels = mix.Channels;
+                    }
+                    catch
+                    {
+                        // Usa fallback 48kHz stereo se il mix format non è leggibile
+                    }
+
+                    list.Add(new AudioDeviceInfo
+                    {
+                        Id = endpoint.ID,
+                        Name = endpoint.FriendlyName,
+                        IsDefault = string.Equals(endpoint.ID, defaultId, StringComparison.OrdinalIgnoreCase),
+                        SampleRate = sampleRate,
+                        Channels = channels
+                    });
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AudioAlert?.Invoke($"Audio: errore enumerazione dispositivi WASAPI ({ex.Message})");
+        }
+
+        // Ordina mettendo prima il dispositivo predefinito Windows
+        list.Sort((a, b) =>
+        {
+            if (a.IsDefault != b.IsDefault) return a.IsDefault ? -1 : 1;
+            return string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase);
+        });
+
+        lock (_stateLock)
+        {
+            _cachedDevices = list;
+        }
+
+        return list;
+    }
+
+    public bool SetMasterOutputDevice(string? deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId) || deviceId == AudioDeviceInfo.DisabledDeviceId)
+        {
+            _masterOutput.Close();
+            return true;
+        }
+
+        var target = FindDeviceById(deviceId);
+        if (target is null)
+        {
+            RefreshDevices();
+            target = FindDeviceById(deviceId);
+        }
+
+        if (target is null)
+        {
+            _masterOutput.Close();
+            AudioAlert?.Invoke("PGM Master: dispositivo audio selezionato non più disponibile");
+            return false;
+        }
+
+        if (!_masterOutput.Open(_deviceEnumerator, target, out string? error))
+        {
+            if (!string.IsNullOrEmpty(error))
+            {
+                AudioAlert?.Invoke(error);
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    public bool SetCueOutputDevice(string? deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId) || deviceId == AudioDeviceInfo.DisabledDeviceId)
+        {
+            _cueOutput.Close();
+            return true;
+        }
+
+        var target = FindDeviceById(deviceId);
+        if (target is null)
+        {
+            RefreshDevices();
+            target = FindDeviceById(deviceId);
+        }
+
+        if (target is null)
+        {
+            _cueOutput.Close();
+            AudioAlert?.Invoke("PVW Cue: dispositivo audio selezionato non più disponibile");
+            return false;
+        }
+
+        if (!_cueOutput.Open(_deviceEnumerator, target, out string? error))
+        {
+            if (!string.IsNullOrEmpty(error))
+            {
+                AudioAlert?.Invoke(error);
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    public AudioChannelState GetChannelState(AudioBusType bus)
+    {
+        lock (_stateLock)
+        {
+            return bus == AudioBusType.Preview ? _previewChannel : _programChannel;
+        }
+    }
+
+    public void SetVolume(AudioBusType bus, double volume)
+    {
+        double clamped = Math.Clamp(volume, 0.0, 1.0);
+        AudioChannelState updated;
+        lock (_stateLock)
+        {
+            if (bus == AudioBusType.Preview)
+            {
+                _previewChannel = _previewChannel with { Volume = clamped };
+                updated = _previewChannel;
+            }
+            else
+            {
+                _programChannel = _programChannel with { Volume = clamped };
+                updated = _programChannel;
+            }
+        }
+
+        ApplyChannelControls(updated);
+    }
+
+    public void SetMute(AudioBusType bus, bool isMuted)
+    {
+        AudioChannelState updated;
+        lock (_stateLock)
+        {
+            if (bus == AudioBusType.Preview)
+            {
+                _previewChannel = _previewChannel with { IsMuted = isMuted };
+                updated = _previewChannel;
+            }
+            else
+            {
+                _programChannel = _programChannel with { IsMuted = isMuted };
+                updated = _programChannel;
+            }
+        }
+
+        ApplyChannelControls(updated);
+    }
+
+    public void SetAudioFollowsVideo(AudioBusType bus, bool enabled)
+    {
+        AudioChannelState updated;
+        lock (_stateLock)
+        {
+            if (bus == AudioBusType.Preview)
+            {
+                _previewChannel = _previewChannel with { AudioFollowsVideo = enabled };
+                updated = _previewChannel;
+            }
+            else
+            {
+                _programChannel = _programChannel with { AudioFollowsVideo = enabled };
+                updated = _programChannel;
+            }
+        }
+
+        ApplyChannelControls(updated);
+    }
+
+    public double NormalizedToGainDb(double normalized) =>
+        AudioGainCurve.NormalizedToGainDb(normalized);
+
+    public void UpdateSwitcherState(in AudioSwitcherSyncState state)
+    {
+        _previewBusProvider.UpdateSwitcherState(in state);
+        _programBusProvider.UpdateSwitcherState(in state);
+    }
+
+    public void Start()
+    {
+        if (_disposed || _running)
+        {
+            return;
+        }
+
+        _running = true;
+
+        // Apre automaticamente il dispositivo predefinito Windows per PGM Master (Cue resta Off di default)
+        var devices = GetOutputDevices();
+        var defaultDevice = devices.FirstOrDefault(d => d.IsDefault) ?? devices.FirstOrDefault();
+        if (defaultDevice is not null)
+        {
+            SetMasterOutputDevice(defaultDevice.Id);
+        }
+
+        // Thread leggero per alimentare i VU meter reali quando un bus (es. Cue = Off) non ha una scheda aperta
+        _idleMeterPumpThread = new Thread(IdleMeterPumpLoop)
+        {
+            Name = "KHvision.Audio.MeterPump",
+            IsBackground = true,
+            Priority = ThreadPriority.AboveNormal
+        };
+        _idleMeterPumpThread.Start();
+    }
+
+    public void Stop()
+    {
+        if (!_running)
+        {
+            return;
+        }
+
+        _running = false;
+        if (_idleMeterPumpThread is not null && _idleMeterPumpThread.IsAlive)
+        {
+            _idleMeterPumpThread.Join(500);
+        }
+
+        _idleMeterPumpThread = null;
+        _cueOutput.Close();
+        _masterOutput.Close();
+        _previewMeter.Reset();
+        _programMeter.Reset();
+        _masterLimiter.Reset();
+    }
+
+    private void IdleMeterPumpLoop()
+    {
+        while (_running)
+        {
+            if (!_cueOutput.IsActive)
+            {
+                _previewBusProvider.Read(_idlePvwScratch, 0, _idlePvwScratch.Length);
+            }
+
+            if (!_masterOutput.IsActive)
+            {
+                _programBusProvider.Read(_idlePgmScratch, 0, _idlePgmScratch.Length);
+            }
+
+            Thread.Sleep(20);
+        }
+    }
+
+    private void ApplyChannelControls(AudioChannelState state)
+    {
+        if (state.Bus == AudioBusType.Preview)
+        {
+            _previewBusProvider.UpdateBusControls(state.Volume, state.IsMuted, state.AudioFollowsVideo);
+        }
+        else
+        {
+            _programBusProvider.UpdateBusControls(state.Volume, state.IsMuted, state.AudioFollowsVideo);
+        }
+    }
+
+    private AudioDeviceInfo? FindDeviceById(string deviceId)
+    {
+        lock (_stateLock)
+        {
+            return _cachedDevices.FirstOrDefault(d => string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private static Dictionary<string, IAudioSourceFeed> CreateSystemFeeds() => new(StringComparer.Ordinal)
+    {
+        [SystemSourceProvider.SafeSlateId] = new SilenceSourceFeed(SystemSourceProvider.SafeSlateId),
+        [SystemSourceProvider.TestBarsId] = new SineTestToneSourceFeed(SystemSourceProvider.TestBarsId)
+    };
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        Stop();
+        _cueOutput.Dispose();
+        _masterOutput.Dispose();
+        _deviceEnumerator.Dispose();
+    }
+}

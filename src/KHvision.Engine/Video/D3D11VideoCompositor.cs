@@ -215,6 +215,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ? "Engine: D3D11 Hardware"
         : "Engine: D3D11 WARP";
 
+    public event Action<AudioSwitcherSyncState>? SwitcherStateUpdated;
+
     public void Initialize(InputSource initialPreview, InputSource initialProgram)
     {
         lock (_stateLock)
@@ -467,6 +469,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
                 RenderSnapshot snapshot = AdvanceAndSnapshotState(deltaSeconds);
 
+                SwitcherStateUpdated?.Invoke(new AudioSwitcherSyncState(
+                    PreviewSourceId: snapshot.PreviewId,
+                    ProgramSourceId: snapshot.ProgramId,
+                    OutgoingProgramSourceId: snapshot.OutgoingId,
+                    TransitionProgress: snapshot.TransitionProgress,
+                    IsTransitioning: snapshot.IsTransitioning,
+                    FadeToBlackAmount: snapshot.FadeToBlackAmount));
+
                 long gpuStart = Stopwatch.GetTimestamp();
                 RenderFrameOnGpu(snapshot, readbackPreviews: (frameCounter & 1) == 0);
                 long gpuEnd = Stopwatch.GetTimestamp();
@@ -586,10 +596,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             float syncPos = (float)(cycle <= 1.0 ? cycle : 2.0 - cycle);
 
             return new RenderSnapshot(
+                PreviewId: _previewSource?.Id,
+                ProgramId: _programSource?.Id,
+                OutgoingId: _outgoingProgramSource?.Id,
                 PreviewKind: _previewSource?.Kind ?? SourceKind.SafeSlate,
                 ProgramKind: _programSource?.Kind ?? SourceKind.SafeSlate,
                 OutgoingKind: _outgoingProgramSource?.Kind,
                 TransitionProgress: (float)_transitionProgress,
+                IsTransitioning: _isTransitioning,
                 FadeToBlackAmount: (float)_fadeToBlackAmount,
                 SyncCursorPos: syncPos);
         }
@@ -1137,10 +1151,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     }
 
     private readonly record struct RenderSnapshot(
+        string? PreviewId,
+        string? ProgramId,
+        string? OutgoingId,
         SourceKind PreviewKind,
         SourceKind ProgramKind,
         SourceKind? OutgoingKind,
         float TransitionProgress,
+        bool IsTransitioning,
         float FadeToBlackAmount,
         float SyncCursorPos);
 

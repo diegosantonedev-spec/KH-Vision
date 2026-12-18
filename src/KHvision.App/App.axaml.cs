@@ -21,7 +21,7 @@ public partial class App : Application
         {
             var sourceProvider = new SystemSourceProvider();
             var switcherEngine = new D3D11VideoCompositor();
-            var audioEngine = new MockAudioEngine();
+            var audioEngine = new WasapiAudioEngine();
 
             var mainViewModel = new MainWindowViewModel(
                 sourceProvider,

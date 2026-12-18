@@ -1,17 +1,24 @@
 namespace KHvision.Core.Models;
 
 /// <summary>
-/// Livelli audio stereo istantanei e di picco espressi in dBFS (-60.0 .. 0.0).
-/// Già strutturato per ricevere misure RMS / True Peak reali in Fase 3 (WASAPI).
+/// Livelli audio stereo reali espressi in dBFS (-60.0 .. 0.0) con RMS, Peak, Peak Hold e stato Clip.
 /// </summary>
 public readonly record struct AudioMeterLevels(
-    double LeftDb,
-    double RightDb,
-    double LeftPeakDb,
-    double RightPeakDb)
+    double RmsLeftDb,
+    double RmsRightDb,
+    double PeakLeftDb,
+    double PeakRightDb,
+    double PeakHoldLeftDb,
+    double PeakHoldRightDb,
+    bool IsClippingLeft,
+    bool IsClippingRight)
 {
     public const double MinDb = -60.0;
     public const double MaxDb = 0.0;
+    public const double ClipThresholdDb = -0.5;
 
-    public static AudioMeterLevels Silent { get; } = new(MinDb, MinDb, MinDb, MinDb);
+    public bool IsClipping => IsClippingLeft || IsClippingRight;
+
+    public static AudioMeterLevels Silent { get; } = new(
+        MinDb, MinDb, MinDb, MinDb, MinDb, MinDb, false, false);
 }

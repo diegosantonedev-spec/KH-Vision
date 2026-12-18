@@ -2,12 +2,11 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
-using KHvision.Engine.Audio;
 
 namespace KHvision.App.ViewModels;
 
 /// <summary>
-/// Strip verticale del Mixer Audio Essenziale (PVW Cue o PGM Master).
+/// Strip verticale del Mixer Audio (PVW Cue o PGM Master) collegato alla curva logaritmica broadcast WASAPI.
 /// </summary>
 public sealed partial class AudioStripViewModel : ObservableObject
 {
@@ -21,6 +20,9 @@ public sealed partial class AudioStripViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _audioFollowsVideo;
+
+    [ObservableProperty]
+    private bool _isLimiting;
 
     public AudioStripViewModel(
         AudioBusType bus,
@@ -50,12 +52,17 @@ public sealed partial class AudioStripViewModel : ObservableObject
     {
         get
         {
-            if (IsMuted || VolumePercent <= 0.5)
+            if (IsMuted)
             {
                 return "-∞ dB";
             }
 
-            double db = MockAudioEngine.LinearToBroadcastDb(VolumePercent / 100.0);
+            double db = _audioEngine.NormalizedToGainDb(VolumePercent / 100.0);
+            if (double.IsNegativeInfinity(db))
+            {
+                return "-∞ dB";
+            }
+
             string sign = db > 0.05 ? "+" : string.Empty;
             return $"{sign}{db.ToString("0.0", CultureInfo.InvariantCulture)} dB";
         }

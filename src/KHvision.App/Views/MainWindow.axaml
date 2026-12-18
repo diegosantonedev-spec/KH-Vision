@@ -40,7 +40,7 @@
                   CornerRadius="2"
                   Padding="6,2"
                   VerticalAlignment="Center">
-            <TextBlock Text="v0.2-dev"
+            <TextBlock Text="{Binding AppVersionBadge}"
                        FontFamily="{StaticResource MonoFont}"
                        FontSize="10"
                        Foreground="{StaticResource TextSecondaryBrush}" />
@@ -441,14 +441,15 @@
           </Grid>
         </Border>
 
-        <!-- DESTRA (30%): MIXER AUDIO ESSENZIALE (PVW CUE / PGM MASTER) -->
+        <!-- DESTRA (30%): MIXER AUDIO WASAPI (ROUTING + PVW CUE / PGM MASTER) -->
         <Border Grid.Column="2" Classes="deck-panel">
-          <Grid RowDefinitions="30,*">
+          <Grid RowDefinitions="30,Auto,*">
+            <!-- Header Mixer + 1kHz TONE + Refresh -->
             <Border Grid.Row="0"
                     Background="{StaticResource BgMainBrush}"
                     BorderBrush="{StaticResource BorderBrush}"
                     BorderThickness="0,0,0,1"
-                    Padding="10,0">
+                    Padding="8,0">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0"
                            Text="AUDIO MIXER"
@@ -457,16 +458,76 @@
                            LetterSpacing="0.8"
                            Foreground="{StaticResource TextPrimaryBrush}"
                            VerticalAlignment="Center" />
-                <TextBlock Grid.Column="1"
-                           Text="CUE / MASTER"
-                           FontFamily="{StaticResource MonoFont}"
-                           FontSize="10"
-                           Foreground="{StaticResource TextSecondaryBrush}"
-                           VerticalAlignment="Center" />
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <ToggleButton Classes="bc-tone-btn"
+                                Content="1kHz TONE"
+                                ToolTip.Tip="Inietta tono di riferimento 1 kHz (-20 dBFS) sulla sorgente TEST BARS"
+                                IsChecked="{Binding IsTestToneEnabled, Mode=TwoWay}" />
+                  <Button Classes="bc-btn"
+                          Height="21"
+                          Padding="6,0"
+                          FontSize="10"
+                          Content="Refresh"
+                          ToolTip.Tip="Aggiorna elenco dispositivi di uscita WASAPI"
+                          Command="{Binding RefreshAudioDevicesCommand}" />
+                </StackPanel>
               </Grid>
             </Border>
 
-            <Grid Grid.Row="1" ColumnDefinitions="*,8,*" Margin="8">
+            <!-- Barra compatta Routing Dispositivi WASAPI (PGM OUT / CUE OUT) -->
+            <Border Grid.Row="1"
+                    Background="#14161A"
+                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="8,5">
+              <Grid RowDefinitions="Auto,4,Auto" ColumnDefinitions="56,*">
+                <TextBlock Grid.Row="0" Grid.Column="0"
+                           Text="PGM OUT"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource ProgramRedBrush}"
+                           VerticalAlignment="Center" />
+                <ComboBox Grid.Row="0" Grid.Column="1"
+                          Classes="bc-audio-combo"
+                          HorizontalAlignment="Stretch"
+                          ItemsSource="{Binding MasterAudioDevices}"
+                          SelectedItem="{Binding SelectedMasterAudioDevice}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="models:AudioDeviceInfo">
+                      <TextBlock Text="{Binding DisplayLabel}"
+                                 FontSize="10.5"
+                                 TextTrimming="CharacterEllipsis" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+
+                <TextBlock Grid.Row="2" Grid.Column="0"
+                           Text="CUE OUT"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource PreviewGreenBrush}"
+                           VerticalAlignment="Center" />
+                <ComboBox Grid.Row="2" Grid.Column="1"
+                          Classes="bc-audio-combo"
+                          HorizontalAlignment="Stretch"
+                          ItemsSource="{Binding CueAudioDevices}"
+                          SelectedItem="{Binding SelectedCueAudioDevice}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="models:AudioDeviceInfo">
+                      <TextBlock Text="{Binding DisplayLabel}"
+                                 FontSize="10.5"
+                                 TextTrimming="CharacterEllipsis" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </Grid>
+            </Border>
+
+            <!-- Strip verticali PVW (CUE) e PGM (MASTER) -->
+            <Grid Grid.Row="2" ColumnDefinitions="*,8,*" Margin="8,6,8,8">
 
               <!-- STRIP 1: PVW (CUE) -->
               <Border Grid.Column="0"
@@ -474,12 +535,12 @@
                       BorderBrush="{StaticResource BorderBrush}"
                       BorderThickness="1"
                       CornerRadius="2"
-                      Padding="8,6">
+                      Padding="8,5">
                 <Grid RowDefinitions="Auto,Auto,*,Auto">
                   <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
                     <Border Width="6" Height="6" CornerRadius="1" Background="{StaticResource PreviewGreenBrush}" VerticalAlignment="Center" />
                     <TextBlock Text="PVW · CUE"
-                               FontSize="10.5"
+                               FontSize="10"
                                FontWeight="Bold"
                                Foreground="{StaticResource PreviewGreenBrush}" />
                   </StackPanel>
@@ -487,10 +548,10 @@
                   <TextBlock Grid.Row="1"
                              Text="{Binding PreviewAudioStrip.VolumeDbText}"
                              FontFamily="{StaticResource MonoFont}"
-                             FontSize="10.5"
+                             FontSize="10"
                              Foreground="{StaticResource TextPrimaryBrush}"
                              HorizontalAlignment="Center"
-                             Margin="0,3,0,4" />
+                             Margin="0,2,0,2" />
 
                   <Slider Grid.Row="2"
                           Classes="bc-fader"
@@ -499,7 +560,7 @@
                           Maximum="100"
                           Value="{Binding PreviewAudioStrip.VolumePercent, Mode=TwoWay}" />
 
-                  <Grid Grid.Row="3" ColumnDefinitions="*,4,*" Margin="0,6,0,0">
+                  <Grid Grid.Row="3" ColumnDefinitions="*,4,*" Margin="0,5,0,0">
                     <ToggleButton Grid.Column="0"
                                   Classes="bc-mixer-btn mute-btn"
                                   Content="MUTE"
@@ -512,29 +573,41 @@
                 </Grid>
               </Border>
 
-              <!-- STRIP 2: PGM (MASTER) -->
+              <!-- STRIP 2: PGM (MASTER) + LED LIM -->
               <Border Grid.Column="2"
                       Background="{StaticResource BgMainBrush}"
                       BorderBrush="{StaticResource BorderBrush}"
                       BorderThickness="1"
                       CornerRadius="2"
-                      Padding="8,6">
+                      Padding="8,5">
                 <Grid RowDefinitions="Auto,Auto,*,Auto">
-                  <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
-                    <Border Width="6" Height="6" CornerRadius="1" Background="{StaticResource ProgramRedBrush}" VerticalAlignment="Center" />
-                    <TextBlock Text="PGM · MASTER"
-                               FontSize="10.5"
-                               FontWeight="Bold"
-                               Foreground="{StaticResource ProgramRedBrush}" />
-                  </StackPanel>
+                  <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5" VerticalAlignment="Center">
+                      <Border Width="6" Height="6" CornerRadius="1" Background="{StaticResource ProgramRedBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="PGM · MASTER"
+                                 FontSize="10"
+                                 FontWeight="Bold"
+                                 Foreground="{StaticResource ProgramRedBrush}" />
+                    </StackPanel>
+                    <Border Grid.Column="1"
+                            Classes="bc-lim-badge"
+                            Classes.lim-active="{Binding ProgramAudioStrip.IsLimiting}"
+                            ToolTip.Tip="Master Safety Limiter (-1.0 dBFS)"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="LIM"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="8"
+                                 FontWeight="Bold" />
+                    </Border>
+                  </Grid>
 
                   <TextBlock Grid.Row="1"
                              Text="{Binding ProgramAudioStrip.VolumeDbText}"
                              FontFamily="{StaticResource MonoFont}"
-                             FontSize="10.5"
+                             FontSize="10"
                              Foreground="{StaticResource TextPrimaryBrush}"
                              HorizontalAlignment="Center"
-                             Margin="0,3,0,4" />
+                             Margin="0,2,0,2" />
 
                   <Slider Grid.Row="2"
                           Classes="bc-fader"
@@ -543,7 +616,7 @@
                           Maximum="100"
                           Value="{Binding ProgramAudioStrip.VolumePercent, Mode=TwoWay}" />
 
-                  <Grid Grid.Row="3" ColumnDefinitions="*,4,*" Margin="0,6,0,0">
+                  <Grid Grid.Row="3" ColumnDefinitions="*,4,*" Margin="0,5,0,0">
                     <ToggleButton Grid.Column="0"
                                   Classes="bc-mixer-btn mute-btn"
                                   Content="MUTE"
