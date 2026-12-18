@@ -1,9 +1,10 @@
+using KHvision.Core.Enums;
 using KHvision.Core.Models;
 
 namespace KHvision.Core.Interfaces;
 
 /// <summary>
-/// Contratto del motore di commutazione e compositing video GPU (Preview / Program + Output Live).
+/// Contratto del motore di commutazione e compositing video GPU (Preview / Program + Output Live + Media).
 /// Privo di qualsiasi dipendenza da framework UI o librerie grafiche OS-specifiche.
 /// </summary>
 public interface IVideoSwitcherEngine : IDisposable
@@ -36,6 +37,11 @@ public interface IVideoSwitcherEngine : IDisposable
     /// </summary>
     event Action<AudioSwitcherSyncState>? SwitcherStateUpdated;
 
+    /// <summary>
+    /// Notifica esplicita di eventuali errori del decoder media (zero errori silenziosi).
+    /// </summary>
+    event Action<string>? MediaAlert;
+
     void Initialize(InputSource initialPreview, InputSource initialProgram);
     void Start();
     void Stop();
@@ -44,6 +50,25 @@ public interface IVideoSwitcherEngine : IDisposable
     void Cut();
     void StartFade(int durationMs);
     void ToggleFadeToBlack(int durationMs = 350);
+
+    // Gestione sorgenti dinamiche a runtime
+    SourceOperationResult AddImageSource(string filePath, int slotNumber);
+    SourceOperationResult AddVideoSource(string filePath, int slotNumber);
+    bool RemoveSource(string sourceId);
+
+    /// <summary>
+    /// Recupera la miniatura BGRA32 (320x180) generata per una sorgente utente.
+    /// </summary>
+    bool TryGetSourceThumbnail(string sourceId, out byte[] bgraPixels, out int width, out int height);
+
+    // Controlli trasporto Media (solo sorgenti Video)
+    void MediaPlay(string sourceId);
+    void MediaPause(string sourceId);
+    void MediaStopAndReset(string sourceId);
+    void MediaSeek(string sourceId, TimeSpan position);
+    void MediaSetAutoStart(string sourceId, bool enabled);
+    void MediaSetEndAction(string sourceId, MediaEndAction action);
+    MediaTransportState? GetMediaTransportState(string sourceId);
 
     /// <summary>
     /// Collega l'handle Win32 (HWND) dedicato all'uscita fullscreen SwapChain zero-copy.
@@ -62,13 +87,11 @@ public interface IVideoSwitcherEngine : IDisposable
 
     /// <summary>
     /// Copia il frame di anteprima PVW in un buffer BGRA32 preallocato dalla UI senza allocazioni.
-    /// Restituisce false se non è disponibile un frame più recente di <paramref name="lastSequence"/>.
     /// </summary>
     bool TryCopyPreviewFrame(Span<byte> destinationBgra, ref long lastSequence, out PreviewFrameData frameInfo);
 
     /// <summary>
     /// Copia il frame di anteprima PGM in un buffer BGRA32 preallocato dalla UI senza allocazioni.
-    /// Restituisce false se non è disponibile un frame più recente di <paramref name="lastSequence"/>.
     /// </summary>
     bool TryCopyProgramFrame(Span<byte> destinationBgra, ref long lastSequence, out PreviewFrameData frameInfo);
 }

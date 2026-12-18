@@ -20,8 +20,8 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var sourceProvider = new SystemSourceProvider();
-            var switcherEngine = new D3D11VideoCompositor();
             var audioEngine = new WasapiAudioEngine();
+            var switcherEngine = new D3D11VideoCompositor(audioEngine);
 
             var mainViewModel = new MainWindowViewModel(
                 sourceProvider,

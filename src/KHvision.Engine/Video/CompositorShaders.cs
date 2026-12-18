@@ -5,7 +5,8 @@ using Vortice.Direct3D11;
 namespace KHvision.Engine.Video;
 
 /// <summary>
-/// Parametri del Pixel Shader Compositor allineati a 16 byte (3 x float4 = 48 byte).
+/// Parametri del Pixel Shader Compositor allineati a 16 byte (5 x float4 = 80 byte).
+/// Include rettangoli aspect-fit separati per SourceA e SourceB (letterbox/pillarbox su nero puro).
 /// </summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 internal struct CompositorConstantBuffer
@@ -20,11 +21,23 @@ internal struct CompositorConstantBuffer
     public float InvTargetWidth;
     public float InvTargetHeight;
 
-    // Rettangolo normalizzato [0..1] in cui mappare il frame 16:9 (letterbox/pillarbox su nero puro)
+    // Rettangolo normalizzato [0..1] in cui mappare il canvas 16:9 sull'output (letterbox/pillarbox)
     public float ContentLeft;
     public float ContentTop;
     public float ContentWidth;
     public float ContentHeight;
+
+    // Rettangolo aspect-fit di SourceA dentro il canvas 1920x1080
+    public float SourceALeft;
+    public float SourceATop;
+    public float SourceAWidth;
+    public float SourceAHeight;
+
+    // Rettangolo aspect-fit di SourceB dentro il canvas 1920x1080
+    public float SourceBLeft;
+    public float SourceBTop;
+    public float SourceBWidth;
+    public float SourceBHeight;
 }
 
 /// <summary>
@@ -50,6 +63,8 @@ internal static class CompositorShaders
             float InvTargetHeight;
 
             float4 ContentRect; // x=left, y=top, z=width, w=height
+            float4 SourceARect; // x=left, y=top, z=width, w=height
+            float4 SourceBRect; // x=left, y=top, z=width, w=height
         };
 
         struct VSOut
@@ -76,11 +91,8 @@ internal static class CompositorShaders
                 float trackU = (uv.x - 0.125f) / 0.75f;
                 float dist = abs(trackU - SyncCursorPos);
 
-                // Cursore bianco nitido (largo ~2.6% della pista) + bordo anti-aliased
                 float halfWidth = 0.013f;
                 float cursorMask = 1.0f - smoothstep(halfWidth - 0.002f, halfWidth + 0.002f, dist);
-
-                // Traccia morbida discreta per percepire immediatamente il motion 60fps
                 float glowMask = exp(-dist * 24.0f) * 0.22f;
 
                 color = lerp(color, float3(0.95f, 0.96f, 0.98f), saturate(cursorMask + glowMask));
@@ -88,22 +100,34 @@ internal static class CompositorShaders
             return color;
         }
 
-        // Passaggio principale di compositing 1080p: CUT / FADE / FTB + cursore sync 60fps
+        float3 SampleWithAspectRect(Texture2D tex, float2 uv, float4 rect, float isTestBars)
+        {
+            if (uv.x < rect.x || uv.x > rect.x + rect.z ||
+                uv.y < rect.y || uv.y > rect.y + rect.w)
+            {
+                return float3(0.0f, 0.0f, 0.0f);
+            }
+
+            float2 sampleUv = float2(
+                (uv.x - rect.x) / max(rect.z, 0.0001f),
+                (uv.y - rect.y) / max(rect.w, 0.0001f));
+
+            float3 col = tex.Sample(LinearSampler, sampleUv).rgb;
+            if (isTestBars > 0.5f)
+            {
+                col = ApplyTestBarsSyncCursor(col, sampleUv);
+            }
+
+            return col;
+        }
+
+        // Passaggio principale di compositing 1080p: CUT / FADE / FTB + aspect-fit + sync cursor 60fps
         float4 PSCompose(VSOut input) : SV_TARGET
         {
             float2 uv = input.UV;
 
-            float3 colA = SourceA.Sample(LinearSampler, uv).rgb;
-            if (SourceAIsTestBars > 0.5f)
-            {
-                colA = ApplyTestBarsSyncCursor(colA, uv);
-            }
-
-            float3 colB = SourceB.Sample(LinearSampler, uv).rgb;
-            if (SourceBIsTestBars > 0.5f)
-            {
-                colB = ApplyTestBarsSyncCursor(colB, uv);
-            }
+            float3 colA = SampleWithAspectRect(SourceA, uv, SourceARect, SourceAIsTestBars);
+            float3 colB = SampleWithAspectRect(SourceB, uv, SourceBRect, SourceBIsTestBars);
 
             float3 mixed = lerp(colA, colB, saturate(MixFactor));
             mixed *= (1.0f - saturate(FtbAmount));
@@ -129,7 +153,6 @@ internal static class CompositorShaders
 
             if (DownscaleFilter > 0.5f)
             {
-                // Supersampling 4-tap bilineare per downscale pulito 1080p -> 360p senza Moire
                 float2 d = float2(InvTargetWidth * 0.35f, InvTargetHeight * 0.35f);
                 float3 c =
                     SourceA.Sample(LinearSampler, sampleUv + float2(-d.x, -d.y)).rgb +

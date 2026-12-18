@@ -328,118 +328,304 @@
       <!-- ................................................................... -->
       <Grid Grid.Row="2" ColumnDefinitions="7*,8,3*">
 
-        <!-- SINISTRA (70%): DECK SORGENTI INPUT -->
-        <Border Grid.Column="0" Classes="deck-panel">
-          <Grid RowDefinitions="30,*">
-            <Border Grid.Row="0"
-                    Background="{StaticResource BgMainBrush}"
-                    BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="0,0,0,1"
-                    Padding="10,0">
-              <Grid ColumnDefinitions="Auto,*,Auto">
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                  <TextBlock Text="INPUT SOURCES"
-                             FontSize="10.5"
-                             FontWeight="Bold"
-                             LetterSpacing="0.8"
-                             Foreground="{StaticResource TextPrimaryBrush}" />
-                  <TextBlock Text="Click per instradare in PREVIEW"
-                             FontSize="10.5"
-                             Foreground="{StaticResource TextSecondaryBrush}" />
-                </StackPanel>
+        <!-- SINISTRA (70%): BARRA MEDIA TRANSPORT + DECK SORGENTI INPUT -->
+        <Grid Grid.Column="0" RowDefinitions="34,6,*">
 
-                <Button Grid.Column="2"
-                        Classes="bc-btn"
+          <!-- BARRA COMPATTA MEDIA TRANSPORT (34px, stile hardware, zero salti di layout) -->
+          <Border Grid.Row="0"
+                  Classes="deck-panel bc-transport-bar"
+                  Padding="8,0"
+                  IsEnabled="{Binding HasActiveMediaTransport}">
+            <Grid ColumnDefinitions="Auto,120,Auto,*,Auto,Auto,Auto">
+
+              <!-- Bus badge (PGM rosso / PVW verde) -->
+              <Border Grid.Column="0"
+                      Classes="bc-transport-bus"
+                      Classes.is-active="{Binding HasActiveMediaTransport}"
+                      Classes.is-pgm="{Binding IsTransportProgramBus}"
+                      Margin="0,0,6,0"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{Binding TransportBusTag}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+              </Border>
+
+              <!-- Nome sorgente video controllata -->
+              <TextBlock Grid.Column="1"
+                         Text="{Binding TransportSourceName}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="10"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center"
+                         Margin="0,0,8,0" />
+
+              <!-- Comandi PLAY/PAUSE e STOP -->
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,8,0">
+                <Button Classes="bc-btn"
                         Height="22"
-                        Padding="8,0"
-                        FontSize="10.5"
-                        Content="+ Aggiungi Sorgente"
-                        Command="{Binding AddSourcePlaceholderCommand}" />
-              </Grid>
-            </Border>
+                        MinWidth="52"
+                        Padding="6,0"
+                        FontFamily="{StaticResource MonoFont}"
+                        FontSize="9.5"
+                        Content="{Binding TransportPlayPauseLabel}"
+                        Command="{Binding ToggleMediaPlayPauseCommand}" />
+                <Button Classes="bc-btn"
+                        Height="22"
+                        Padding="6,0"
+                        FontFamily="{StaticResource MonoFont}"
+                        FontSize="9.5"
+                        Content="STOP"
+                        ToolTip.Tip="Ferma e riporta a 00:00"
+                        Command="{Binding StopMediaCommand}" />
+              </StackPanel>
 
-            <ItemsControl Grid.Row="1"
-                          ItemsSource="{Binding Sources}"
-                          Margin="4">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <UniformGrid Columns="4" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:SourceTileViewModel">
-                  <Button Classes="bc-source-tile"
-                          Classes.is-preview="{Binding IsPreview}"
-                          Classes.is-program="{Binding IsProgram}"
-                          Margin="4"
-                          Command="{Binding SelectPreviewCommand}">
-                    <Grid RowDefinitions="*,36">
-                      <!-- Mini preview 16:9 -->
-                      <Border Grid.Row="0" Background="#000000" Margin="4,4,4,0" CornerRadius="1">
-                        <controls:BroadcastVideoSurface
-                            PrimarySource="{Binding Source}"
-                            IsThumbnail="True" />
-                      </Border>
+              <!-- Slider Seek orizzontale sottile -->
+              <Slider x:Name="MediaSeekSlider"
+                      Grid.Column="3"
+                      Classes="bc-seek"
+                      Minimum="0"
+                      Maximum="{Binding TransportDurationSeconds}"
+                      Value="{Binding TransportPositionSeconds, Mode=TwoWay}"
+                      Margin="0,0,10,0" />
 
-                      <!-- Footer tile con indice, nome, tag sistema e tally -->
-                      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="6,4,6,4" VerticalAlignment="Center">
-                        <TextBlock Grid.Column="0"
-                                   Text="{Binding SlotIndexLabel}"
-                                   FontFamily="{StaticResource MonoFont}"
-                                   FontSize="10"
-                                   Foreground="{StaticResource TextSecondaryBrush}"
-                                   Margin="0,0,5,0"
-                                   VerticalAlignment="Center" />
+              <!-- Timecode monospace: ELAPSED / DURATION + -REMAINING (ambra ultimi 15s) -->
+              <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,10,0">
+                <TextBlock Text="{Binding TransportElapsedDurationText}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="10"
+                           Foreground="{StaticResource TextPrimaryBrush}"
+                           VerticalAlignment="Center" />
+                <TextBlock Classes="bc-remaining"
+                           Classes.ending-soon="{Binding IsTransportEndingSoon}"
+                           Text="{Binding TransportRemainingText}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="10"
+                           VerticalAlignment="Center" />
+              </StackPanel>
 
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding Name}"
-                                   FontSize="11"
-                                   FontWeight="Bold"
-                                   TextTrimming="CharacterEllipsis"
-                                   Foreground="{StaticResource TextPrimaryBrush}"
-                                   VerticalAlignment="Center" />
+              <!-- Toggle AUTO-PLAY -->
+              <ToggleButton Grid.Column="5"
+                            Classes="bc-transport-toggle"
+                            Content="AUTO-PLAY"
+                            ToolTip.Tip="Avvia automaticamente da 00:00 all'ingresso in Program (PGM)"
+                            IsChecked="{Binding TransportAutoStartOnLive, Mode=TwoWay}"
+                            Margin="0,0,6,0" />
 
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
-                          <Border IsVisible="{Binding IsSystemSource}"
-                                  Background="{StaticResource BgMainBrush}"
-                                  BorderBrush="{StaticResource BorderBrush}"
-                                  BorderThickness="1"
-                                  CornerRadius="2"
-                                  Padding="4,1">
-                            <TextBlock Text="SYS"
-                                       FontFamily="{StaticResource MonoFont}"
-                                       FontSize="8"
-                                       Foreground="{StaticResource TextSecondaryBrush}" />
-                          </Border>
-                          <Border IsVisible="{Binding IsPreview}"
-                                  Background="{StaticResource PreviewGreenBrush}"
-                                  CornerRadius="2"
-                                  Padding="4,1">
-                            <TextBlock Text="PVW"
-                                       FontFamily="{StaticResource MonoFont}"
-                                       FontSize="8.5"
-                                       FontWeight="Bold"
-                                       Foreground="#111214" />
-                          </Border>
-                          <Border IsVisible="{Binding IsProgram}"
-                                  Background="{StaticResource ProgramRedBrush}"
-                                  CornerRadius="2"
-                                  Padding="4,1">
-                            <TextBlock Text="PGM"
-                                       FontFamily="{StaticResource MonoFont}"
-                                       FontSize="8.5"
-                                       FontWeight="Bold"
-                                       Foreground="#FFFFFF" />
-                          </Border>
-                        </StackPanel>
-                      </Grid>
-                    </Grid>
+              <!-- Selettore EOF: HOLD / LOOP / SAFE -->
+              <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                <Button Classes="bc-seg"
+                        Classes.selected="{Binding IsEndActionHold}"
+                        Height="22"
+                        Padding="5,0"
+                        FontSize="9"
+                        Content="HOLD"
+                        ToolTip.Tip="Fine video: trattieni ultimo fotogramma"
+                        Command="{Binding SetMediaEndActionCommand}"
+                        CommandParameter="Hold" />
+                <Button Classes="bc-seg"
+                        Classes.selected="{Binding IsEndActionLoop}"
+                        Height="22"
+                        Padding="5,0"
+                        FontSize="9"
+                        Content="LOOP"
+                        ToolTip.Tip="Fine video: ripeti in loop da 00:00"
+                        Command="{Binding SetMediaEndActionCommand}"
+                        CommandParameter="Loop" />
+                <Button Classes="bc-seg"
+                        Classes.selected="{Binding IsEndActionSafe}"
+                        Height="22"
+                        Padding="5,0"
+                        FontSize="9"
+                        Content="SAFE"
+                        ToolTip.Tip="Fine video: dissolvenza automatica verso SAFE SLATE"
+                        Command="{Binding SetMediaEndActionCommand}"
+                        CommandParameter="Safe" />
+              </StackPanel>
+
+            </Grid>
+          </Border>
+
+          <!-- DECK SORGENTI INPUT -->
+          <Border Grid.Row="2" Classes="deck-panel">
+            <Grid RowDefinitions="30,*">
+              <Border Grid.Row="0"
+                      Background="{StaticResource BgMainBrush}"
+                      BorderBrush="{StaticResource BorderBrush}"
+                      BorderThickness="0,0,0,1"
+                      Padding="10,0">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="INPUT SOURCES"
+                               FontSize="10.5"
+                               FontWeight="Bold"
+                               LetterSpacing="0.8"
+                               Foreground="{StaticResource TextPrimaryBrush}" />
+                    <TextBlock Text="Click per instradare in PREVIEW"
+                               FontSize="10.5"
+                               Foreground="{StaticResource TextSecondaryBrush}" />
+                  </StackPanel>
+
+                  <Button Grid.Column="2"
+                          Classes="bc-btn"
+                          Height="22"
+                          Padding="8,0"
+                          FontSize="10.5"
+                          Content="+ Aggiungi Sorgente">
+                    <Button.Flyout>
+                      <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuItem Header="Immagine (PNG / JPG / BMP)"
+                                  Command="{Binding RequestAddImageCommand}" />
+                        <MenuItem Header="Video / Media (MP4 / MOV / MKV)"
+                                  Command="{Binding RequestAddVideoCommand}" />
+                        <Separator />
+                        <MenuItem Header="Cattura Finestra / App (Fase 4B)"
+                                  IsEnabled="False" />
+                        <MenuItem Header="Telecamera / HDMI (Fase 4C)"
+                                  IsEnabled="False" />
+                      </MenuFlyout>
+                    </Button.Flyout>
                   </Button>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </Grid>
-        </Border>
+                </Grid>
+              </Border>
+
+              <ScrollViewer Grid.Row="1"
+                            HorizontalScrollBarVisibility="Disabled"
+                            VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding Sources}"
+                              Margin="4">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <UniformGrid Columns="4" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SourceTileViewModel">
+                      <Grid Margin="4" Height="134">
+                        <Button Classes="bc-source-tile"
+                                Classes.is-preview="{Binding IsPreview}"
+                                Classes.is-program="{Binding IsProgram}"
+                                Command="{Binding SelectPreviewCommand}">
+                          <Grid RowDefinitions="*,34">
+                            <!-- Mini preview 16:9 -->
+                            <Border Grid.Row="0" Background="#000000" Margin="4,4,4,0" CornerRadius="1">
+                              <controls:BroadcastVideoSurface
+                                  FrameBitmap="{Binding ThumbnailBitmap}"
+                                  FrameVersion="{Binding ThumbnailVersion}"
+                                  PrimarySource="{Binding Source}"
+                                  IsThumbnail="True" />
+                            </Border>
+
+                            <!-- Footer tile con indice, nome, badge tipo/PLAY e tally -->
+                            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="6,3,6,3" VerticalAlignment="Center">
+                              <TextBlock Grid.Column="0"
+                                         Text="{Binding SlotIndexLabel}"
+                                         FontFamily="{StaticResource MonoFont}"
+                                         FontSize="9.5"
+                                         Foreground="{StaticResource TextSecondaryBrush}"
+                                         Margin="0,0,5,0"
+                                         VerticalAlignment="Center" />
+
+                              <TextBlock Grid.Column="1"
+                                         Text="{Binding Name}"
+                                         FontSize="10.5"
+                                         FontWeight="Bold"
+                                         TextTrimming="CharacterEllipsis"
+                                         Foreground="{StaticResource TextPrimaryBrush}"
+                                         VerticalAlignment="Center" />
+
+                              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                                <Border IsVisible="{Binding IsPlaying}"
+                                        Background="{StaticResource PreviewGreenBgBrush}"
+                                        BorderBrush="{StaticResource PreviewGreenBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="2"
+                                        Padding="3,0">
+                                  <TextBlock Text="PLAY"
+                                             FontFamily="{StaticResource MonoFont}"
+                                             FontSize="7.5"
+                                             FontWeight="Bold"
+                                             Foreground="{StaticResource PreviewGreenBrush}" />
+                                </Border>
+                                <Border IsVisible="{Binding IsSystemSource}"
+                                        Background="{StaticResource BgMainBrush}"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="2"
+                                        Padding="3,0">
+                                  <TextBlock Text="SYS"
+                                             FontFamily="{StaticResource MonoFont}"
+                                             FontSize="7.5"
+                                             Foreground="{StaticResource TextSecondaryBrush}" />
+                                </Border>
+                                <Border IsVisible="{Binding IsImage}"
+                                        Background="{StaticResource BgMainBrush}"
+                                        BorderBrush="#3B82F6"
+                                        BorderThickness="1"
+                                        CornerRadius="2"
+                                        Padding="3,0">
+                                  <TextBlock Text="IMG"
+                                             FontFamily="{StaticResource MonoFont}"
+                                             FontSize="7.5"
+                                             Foreground="#93C5FD" />
+                                </Border>
+                                <Border IsVisible="{Binding IsVideo}"
+                                        Background="{StaticResource BgMainBrush}"
+                                        BorderBrush="#06B6D4"
+                                        BorderThickness="1"
+                                        CornerRadius="2"
+                                        Padding="3,0">
+                                  <TextBlock Text="VID"
+                                             FontFamily="{StaticResource MonoFont}"
+                                             FontSize="7.5"
+                                             Foreground="#67E8F9" />
+                                </Border>
+                                <Border IsVisible="{Binding IsPreview}"
+                                        Background="{StaticResource PreviewGreenBrush}"
+                                        CornerRadius="2"
+                                        Padding="4,1">
+                                  <TextBlock Text="PVW"
+                                             FontFamily="{StaticResource MonoFont}"
+                                             FontSize="8"
+                                             FontWeight="Bold"
+                                             Foreground="#111214" />
+                                </Border>
+                                <Border IsVisible="{Binding IsProgram}"
+                                        Background="{StaticResource ProgramRedBrush}"
+                                        CornerRadius="2"
+                                        Padding="4,1">
+                                  <TextBlock Text="PGM"
+                                             FontFamily="{StaticResource MonoFont}"
+                                             FontSize="8"
+                                             FontWeight="Bold"
+                                             Foreground="#FFFFFF" />
+                                </Border>
+                              </StackPanel>
+                            </Grid>
+                          </Grid>
+                        </Button>
+
+                        <!-- Pulsante discreto rimozione (solo sorgenti utente, mai su SAFE SLATE / TEST BARS) -->
+                        <Button Classes="bc-tile-remove"
+                                IsVisible="{Binding IsRemovable}"
+                                Content="×"
+                                ToolTip.Tip="Rimuovi sorgente"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Margin="0,6,6,0"
+                                Command="{Binding RemoveCommand}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </Border>
+
+        </Grid>
 
         <!-- DESTRA (30%): MIXER AUDIO WASAPI (ROUTING + PVW CUE / PGM MASTER) -->
         <Border Grid.Column="2" Classes="deck-panel">

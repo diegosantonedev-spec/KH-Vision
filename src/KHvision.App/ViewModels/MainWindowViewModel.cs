@@ -17,7 +17,7 @@ namespace KHvision.App.ViewModels;
 /// <summary>
 /// ViewModel principale della console di regia KHvision.
 /// Coordina il compositor GPU Direct3D 11, il motore audio WASAPI,
-/// le anteprime WriteableBitmap zero-allocation, i monitor e la telemetria in tempo reale.
+/// le sorgenti dinamiche (Immagini + Video FFmpeg), il Media Transport e la telemetria live.
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
@@ -33,6 +33,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private long _lastProgramFrameSeq;
     private bool _suppressOutputEvent;
     private bool _suppressAudioDeviceEvents;
+    private bool _suppressTransportCallbacks;
+    private bool _isUserSeeking;
+    private string? _activeTransportSourceId;
     private bool _disposed;
 
     [ObservableProperty]
@@ -83,6 +86,43 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isTestToneEnabled;
 
+    // Stato Barra Media Transport
+    [ObservableProperty]
+    private bool _hasActiveMediaTransport;
+
+    [ObservableProperty]
+    private string _transportSourceName = "NESSUN VIDEO ATTIVO";
+
+    [ObservableProperty]
+    private string _transportBusTag = "—";
+
+    [ObservableProperty]
+    private bool _isTransportProgramBus;
+
+    [ObservableProperty]
+    private bool _isTransportPlaying;
+
+    [ObservableProperty]
+    private double _transportDurationSeconds = 1.0;
+
+    [ObservableProperty]
+    private double _transportPositionSeconds;
+
+    [ObservableProperty]
+    private string _transportElapsedDurationText = "00:00 / 00:00";
+
+    [ObservableProperty]
+    private string _transportRemainingText = "-00:00";
+
+    [ObservableProperty]
+    private bool _isTransportEndingSoon;
+
+    [ObservableProperty]
+    private bool _transportAutoStartOnLive = true;
+
+    [ObservableProperty]
+    private MediaEndAction _transportEndAction = MediaEndAction.HoldLastFrame;
+
     [ObservableProperty]
     private string _telemetryStatusText = "Engine: D3D11 Hardware | Initializing...";
 
@@ -113,7 +153,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var initialPreview = initialSources.FirstOrDefault(s => s.Kind == SourceKind.TestBars) ?? initialSources[0];
         _switcherEngine.Initialize(initialPreview, initialProgram);
 
-        // Prealloca i due WriteableBitmap BGRA32 (640x360) riutilizzati per tutta la durata della sessione
+        // Prealloca i due WriteableBitmap BGRA32 (640x360) riutilizzati per tutta la sessione
         var previewPixelSize = new PixelSize(_switcherEngine.PreviewFrameWidth, _switcherEngine.PreviewFrameHeight);
         var dpi = new Vector(96, 96);
         PreviewFrameBitmap = new WriteableBitmap(previewPixelSize, dpi, PixelFormat.Bgra8888, AlphaFormat.Opaque);
@@ -122,11 +162,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         PreviewAudioStrip = new AudioStripViewModel(AudioBusType.Preview, "PVW", "CUE", isProgramBus: false, _audioEngine);
         ProgramAudioStrip = new AudioStripViewModel(AudioBusType.Program, "PGM", "MASTER", isProgramBus: true, _audioEngine);
 
-        // Collega la sincronizzazione 60Hz dello switcher video al motore audio WASAPI (AFV / FADE / FTB)
+        // Sincronizzazione 60Hz dello switcher video -> motore audio WASAPI
         _switcherEngine.SwitcherStateUpdated += OnSwitcherStateUpdated;
+        _switcherEngine.MediaAlert += OnMediaAlert;
         _audioEngine.AudioAlert += OnAudioEngineAlert;
 
-        // Avvia compositor GPU e motore audio WASAPI (tono 1kHz tassativamente spento all'avvio)
         _audioEngine.IsTestToneEnabled = false;
         _audioEngine.Start();
         PopulateAudioDevices(announceStatus: false);
@@ -135,7 +175,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SyncSwitcherState();
         UpdateTelemetryText();
 
-        // Loop UI ~30Hz per aggiornamento anteprime GPU, VU meter reali e telemetria
+        // Loop UI ~30Hz
         _uiRefreshTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(33)
@@ -146,12 +186,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public event Action? MonitorRefreshRequested;
     public event Action<bool, MonitorInfo?>? OutputLiveStateChanged;
+    public event Action? AddImageFileRequested;
+    public event Action? AddVideoFileRequested;
 
     public string AppVersionBadge { get; }
 
     public ObservableCollection<MonitorInfo> AvailableMonitors { get; } = [];
     public ObservableCollection<SourceTileViewModel> Sources { get; } = [];
-
     public ObservableCollection<AudioDeviceInfo> MasterAudioDevices { get; } = [];
     public ObservableCollection<AudioDeviceInfo> CueAudioDevices { get; } = [];
 
@@ -175,6 +216,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsFade500Selected => FadeDurationMs == 500;
     public bool IsFade1000Selected => FadeDurationMs == 1000;
 
+    public string TransportPlayPauseLabel => IsTransportPlaying ? "PAUSE" : "PLAY";
+    public bool IsEndActionHold => TransportEndAction == MediaEndAction.HoldLastFrame;
+    public bool IsEndActionLoop => TransportEndAction == MediaEndAction.Loop;
+    public bool IsEndActionSafe => TransportEndAction == MediaEndAction.FadeToSafeSlate;
+
     public void AttachOutputWindow(nint hwnd, int width, int height) =>
         _switcherEngine.AttachOutputWindow(hwnd, width, height);
 
@@ -183,6 +229,61 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void DetachOutputWindow() =>
         _switcherEngine.DetachOutputWindow();
+
+    public void ImportImageFromFile(string filePath)
+    {
+        int nextSlot = Sources.Count > 0 ? Sources.Max(s => s.Source.SlotNumber) + 1 : 1;
+        var result = _switcherEngine.AddImageSource(filePath, nextSlot);
+
+        if (!result.Success || result.Source is null)
+        {
+            StatusMessage = result.ErrorMessage ?? "Errore durante il caricamento dell'immagine.";
+            return;
+        }
+
+        _switcherEngine.TryGetSourceThumbnail(result.Source.Id, out byte[] thumb, out int tw, out int th);
+        var tile = new SourceTileViewModel(result.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th);
+        Sources.Add(tile);
+
+        _switcherEngine.SetPreview(result.Source);
+        SyncSwitcherState();
+        StatusMessage = $"Immagine aggiunta in PREVIEW: {result.Source.Name} ({result.Source.SourceWidth}x{result.Source.SourceHeight})";
+    }
+
+    public void ImportVideoFromFile(string filePath)
+    {
+        int nextSlot = Sources.Count > 0 ? Sources.Max(s => s.Source.SlotNumber) + 1 : 1;
+        var result = _switcherEngine.AddVideoSource(filePath, nextSlot);
+
+        if (!result.Success || result.Source is null)
+        {
+            StatusMessage = result.ErrorMessage ?? "Errore durante il caricamento del video.";
+            return;
+        }
+
+        _switcherEngine.TryGetSourceThumbnail(result.Source.Id, out byte[] thumb, out int tw, out int th);
+        var tile = new SourceTileViewModel(result.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th);
+        Sources.Add(tile);
+
+        _switcherEngine.SetPreview(result.Source);
+        SyncSwitcherState();
+        UpdateMediaTransportState();
+        StatusMessage = $"Video caricato in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})";
+    }
+
+    public void BeginMediaSeek()
+    {
+        _isUserSeeking = true;
+    }
+
+    public void CommitMediaSeek(double seconds)
+    {
+        _isUserSeeking = false;
+        if (!string.IsNullOrEmpty(_activeTransportSourceId))
+        {
+            _switcherEngine.MediaSeek(_activeTransportSourceId, TimeSpan.FromSeconds(Math.Max(0.0, seconds)));
+        }
+    }
 
     public void UpdateMonitors(IReadOnlyList<MonitorInfo> monitors, bool announceStatus = false)
     {
@@ -234,22 +335,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void RefreshMonitors()
-    {
-        MonitorRefreshRequested?.Invoke();
-    }
+    private void RefreshMonitors() => MonitorRefreshRequested?.Invoke();
 
     [RelayCommand]
-    private void RefreshAudioDevices()
-    {
-        PopulateAudioDevices(announceStatus: true);
-    }
+    private void RefreshAudioDevices() => PopulateAudioDevices(announceStatus: true);
+
+    [RelayCommand]
+    private void RequestAddImage() => AddImageFileRequested?.Invoke();
+
+    [RelayCommand]
+    private void RequestAddVideo() => AddVideoFileRequested?.Invoke();
 
     [RelayCommand]
     private void Cut()
     {
         _switcherEngine.Cut();
         SyncSwitcherState();
+        UpdateMediaTransportState();
         StatusMessage = $"CUT -> {ProgramSource?.Name}";
     }
 
@@ -258,6 +360,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         _switcherEngine.StartFade(FadeDurationMs);
         SyncSwitcherState();
+        UpdateMediaTransportState();
         StatusMessage = $"FADE ({FadeDurationMs}ms) -> {ProgramSource?.Name}";
     }
 
@@ -284,16 +387,82 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void AddSourcePlaceholder()
+    private void ToggleMediaPlayPause()
     {
-        StatusMessage = "Disponibile in Fase 4 — Input Media (FFmpeg), App Capture (WGC) e Camera (HDMI/SDI)";
+        if (string.IsNullOrEmpty(_activeTransportSourceId))
+        {
+            return;
+        }
+
+        if (IsTransportPlaying)
+        {
+            _switcherEngine.MediaPause(_activeTransportSourceId);
+        }
+        else
+        {
+            _switcherEngine.MediaPlay(_activeTransportSourceId);
+        }
+
+        UpdateMediaTransportState();
+    }
+
+    [RelayCommand]
+    private void StopMedia()
+    {
+        if (string.IsNullOrEmpty(_activeTransportSourceId))
+        {
+            return;
+        }
+
+        _switcherEngine.MediaStopAndReset(_activeTransportSourceId);
+        UpdateMediaTransportState();
+    }
+
+    [RelayCommand]
+    private void SetMediaEndAction(string actionKey)
+    {
+        if (string.IsNullOrEmpty(_activeTransportSourceId))
+        {
+            return;
+        }
+
+        MediaEndAction action = actionKey switch
+        {
+            "Loop" => MediaEndAction.Loop,
+            "Safe" => MediaEndAction.FadeToSafeSlate,
+            _ => MediaEndAction.HoldLastFrame
+        };
+
+        _switcherEngine.MediaSetEndAction(_activeTransportSourceId, action);
+        TransportEndAction = action;
     }
 
     private void SelectPreviewSource(InputSource source)
     {
         _switcherEngine.SetPreview(source);
         SyncSwitcherState();
+        UpdateMediaTransportState();
         StatusMessage = $"PREVIEW impostato su {source.Name}";
+    }
+
+    private void RemoveUserSource(SourceTileViewModel tile)
+    {
+        if (!tile.IsRemovable)
+        {
+            return;
+        }
+
+        bool wasOnAir = ProgramSource?.Id == tile.Source.Id;
+        if (_switcherEngine.RemoveSource(tile.Source.Id))
+        {
+            Sources.Remove(tile);
+            tile.Dispose();
+            SyncSwitcherState();
+            UpdateMediaTransportState();
+            StatusMessage = wasOnAir
+                ? $"Sorgente '{tile.Name}' rimossa — Program riportato in sicurezza su SAFE SLATE"
+                : $"Sorgente '{tile.Name}' rimossa dal deck";
+        }
     }
 
     partial void OnSelectedMonitorChanged(MonitorInfo? value)
@@ -371,6 +540,28 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             : "1kHz TONE disattivato";
     }
 
+    partial void OnTransportAutoStartOnLiveChanged(bool value)
+    {
+        if (_suppressTransportCallbacks || string.IsNullOrEmpty(_activeTransportSourceId))
+        {
+            return;
+        }
+
+        _switcherEngine.MediaSetAutoStart(_activeTransportSourceId, value);
+    }
+
+    partial void OnIsTransportPlayingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(TransportPlayPauseLabel));
+    }
+
+    partial void OnTransportEndActionChanged(MediaEndAction value)
+    {
+        OnPropertyChanged(nameof(IsEndActionHold));
+        OnPropertyChanged(nameof(IsEndActionLoop));
+        OnPropertyChanged(nameof(IsEndActionSafe));
+    }
+
     partial void OnFadeDurationMsChanged(int value)
     {
         OnPropertyChanged(nameof(IsFade300Selected));
@@ -390,6 +581,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void OnSwitcherStateUpdated(AudioSwitcherSyncState state)
     {
         _audioEngine.UpdateSwitcherState(in state);
+    }
+
+    private void OnMediaAlert(string alertMessage)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed)
+            {
+                StatusMessage = alertMessage;
+            }
+        });
     }
 
     private void OnAudioEngineAlert(string alertMessage)
@@ -467,10 +669,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ProgramFrameVersion = _lastProgramFrameSeq;
         }
 
-        // 2. Sincronizza stato transizioni / tally dallo switcher GPU
+        // 2. Sincronizza stato switcher e barra Media Transport
         SyncSwitcherState();
+        UpdateMediaTransportState();
 
-        // 3. Legge i livelli reali dBFS e lo stato Safety Limiter dal motore WASAPI
+        // 3. Livelli audio reali dBFS e stato Safety Limiter
         PreviewAudioLevels = _audioEngine.PreviewLevels;
         ProgramAudioLevels = _audioEngine.ProgramLevels;
         ProgramAudioStrip.IsLimiting = _audioEngine.Telemetry.IsLimiting;
@@ -486,7 +689,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
         }
 
-        // 5. Aggiorna telemetria Status Bar ogni ~500ms
+        // 5. Telemetria Status Bar ogni ~500ms
         _telemetryAccumulator += delta;
         if (_telemetryAccumulator >= 0.5)
         {
@@ -499,6 +702,104 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             ClockText = clockNow;
         }
+    }
+
+    private void UpdateMediaTransportState()
+    {
+        // Aggiorna badge PLAY su tutte le tile video
+        foreach (var tile in Sources)
+        {
+            if (tile.IsVideo)
+            {
+                var st = _switcherEngine.GetMediaTransportState(tile.Source.Id);
+                tile.IsPlaying = st.HasValue && st.Value.IsPlaying;
+            }
+        }
+
+        // Priorità controllo barra: Video in PGM, altrimenti Video in PVW
+        InputSource? targetVideo = null;
+        bool isProgram = false;
+
+        if (ProgramSource?.Kind == SourceKind.Media)
+        {
+            targetVideo = ProgramSource;
+            isProgram = true;
+        }
+        else if (PreviewSource?.Kind == SourceKind.Media)
+        {
+            targetVideo = PreviewSource;
+            isProgram = false;
+        }
+
+        if (targetVideo is null)
+        {
+            _activeTransportSourceId = null;
+            HasActiveMediaTransport = false;
+            TransportSourceName = "NESSUN VIDEO ATTIVO";
+            TransportBusTag = "—";
+            IsTransportProgramBus = false;
+            IsTransportPlaying = false;
+            TransportDurationSeconds = 1.0;
+            if (!_isUserSeeking)
+            {
+                TransportPositionSeconds = 0.0;
+            }
+
+            TransportElapsedDurationText = "00:00 / 00:00";
+            TransportRemainingText = "-00:00";
+            IsTransportEndingSoon = false;
+            return;
+        }
+
+        var stateOpt = _switcherEngine.GetMediaTransportState(targetVideo.Id);
+        if (!stateOpt.HasValue)
+        {
+            return;
+        }
+
+        var st2 = stateOpt.Value;
+        _activeTransportSourceId = targetVideo.Id;
+        HasActiveMediaTransport = true;
+        TransportSourceName = targetVideo.Name;
+        TransportBusTag = isProgram ? "PGM" : "PVW";
+        IsTransportProgramBus = isProgram;
+        IsTransportPlaying = st2.IsPlaying;
+
+        double durSec = Math.Max(0.1, st2.Duration.TotalSeconds);
+        TransportDurationSeconds = durSec;
+        if (!_isUserSeeking)
+        {
+            TransportPositionSeconds = Math.Clamp(st2.Position.TotalSeconds, 0.0, durSec);
+        }
+
+        TransportElapsedDurationText = $"{FormatTimecode(st2.Position)} / {FormatTimecode(st2.Duration)}";
+        TransportRemainingText = $"-{FormatTimecode(st2.Remaining)}";
+        IsTransportEndingSoon = st2.Duration.TotalSeconds > 0.5 &&
+                                st2.Remaining.TotalSeconds <= 15.0 &&
+                                st2.Remaining.TotalSeconds > 0.05;
+
+        _suppressTransportCallbacks = true;
+        try
+        {
+            TransportAutoStartOnLive = st2.AutoStartOnLive;
+            TransportEndAction = st2.EndAction;
+        }
+        finally
+        {
+            _suppressTransportCallbacks = false;
+        }
+    }
+
+    private static string FormatTimecode(TimeSpan ts)
+    {
+        if (ts < TimeSpan.Zero)
+        {
+            ts = TimeSpan.Zero;
+        }
+
+        return ts.TotalHours >= 1.0
+            ? $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+            : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
     }
 
     private unsafe bool TryUpdateBitmap(WriteableBitmap bitmap, bool isProgram, ref long lastSeq)
@@ -605,6 +906,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _uiRefreshTimer.Tick -= OnUiTimerTick;
 
         _switcherEngine.SwitcherStateUpdated -= OnSwitcherStateUpdated;
+        _switcherEngine.MediaAlert -= OnMediaAlert;
         _audioEngine.AudioAlert -= OnAudioEngineAlert;
 
         _switcherEngine.DetachOutputWindow();
@@ -613,6 +915,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _audioEngine.Stop();
         _audioEngine.Dispose();
+
+        foreach (var tile in Sources)
+        {
+            tile.Dispose();
+        }
 
         PreviewFrameBitmap.Dispose();
         ProgramFrameBitmap.Dispose();

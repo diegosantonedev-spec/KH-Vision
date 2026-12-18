@@ -1,21 +1,19 @@
+using KHvision.Core.Interfaces;
+
 namespace KHvision.Engine.Audio;
 
 /// <summary>
-/// Contratto modulare di un feed audio 32-bit IEEE Float Stereo (48.000 Hz).
-/// Progettato per zero allocazioni nel thread audio e pronto per i feed reali di Fase 4 (FFmpeg/WGC/Capture).
+/// Interfaccia interna per feed audio che mantengono due buffer indipendenti per PGM e PVW
+/// (impedisce che i due bus WASAPI consumino campioni dallo stesso ring-buffer).
 /// </summary>
-public interface IAudioSourceFeed
+internal interface IDualBusAudioSourceFeed : IAudioSourceFeed
 {
-    string SourceId { get; }
-
-    /// <summary>
-    /// Riempie il buffer stereo interleaved con <paramref name="sampleCount"/> campioni float (frame * 2).
-    /// </summary>
-    void ReadSamples(float[] buffer, int offset, int sampleCount, int sampleRate, bool isTestToneEnabled);
+    IAudioSourceFeed ProgramFeed { get; }
+    IAudioSourceFeed PreviewFeed { get; }
 }
 
 /// <summary>
-/// Sorgente silenziosa digitale pura (usata da SAFE SLATE).
+/// Sorgente silenziosa digitale pura (usata da SAFE SLATE e immagini statiche).
 /// </summary>
 public sealed class SilenceSourceFeed(string sourceId) : IAudioSourceFeed
 {
@@ -31,27 +29,20 @@ public sealed class SilenceSourceFeed(string sourceId) : IAudioSourceFeed
 /// Generatore sinusoidale di riferimento broadcast 1 kHz stereo a -20 dBFS (associato a TEST BARS).
 /// Attivo esclusivamente quando <c>isTestToneEnabled == true</c>, con rampa anti-click (~10ms).
 /// </summary>
-public sealed class SineTestToneSourceFeed : IAudioSourceFeed
+public sealed class SineTestToneSourceFeed(string sourceId) : IAudioSourceFeed
 {
     private const double FrequencyHz = 1000.0;
-    private const float ReferenceAmplitude = 0.1f; // -20.0 dBFS esatti (10^(-20/20))
+    private const float ReferenceAmplitude = 0.1f; // -20.0 dBFS esatti
 
-    // Stato di fase indipendente per chiamante (ogni istanza ha la propria fase continua senza salti)
     private double _phaseRadians;
     private float _currentEnvelope;
 
-    public SineTestToneSourceFeed(string sourceId)
-    {
-        SourceId = sourceId;
-    }
-
-    public string SourceId { get; }
+    public string SourceId { get; } = sourceId;
 
     public void ReadSamples(float[] buffer, int offset, int sampleCount, int sampleRate, bool isTestToneEnabled)
     {
         float targetEnv = isTestToneEnabled ? 1.0f : 0.0f;
 
-        // Fast-path silenzio puro se il tono è spento e la rampa è già arrivata a zero
         if (!isTestToneEnabled && _currentEnvelope <= 0.00001f)
         {
             _currentEnvelope = 0.0f;
@@ -60,7 +51,7 @@ public sealed class SineTestToneSourceFeed : IAudioSourceFeed
         }
 
         double phaseStep = (2.0 * Math.PI * FrequencyHz) / sampleRate;
-        float rampStep = 1.0f / Math.Max(1.0f, sampleRate * 0.010f); // ~10ms click-free
+        float rampStep = 1.0f / Math.Max(1.0f, sampleRate * 0.010f);
         int frames = sampleCount / 2;
 
         for (int i = 0; i < frames; i++)

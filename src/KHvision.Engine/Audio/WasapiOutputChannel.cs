@@ -19,6 +19,7 @@ internal sealed class WasapiOutputChannel : IDisposable
 
     private MMDevice? _mmDevice;
     private WasapiOut? _wasapiOut;
+    private volatile bool _isOutputOwned;
     private bool _disposed;
 
     public WasapiOutputChannel(string channelLabel, ISampleProvider sourceProvider)
@@ -29,16 +30,7 @@ internal sealed class WasapiOutputChannel : IDisposable
 
     public event Action<string>? DeviceFaulted;
 
-    public bool IsActive
-    {
-        get
-        {
-            lock (_sync)
-            {
-                return _wasapiOut is not null;
-            }
-        }
-    }
+    public bool IsActive => _isOutputOwned;
 
     public AudioDeviceInfo ActiveDevice { get; private set; } = AudioDeviceInfo.Disabled;
 
@@ -82,12 +74,16 @@ internal sealed class WasapiOutputChannel : IDisposable
                     useEventSync: true,
                     latency: TargetLatencyMs);
 
+                // Segna il canale come posseduto da WASAPI PRIMA di Init/Play per impedire
+                // che IdleMeterPumpLoop legga contemporaneamente lo stesso BroadcastBusSampleProvider.
+                _isOutputOwned = true;
+                _mmDevice = mmDevice;
+                _wasapiOut = wasapiOut;
+
                 wasapiOut.PlaybackStopped += OnPlaybackStopped;
                 wasapiOut.Init(pipeline);
                 wasapiOut.Play();
 
-                _mmDevice = mmDevice;
-                _wasapiOut = wasapiOut;
                 ActiveDevice = targetDevice with { SampleRate = deviceSampleRate > 0 ? deviceSampleRate : 48000 };
                 return true;
             }
@@ -167,6 +163,8 @@ internal sealed class WasapiOutputChannel : IDisposable
 
             _mmDevice = null;
         }
+
+        _isOutputOwned = false;
     }
 
     public void Dispose()

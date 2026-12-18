@@ -329,6 +329,150 @@
     <Setter Property="Foreground" Value="#111214" />
   </Style>
 
+  <!-- Discreet Tile Remove Button (solo sorgenti utente) -->
+  <Style Selector="Button.bc-tile-remove">
+    <Setter Property="Background" Value="#CC111214" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-tile-remove:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBrush}" />
+    <Setter Property="BorderBrush" Value="#F87171" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- Media Transport Compact Toggle (AUTO-PLAY) -->
+  <Style Selector="ToggleButton.bc-transport-toggle">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="7,0" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="9.5" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ToggleButton.bc-transport-toggle:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+
+  <!-- Horizontal Broadcast Media Seek Slider -->
+  <Style Selector="Slider.bc-seek:horizontal">
+    <Setter Property="MinHeight" Value="18" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Background="Transparent" Height="18">
+          <Border Height="4"
+                  VerticalAlignment="Center"
+                  Background="#0B0C0E"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="1" />
+
+          <Track Name="PART_Track"
+                 Orientation="Horizontal"
+                 Minimum="{TemplateBinding Minimum}"
+                 Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}">
+            <Track.DecreaseButton>
+              <RepeatButton Name="PART_DecreaseButton"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            VerticalAlignment="Center"
+                            Height="4">
+                <RepeatButton.Template>
+                  <ControlTemplate>
+                    <Border Background="#22C55E" Height="2" VerticalAlignment="Center" />
+                  </ControlTemplate>
+                </RepeatButton.Template>
+              </RepeatButton>
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton Name="PART_IncreaseButton"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Stretch" />
+            </Track.IncreaseButton>
+            <Track.Thumb>
+              <Thumb Width="8" Height="14">
+                <Thumb.Template>
+                  <ControlTemplate>
+                    <Border Background="#E6E8EC"
+                            BorderBrush="#111214"
+                            BorderThickness="1"
+                            CornerRadius="1" />
+                  </ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+          </Track>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <!-- Remaining Timecode Warning (< 15s) -->
+  <Style Selector="TextBlock.bc-remaining">
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="TextBlock.bc-remaining.ending-soon">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+
+  <!-- Media Transport Bar & Bus Tally Badge -->
+  <Style Selector="Border.bc-transport-bar:disabled">
+    <Setter Property="Opacity" Value="0.48" />
+  </Style>
+  <Style Selector="Border.bc-transport-bus">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="5,1" />
+  </Style>
+  <Style Selector="Border.bc-transport-bus.is-active">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-transport-bus.is-pgm">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+
+  <!-- Flat Broadcast MenuFlyout -->
+  <Style Selector="MenuFlyoutPresenter">
+    <Setter Property="Background" Value="{StaticResource BgPanelBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="2" />
+  </Style>
+  <Style Selector="MenuItem">
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Padding" Value="10,6" />
+  </Style>
+
   <!-- Vertical Broadcast Audio Fader Slider -->
   <Style Selector="Slider.bc-fader:vertical">
     <Setter Property="MinWidth" Value="30" />

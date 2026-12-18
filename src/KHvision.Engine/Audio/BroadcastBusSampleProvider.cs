@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using KHvision.Core.Enums;
+using KHvision.Core.Interfaces;
 using KHvision.Core.Models;
 using NAudio.Wave;
 
@@ -18,12 +20,13 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
     private const float RampDurationSeconds = 0.010f; // 10ms click-free ramping
 
     private readonly AudioBusType _busType;
-    private readonly Dictionary<string, IAudioSourceFeed> _feeds;
+    private readonly ConcurrentDictionary<string, IAudioSourceFeed> _feeds;
     private readonly IAudioSourceFeed _silenceFeed;
     private readonly MasterSafetyLimiter? _safetyLimiter;
     private readonly AudioBusMeter _meter;
 
     private readonly object _paramLock = new();
+    private readonly object _readLock = new();
     private float _targetLinearGain = AudioGainCurve.NormalizedToLinearGain(0.75);
     private bool _isMuted;
     private bool _audioFollowsVideo = true;
@@ -49,7 +52,7 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
         AudioBusMeter meter)
     {
         _busType = busType;
-        _feeds = new Dictionary<string, IAudioSourceFeed>(feeds, StringComparer.Ordinal);
+        _feeds = new ConcurrentDictionary<string, IAudioSourceFeed>(feeds, StringComparer.Ordinal);
         _silenceFeed = new SilenceSourceFeed("__silence__");
         _safetyLimiter = safetyLimiter;
         _meter = meter;
@@ -58,6 +61,16 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
     }
 
     public WaveFormat WaveFormat { get; }
+
+    public void RegisterFeed(string sourceId, IAudioSourceFeed feed)
+    {
+        _feeds[sourceId] = feed;
+    }
+
+    public void UnregisterFeed(string sourceId)
+    {
+        _feeds.TryRemove(sourceId, out _);
+    }
 
     public void UpdateBusControls(double normalizedVolume, bool isMuted, bool audioFollowsVideo)
     {
@@ -106,6 +119,16 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
             return 0;
         }
 
+        // Mutua esclusione leggera (non contesa a regime) per impedire double-read
+        // durante il passaggio a caldo tra IdleMeterPumpLoop e WasapiOut.
+        lock (_readLock)
+        {
+            return ReadCore(buffer, offset, count);
+        }
+    }
+
+    private int ReadCore(float[] buffer, int offset, int count)
+    {
         // Assicura capacità scratch buffer solo se arriva un blocco eccezionalmente grande
         if (_scratchA.Length < count)
         {

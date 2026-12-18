@@ -3,7 +3,7 @@ using KHvision.Core.Enums;
 namespace KHvision.Core.Models;
 
 /// <summary>
-/// Rappresenta una sorgente di ingresso configurata nello switcher.
+/// Rappresenta una sorgente di ingresso configurata nello switcher (di sistema o utente dinamica).
 /// </summary>
 public sealed record InputSource
 {
@@ -15,5 +15,11 @@ public sealed record InputSource
     public required SourceKind Kind { get; init; }
     public required bool HasAudio { get; init; }
     public bool IsSystemSource { get; init; }
+    public bool IsRemovable => !IsSystemSource;
+    public string? FilePath { get; init; }
+    public bool AutoStartOnLive { get; init; } = true;
+    public MediaEndAction EndAction { get; init; } = MediaEndAction.HoldLastFrame;
+    public int SourceWidth { get; init; } = 1920;
+    public int SourceHeight { get; init; } = 1080;
     public double AudioSeed { get; init; }
 }

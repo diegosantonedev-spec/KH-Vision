@@ -4,7 +4,7 @@ using KHvision.Core.Models;
 namespace KHvision.Core.Interfaces;
 
 /// <summary>
-/// Contratto del motore audio broadcast reale (WASAPI 32-bit float 48kHz stereo in Fase 3).
+/// Contratto del motore audio broadcast reale (WASAPI 32-bit float 48kHz stereo).
 /// Privo di dipendenze NAudio o Windows API.
 /// </summary>
 public interface IAudioEngine : IDisposable
@@ -36,6 +36,16 @@ public interface IAudioEngine : IDisposable
     void SetVolume(AudioBusType bus, double volume);
     void SetMute(AudioBusType bus, bool isMuted);
     void SetAudioFollowsVideo(AudioBusType bus, bool enabled);
+
+    /// <summary>
+    /// Registra un feed audio dinamico per una sorgente utente (es. traccia audio video FFmpeg o silenzio per immagine).
+    /// </summary>
+    void RegisterSourceFeed(string sourceId, IAudioSourceFeed feed);
+
+    /// <summary>
+    /// Rimuove il feed audio di una sorgente eliminata in modo thread-safe.
+    /// </summary>
+    void UnregisterSourceFeed(string sourceId);
 
     /// <summary>
     /// Converte posizione fader normalizzata [0.0..1.0] in guadagno dB secondo la curva logaritmica broadcast.

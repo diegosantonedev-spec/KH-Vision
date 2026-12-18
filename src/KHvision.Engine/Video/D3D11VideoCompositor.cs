@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
 using KHvision.Core.Models;
+using KHvision.Engine.Audio;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -14,7 +15,9 @@ namespace KHvision.Engine.Video;
 /// <summary>
 /// Compositor broadcast hardware Direct3D 11 a 60fps:
 /// - Canvas interno 1920x1080 BGRA32 (PVW + PGM)
-/// - Transizioni CUT / FADE e oscuramento FTB eseguiti in Pixel Shader HLSL
+/// - Sorgenti di sistema (SAFE SLATE, TEST BARS) + sorgenti utente dinamiche (Immagini StbImageSharp, Video FFmpeg)
+/// - Transizioni CUT / FADE e oscuramento FTB eseguiti in Pixel Shader HLSL con aspect-fit automatico
+/// - AutoStartOnLive e gestione EOF (HoldLastFrame / Loop / FadeToSafeSlate)
 /// - Presentazione zero-copy su OutputWindow via IDXGISwapChain1 (FlipDiscard + VSync)
 /// - Anteprime UI 640x360 non bloccanti tramite texture ping-pong Staging a ~30fps
 /// </summary>
@@ -27,10 +30,13 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private const double TargetFps = 60.0;
     private const double TargetFrameSeconds = 1.0 / TargetFps;
 
+    private readonly IAudioEngine? _audioEngine;
+
     private readonly object _stateLock = new();
     private readonly object _outputCmdLock = new();
     private readonly object _pvwFrameLock = new();
     private readonly object _pgmFrameLock = new();
+    private readonly object _sourcesLock = new();
 
     private readonly D3D11DeviceManager _deviceManager;
     private readonly ID3D11VertexShader _vertexShader;
@@ -45,6 +51,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private readonly ID3D11ShaderResourceView _safeSlateSrv;
     private readonly ID3D11Texture2D _testBarsTexture;
     private readonly ID3D11ShaderResourceView _testBarsSrv;
+
+    // Registro thread-safe delle sorgenti utente dinamiche (Immagini + Video FFmpeg)
+    private readonly Dictionary<string, DynamicSourceEntry> _dynamicSources = new(StringComparer.Ordinal);
+    private readonly Queue<DynamicSourceEntry> _pendingDisposals = new();
 
     // Render target interni 1920x1080
     private readonly ID3D11Texture2D _pvwRt;
@@ -87,6 +97,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private readonly ManualResetEventSlim _detachCompletedEvent = new(true);
 
     // Stato switcher protetto da _stateLock
+    private InputSource? _safeSlateSource;
     private InputSource? _previewSource;
     private InputSource? _programSource;
     private InputSource? _outgoingProgramSource;
@@ -108,8 +119,9 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private volatile bool _running;
     private bool _disposed;
 
-    public D3D11VideoCompositor()
+    public D3D11VideoCompositor(IAudioEngine? audioEngine = null)
     {
+        _audioEngine = audioEngine;
         _deviceManager = new D3D11DeviceManager();
         var device = _deviceManager.Device;
 
@@ -216,11 +228,16 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         : "Engine: D3D11 WARP";
 
     public event Action<AudioSwitcherSyncState>? SwitcherStateUpdated;
+    public event Action<string>? MediaAlert;
 
     public void Initialize(InputSource initialPreview, InputSource initialProgram)
     {
         lock (_stateLock)
         {
+            _safeSlateSource = initialProgram.Kind == SourceKind.SafeSlate
+                ? initialProgram
+                : (initialPreview.Kind == SourceKind.SafeSlate ? initialPreview : initialProgram);
+
             _previewSource = initialPreview;
             _programSource = initialProgram;
             _outgoingProgramSource = null;
@@ -265,6 +282,245 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         _renderThread = null;
     }
 
+    public SourceOperationResult AddImageSource(string filePath, int slotNumber)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            return new SourceOperationResult(false, null, "File immagine non trovato.");
+        }
+
+        try
+        {
+            var (tex, srv, width, height, thumbnail) = ImageTextureLoader.LoadFromFile(_deviceManager.Device, filePath);
+
+            string id = $"img-{Guid.NewGuid():N}";
+            string name = Path.GetFileNameWithoutExtension(filePath).ToUpperInvariant();
+            if (name.Length > 26)
+            {
+                name = name[..26];
+            }
+
+            var source = new InputSource
+            {
+                Id = id,
+                SlotNumber = slotNumber,
+                Name = name,
+                ShortTag = "IMG",
+                TechnicalSpec = $"{width}x{height} · IMAGE",
+                Kind = SourceKind.Image,
+                HasAudio = false,
+                IsSystemSource = false,
+                FilePath = filePath,
+                SourceWidth = width,
+                SourceHeight = height
+            };
+
+            var entry = new DynamicSourceEntry(source, tex, srv, media: null, width, height, thumbnail);
+            lock (_sourcesLock)
+            {
+                _dynamicSources[id] = entry;
+            }
+
+            _audioEngine?.RegisterSourceFeed(id, new SilenceSourceFeed(id));
+            return new SourceOperationResult(true, source, null);
+        }
+        catch (Exception ex)
+        {
+            return new SourceOperationResult(false, null, $"Errore caricamento immagine: {ex.Message}");
+        }
+    }
+
+    public SourceOperationResult AddVideoSource(string filePath, int slotNumber)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            return new SourceOperationResult(false, null, "File video non trovato.");
+        }
+
+        if (!FFmpegBootstrap.EnsureInitialized(out string? ffmpegErr))
+        {
+            return new SourceOperationResult(false, null, ffmpegErr ?? FFmpegBootstrap.MissingDllMessage);
+        }
+
+        FFmpegMediaSource? media = null;
+        try
+        {
+            string id = $"vid-{Guid.NewGuid():N}";
+            media = new FFmpegMediaSource(
+                id,
+                filePath,
+                _deviceManager.Device,
+                OnMediaEndFadeToSafeSlate,
+                OnMediaRuntimeError);
+
+            string name = Path.GetFileNameWithoutExtension(filePath).ToUpperInvariant();
+            if (name.Length > 26)
+            {
+                name = name[..26];
+            }
+
+            string audioLabel = media.HasAudio ? "A/V" : "VIDEO";
+            var source = new InputSource
+            {
+                Id = id,
+                SlotNumber = slotNumber,
+                Name = name,
+                ShortTag = "VID",
+                TechnicalSpec = $"{media.OriginalWidth}x{media.OriginalHeight} · {audioLabel}",
+                Kind = SourceKind.Media,
+                HasAudio = media.HasAudio,
+                IsSystemSource = false,
+                FilePath = filePath,
+                AutoStartOnLive = true,
+                EndAction = MediaEndAction.HoldLastFrame,
+                SourceWidth = media.OriginalWidth,
+                SourceHeight = media.OriginalHeight
+            };
+
+            var entry = new DynamicSourceEntry(
+                source,
+                texture: null,
+                srv: media.ShaderResourceView,
+                media: media,
+                media.OriginalWidth,
+                media.OriginalHeight,
+                media.ThumbnailBgra);
+
+            lock (_sourcesLock)
+            {
+                _dynamicSources[id] = entry;
+            }
+
+            _audioEngine?.RegisterSourceFeed(id, media.AudioFeed);
+            return new SourceOperationResult(true, source, null);
+        }
+        catch (Exception ex)
+        {
+            media?.Dispose();
+            return new SourceOperationResult(false, null, $"Errore caricamento video: {ex.Message}");
+        }
+    }
+
+    public bool RemoveSource(string sourceId)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId) ||
+            sourceId == SystemSourceProvider.SafeSlateId ||
+            sourceId == SystemSourceProvider.TestBarsId)
+        {
+            return false;
+        }
+
+        // Regola di sicurezza: se la sorgente è in PGM, PVW o Outgoing, riporta prima quel bus su SAFE SLATE
+        lock (_stateLock)
+        {
+            var safe = _safeSlateSource;
+            if (_programSource?.Id == sourceId)
+            {
+                _programSource = safe;
+                _outgoingProgramSource = null;
+                _transitionProgress = 1.0;
+                _isTransitioning = false;
+            }
+
+            if (_outgoingProgramSource?.Id == sourceId)
+            {
+                _outgoingProgramSource = null;
+                _transitionProgress = 1.0;
+                _isTransitioning = false;
+            }
+
+            if (_previewSource?.Id == sourceId)
+            {
+                _previewSource = safe;
+            }
+        }
+
+        _audioEngine?.UnregisterSourceFeed(sourceId);
+
+        DynamicSourceEntry? removed;
+        lock (_sourcesLock)
+        {
+            if (!_dynamicSources.Remove(sourceId, out removed))
+            {
+                return false;
+            }
+
+            if (_running)
+            {
+                // Rilascio differito sul thread compositor D3D11 per garantire zero uso concorrente della SRV
+                _pendingDisposals.Enqueue(removed);
+            }
+            else
+            {
+                removed.Dispose();
+            }
+        }
+
+        return true;
+    }
+
+    public bool TryGetSourceThumbnail(string sourceId, out byte[] bgraPixels, out int width, out int height)
+    {
+        lock (_sourcesLock)
+        {
+            if (_dynamicSources.TryGetValue(sourceId, out var entry) && entry.ThumbnailBgra is not null)
+            {
+                bgraPixels = entry.ThumbnailBgra;
+                width = ImageTextureLoader.ThumbnailWidth;
+                height = ImageTextureLoader.ThumbnailHeight;
+                return true;
+            }
+        }
+
+        bgraPixels = [];
+        width = 0;
+        height = 0;
+        return false;
+    }
+
+    public void MediaPlay(string sourceId)
+    {
+        GetMediaSource(sourceId)?.Play();
+    }
+
+    public void MediaPause(string sourceId)
+    {
+        GetMediaSource(sourceId)?.Pause();
+    }
+
+    public void MediaStopAndReset(string sourceId)
+    {
+        GetMediaSource(sourceId)?.StopAndReset();
+    }
+
+    public void MediaSeek(string sourceId, TimeSpan position)
+    {
+        GetMediaSource(sourceId)?.Seek(position);
+    }
+
+    public void MediaSetAutoStart(string sourceId, bool enabled)
+    {
+        var media = GetMediaSource(sourceId);
+        if (media is not null)
+        {
+            media.AutoStartOnLive = enabled;
+        }
+    }
+
+    public void MediaSetEndAction(string sourceId, MediaEndAction action)
+    {
+        var media = GetMediaSource(sourceId);
+        if (media is not null)
+        {
+            media.EndAction = action;
+        }
+    }
+
+    public MediaTransportState? GetMediaTransportState(string sourceId)
+    {
+        return GetMediaSource(sourceId)?.GetTransportState();
+    }
+
     public void SetPreview(InputSource source)
     {
         lock (_stateLock)
@@ -275,6 +531,9 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     public void Cut()
     {
+        string? enteredProgramId = null;
+        string? leftProgramId = null;
+
         lock (_stateLock)
         {
             if (_previewSource is null)
@@ -284,6 +543,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
             if (_isTransitioning)
             {
+                leftProgramId = _outgoingProgramSource?.Id;
                 FinishTransitionLocked(swapPreviewWithOutgoing: false);
             }
 
@@ -292,16 +552,30 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             if (previousProgram is not null)
             {
                 _previewSource = previousProgram;
+                if (previousProgram.Id != _programSource.Id)
+                {
+                    leftProgramId = previousProgram.Id;
+                }
+            }
+
+            if (_programSource.Id != previousProgram?.Id)
+            {
+                enteredProgramId = _programSource.Id;
             }
 
             _outgoingProgramSource = null;
             _transitionProgress = 1.0;
             _isTransitioning = false;
         }
+
+        HandleAutoTransportOnProgramChange(enteredProgramId, leftProgramId);
     }
 
     public void StartFade(int durationMs)
     {
+        string? enteredProgramId = null;
+        string? forceLeftProgramId = null;
+
         lock (_stateLock)
         {
             if (_previewSource is null)
@@ -320,16 +594,21 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
             if (_isTransitioning)
             {
+                forceLeftProgramId = _outgoingProgramSource?.Id;
                 FinishTransitionLocked(swapPreviewWithOutgoing: false);
             }
 
             _outgoingProgramSource = _programSource;
             _programSource = _previewSource;
+            enteredProgramId = _programSource.Id;
             _transitionDurationSeconds = Math.Max(0.05, durationMs / 1000.0);
             _transitionElapsedSeconds = 0.0;
             _transitionProgress = 0.0;
             _isTransitioning = true;
         }
+
+        // Il nuovo video parte subito all'inizio del FADE; il vecchio andrà in Pause a fine FADE
+        HandleAutoTransportOnProgramChange(enteredProgramId, forceLeftProgramId);
     }
 
     public void ToggleFadeToBlack(int durationMs = 350)
@@ -400,7 +679,6 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             _pendingOutputCmd = OutputCommandKind.Detach;
         }
 
-        // Attende il rilascio effettivo della SwapChain sul thread D3D11 prima della distruzione dell'HWND
         _detachCompletedEvent.Wait(500);
     }
 
@@ -438,6 +716,67 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
     }
 
+    private void OnMediaRuntimeError(string sourceId, string errorMessage)
+    {
+        string label = sourceId;
+        lock (_sourcesLock)
+        {
+            if (_dynamicSources.TryGetValue(sourceId, out var entry))
+            {
+                label = entry.Source.Name;
+            }
+        }
+
+        MediaAlert?.Invoke($"Errore media '{label}': {errorMessage}");
+    }
+
+    private void OnMediaEndFadeToSafeSlate(string sourceId)
+    {
+        lock (_stateLock)
+        {
+            if (_programSource?.Id != sourceId || _safeSlateSource is null || _isTransitioning)
+            {
+                return;
+            }
+
+            _outgoingProgramSource = _programSource;
+            _programSource = _safeSlateSource;
+            _transitionDurationSeconds = 0.5;
+            _transitionElapsedSeconds = 0.0;
+            _transitionProgress = 0.0;
+            _isTransitioning = true;
+        }
+    }
+
+    private void HandleAutoTransportOnProgramChange(string? enteredProgramId, string? leftProgramId)
+    {
+        if (!string.IsNullOrEmpty(leftProgramId) && leftProgramId != enteredProgramId)
+        {
+            var oldMedia = GetMediaSource(leftProgramId);
+            if (oldMedia is not null && oldMedia.AutoStartOnLive)
+            {
+                oldMedia.Pause();
+            }
+        }
+
+        if (!string.IsNullOrEmpty(enteredProgramId))
+        {
+            var newMedia = GetMediaSource(enteredProgramId);
+            if (newMedia is not null && newMedia.AutoStartOnLive)
+            {
+                newMedia.RestartAndPlay();
+            }
+        }
+    }
+
+    private FFmpegMediaSource? GetMediaSource(string sourceId)
+    {
+        lock (_sourcesLock)
+        {
+            return _dynamicSources.TryGetValue(sourceId, out var entry) ? entry.Media : null;
+        }
+    }
+
     private void RenderLoop()
     {
         NativeTime.TimeBeginPeriod(1);
@@ -459,15 +798,19 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 double deltaSeconds = Math.Clamp((frameStart - lastFrameStart) / freq, 0.001, 0.1);
                 lastFrameStart = frameStart;
 
-                // Conta frame drop se l'intervallo supera 1.5x il budget 60fps dopo il warm-up
                 if (frameCounter > 15 && deltaSeconds > TargetFrameSeconds * 1.55)
                 {
                     droppedFrames++;
                 }
 
                 ProcessPendingOutputCommands();
+                ProcessPendingSourceDisposals();
 
-                RenderSnapshot snapshot = AdvanceAndSnapshotState(deltaSeconds);
+                RenderSnapshot snapshot = AdvanceAndSnapshotState(deltaSeconds, out string? completedOutgoingId);
+                if (!string.IsNullOrEmpty(completedOutgoingId))
+                {
+                    HandleAutoTransportOnProgramChange(enteredProgramId: null, leftProgramId: completedOutgoingId);
+                }
 
                 SwitcherStateUpdated?.Invoke(new AudioSwitcherSyncState(
                     PreviewSourceId: snapshot.PreviewId,
@@ -484,7 +827,6 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 bool outputActive = PresentOutputIfAttached();
                 long frameWorkEnd = Stopwatch.GetTimestamp();
 
-                // Tempo di esecuzione GPU/CPU effettivo (esclusa l'attesa VSync/pacing)
                 double workMs = ((gpuEnd - gpuStart) / freq) * 1000.0;
                 workMsAccumulator += workMs;
                 framesInWindow++;
@@ -514,7 +856,6 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                     workMsAccumulator = 0.0;
                 }
 
-                // Frame pacing preciso a 60fps quando la SwapChain non gestisce già il VSync
                 if (!outputActive)
                 {
                     long stepTicks = (long)(TargetFrameSeconds * freq);
@@ -523,7 +864,6 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                     long now = Stopwatch.GetTimestamp();
                     if (nextTargetTick < now - stepTicks)
                     {
-                        // Recupera drift dopo eventuali pause del sistema
                         nextTargetTick = now;
                     }
 
@@ -538,8 +878,28 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         finally
         {
             ReleaseOutputSwapChain();
+            ProcessPendingSourceDisposals();
             _detachCompletedEvent.Set();
             NativeTime.TimeEndPeriod(1);
+        }
+    }
+
+    private void ProcessPendingSourceDisposals()
+    {
+        while (true)
+        {
+            DynamicSourceEntry? entry;
+            lock (_sourcesLock)
+            {
+                if (_pendingDisposals.Count == 0)
+                {
+                    return;
+                }
+
+                entry = _pendingDisposals.Dequeue();
+            }
+
+            entry.Dispose();
         }
     }
 
@@ -565,8 +925,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
     }
 
-    private RenderSnapshot AdvanceAndSnapshotState(double deltaSeconds)
+    private RenderSnapshot AdvanceAndSnapshotState(double deltaSeconds, out string? completedOutgoingId)
     {
+        completedOutgoingId = null;
+
         lock (_stateLock)
         {
             _syncPhaseSeconds += deltaSeconds;
@@ -579,6 +941,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
                 if (progress >= 1.0)
                 {
+                    completedOutgoingId = _outgoingProgramSource?.Id;
                     FinishTransitionLocked(swapPreviewWithOutgoing: true);
                 }
             }
@@ -591,7 +954,6 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                     : Math.Max(_ftbTarget, _fadeToBlackAmount - step);
             }
 
-            // Onda triangolare fluida [0..1] a velocità costante (1 corsa ogni 1.5s a 60fps)
             double cycle = (_syncPhaseSeconds / 1.5) % 2.0;
             float syncPos = (float)(cycle <= 1.0 ? cycle : 2.0 - cycle);
 
@@ -625,6 +987,18 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     {
         var ctx = _deviceManager.Context;
 
+        // Carica eventuali nuovi frame video FFmpeg solo per le sorgenti visibili in questo frame
+        var pvwTex = ResolveSourceTexture(ctx, s.PreviewId, s.PreviewKind);
+
+        bool blending = s.OutgoingKind.HasValue && s.TransitionProgress < 0.999f;
+        string? idA = blending ? s.OutgoingId : s.ProgramId;
+        SourceKind kindA = blending ? s.OutgoingKind!.Value : s.ProgramKind;
+        string? idB = s.ProgramId;
+        SourceKind kindB = s.ProgramKind;
+
+        var pgmTexA = ResolveSourceTexture(ctx, idA, kindA);
+        var pgmTexB = ResolveSourceTexture(ctx, idB, kindB);
+
         // Configurazione pipeline comune (fullscreen triangle)
         ctx.IASetInputLayout(null);
         ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
@@ -633,8 +1007,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetSampler(0, _linearSampler);
         ctx.PSSetConstantBuffer(0, _constantBuffer);
 
-        // 1. Render PREVIEW (1920x1080)
-        var pvwSrv = ResolveSourceSrv(s.PreviewKind);
+        // 1. Render PREVIEW (1920x1080) con aspect-fit
+        ComputeAspectFitRect(pvwTex.Width, pvwTex.Height, CanvasWidth, CanvasHeight, out float pL, out float pT, out float pW, out float pH);
         var pvwParams = new CompositorConstantBuffer
         {
             MixFactor = 0.0f,
@@ -648,17 +1022,24 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             ContentLeft = 0.0f,
             ContentTop = 0.0f,
             ContentWidth = 1.0f,
-            ContentHeight = 1.0f
+            ContentHeight = 1.0f,
+            SourceALeft = pL,
+            SourceATop = pT,
+            SourceAWidth = pW,
+            SourceAHeight = pH,
+            SourceBLeft = pL,
+            SourceBTop = pT,
+            SourceBWidth = pW,
+            SourceBHeight = pH
         };
 
-        DrawComposePass(ctx, _pvwRtv, CanvasWidth, CanvasHeight, pvwSrv, pvwSrv, in pvwParams);
+        DrawComposePass(ctx, _pvwRtv, CanvasWidth, CanvasHeight, pvwTex.Srv, pvwTex.Srv, in pvwParams);
 
-        // 2. Render PROGRAM (1920x1080) con eventuale cross-dissolve (FADE) + FTB
-        bool blending = s.OutgoingKind.HasValue && s.TransitionProgress < 0.999f;
-        SourceKind kindA = blending ? s.OutgoingKind!.Value : s.ProgramKind;
-        SourceKind kindB = s.ProgramKind;
+        // 2. Render PROGRAM (1920x1080) con cross-dissolve (FADE) + FTB + aspect-fit indipendente per A e B
+        ComputeAspectFitRect(pgmTexA.Width, pgmTexA.Height, CanvasWidth, CanvasHeight, out float aL, out float aT, out float aW, out float aH);
+        ComputeAspectFitRect(pgmTexB.Width, pgmTexB.Height, CanvasWidth, CanvasHeight, out float bL, out float bT, out float bW, out float bH);
+
         float mix = blending ? s.TransitionProgress : 0.0f;
-
         var pgmParams = new CompositorConstantBuffer
         {
             MixFactor = mix,
@@ -672,17 +1053,18 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             ContentLeft = 0.0f,
             ContentTop = 0.0f,
             ContentWidth = 1.0f,
-            ContentHeight = 1.0f
+            ContentHeight = 1.0f,
+            SourceALeft = aL,
+            SourceATop = aT,
+            SourceAWidth = aW,
+            SourceAHeight = aH,
+            SourceBLeft = bL,
+            SourceBTop = bT,
+            SourceBWidth = bW,
+            SourceBHeight = bH
         };
 
-        DrawComposePass(
-            ctx,
-            _pgmRtv,
-            CanvasWidth,
-            CanvasHeight,
-            ResolveSourceSrv(kindA),
-            ResolveSourceSrv(kindB),
-            in pgmParams);
+        DrawComposePass(ctx, _pgmRtv, CanvasWidth, CanvasHeight, pgmTexA.Srv, pgmTexB.Srv, in pgmParams);
 
         // 3. Downscale GPU 640x360 + ping-pong staging readback (~30fps, zero stall sul 60fps)
         if (readbackPreviews)
@@ -693,7 +1075,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         // 4. Presentazione Zero-Copy sulla OutputWindow SwapChain (se agganciata)
         if (_outputBackBufferRtv is not null && _outputWidth > 0 && _outputHeight > 0)
         {
-            ComputeAspect16x9Rect(_outputWidth, _outputHeight, out float left, out float top, out float w, out float h);
+            ComputeAspectFitRect(CanvasWidth, CanvasHeight, _outputWidth, _outputHeight, out float left, out float top, out float w, out float h);
 
             var presentParams = new CompositorConstantBuffer
             {
@@ -709,9 +1091,35 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             DrawPresentPass(ctx, _outputBackBufferRtv, _outputWidth, _outputHeight, _pgmSrv, in presentParams);
         }
 
-        // Sgancia SRV prima del frame successivo per evitare hazard D3D11
         ctx.PSSetShaderResource(0, null!);
         ctx.PSSetShaderResource(1, null!);
+    }
+
+    private ResolvedSourceTexture ResolveSourceTexture(ID3D11DeviceContext ctx, string? sourceId, SourceKind kind)
+    {
+        if (kind == SourceKind.TestBars)
+        {
+            return new ResolvedSourceTexture(_testBarsSrv, CanvasWidth, CanvasHeight);
+        }
+
+        if (kind == SourceKind.SafeSlate || string.IsNullOrEmpty(sourceId))
+        {
+            return new ResolvedSourceTexture(_safeSlateSrv, CanvasWidth, CanvasHeight);
+        }
+
+        DynamicSourceEntry? entry;
+        lock (_sourcesLock)
+        {
+            _dynamicSources.TryGetValue(sourceId, out entry);
+        }
+
+        if (entry is null)
+        {
+            return new ResolvedSourceTexture(_safeSlateSrv, CanvasWidth, CanvasHeight);
+        }
+
+        entry.Media?.UploadPendingFrameIfNeeded(ctx);
+        return new ResolvedSourceTexture(entry.Srv, entry.SourceWidth, entry.SourceHeight);
     }
 
     private void UpdateUiPreviewReadback(ID3D11DeviceContext ctx)
@@ -733,12 +1141,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         int writeIdx = _stagingWriteIndex;
         int readIdx = 1 - writeIdx;
 
-        // GPU copy asincrona sul buffer writeIdx
         ctx.CopyResource(_pvwStaging[writeIdx], _pvwSmallRt);
         ctx.CopyResource(_pgmStaging[writeIdx], _pgmSmallRt);
         _stagingPrimed[writeIdx] = true;
 
-        // CPU readback dal buffer completato 2 frame fa (readIdx) -> zero pipeline stall
         if (_stagingPrimed[readIdx])
         {
             CopyStagingToBuffer(ctx, _pvwStaging[readIdx], _pvwCpuBuffer, _pvwFrameLock, ref _pvwSequence);
@@ -852,7 +1258,6 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             var hr = _outputSwapChain.Present(1, PresentFlags.None);
             if (hr.Failure)
             {
-                // Se il dispositivo o l'HWND è stato invalidato, sgancia in modo sicuro senza crash
                 ReleaseOutputSwapChain();
                 return false;
             }
@@ -931,7 +1336,6 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 hwnd,
                 desc);
 
-            // Impedisce a DXGI di gestire Alt+Enter interferendo con OutputWindow
             _deviceManager.DxgiFactory.MakeWindowAssociation(hwnd, WindowAssociationFlags.IgnoreAltEnter);
 
             using var backBuffer = _outputSwapChain.GetBuffer<ID3D11Texture2D>(0);
@@ -1001,15 +1405,17 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         _outputHeight = 0;
     }
 
-    private ID3D11ShaderResourceView ResolveSourceSrv(SourceKind kind) =>
-        kind == SourceKind.TestBars ? _testBarsSrv : _safeSlateSrv;
-
-    private static void ComputeAspect16x9Rect(int width, int height, out float left, out float top, out float rectW, out float rectH)
+    private static void ComputeAspectFitRect(
+        int srcWidth,
+        int srcHeight,
+        int dstWidth,
+        int dstHeight,
+        out float left,
+        out float top,
+        out float rectW,
+        out float rectH)
     {
-        const double targetAspect = 16.0 / 9.0;
-        double currentAspect = width / (double)height;
-
-        if (Math.Abs(currentAspect - targetAspect) < 0.001)
+        if (srcWidth <= 0 || srcHeight <= 0 || dstWidth <= 0 || dstHeight <= 0)
         {
             left = 0.0f;
             top = 0.0f;
@@ -1018,17 +1424,31 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             return;
         }
 
-        if (currentAspect > targetAspect)
+        double srcAspect = srcWidth / (double)srcHeight;
+        double dstAspect = dstWidth / (double)dstHeight;
+
+        if (Math.Abs(srcAspect - dstAspect) < 0.001)
         {
-            rectW = (float)(targetAspect / currentAspect);
+            left = 0.0f;
+            top = 0.0f;
+            rectW = 1.0f;
+            rectH = 1.0f;
+            return;
+        }
+
+        if (dstAspect > srcAspect)
+        {
+            // Pillarbox (bande nere laterali)
+            rectW = (float)(srcAspect / dstAspect);
             rectH = 1.0f;
             left = (1.0f - rectW) * 0.5f;
             top = 0.0f;
         }
         else
         {
+            // Letterbox (bande nere sopra/sotto)
             rectW = 1.0f;
-            rectH = (float)(currentAspect / targetAspect);
+            rectH = (float)(dstAspect / srcAspect);
             left = 0.0f;
             top = (1.0f - rectH) * 0.5f;
         }
@@ -1107,6 +1527,21 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         Stop();
         ReleaseOutputSwapChain();
 
+        lock (_sourcesLock)
+        {
+            foreach (var entry in _dynamicSources.Values)
+            {
+                entry.Dispose();
+            }
+
+            _dynamicSources.Clear();
+
+            while (_pendingDisposals.Count > 0)
+            {
+                _pendingDisposals.Dequeue().Dispose();
+            }
+        }
+
         for (int i = 0; i < 2; i++)
         {
             _pvwStaging[i].Dispose();
@@ -1150,6 +1585,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         Detach = 3
     }
 
+    private readonly record struct ResolvedSourceTexture(
+        ID3D11ShaderResourceView Srv,
+        int Width,
+        int Height);
+
     private readonly record struct RenderSnapshot(
         string? PreviewId,
         string? ProgramId,
@@ -1161,6 +1601,36 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         bool IsTransitioning,
         float FadeToBlackAmount,
         float SyncCursorPos);
+
+    private sealed class DynamicSourceEntry(
+        InputSource source,
+        ID3D11Texture2D? texture,
+        ID3D11ShaderResourceView srv,
+        FFmpegMediaSource? media,
+        int sourceWidth,
+        int sourceHeight,
+        byte[]? thumbnailBgra) : IDisposable
+    {
+        public InputSource Source { get; } = source;
+        public ID3D11ShaderResourceView Srv { get; } = srv;
+        public FFmpegMediaSource? Media { get; } = media;
+        public int SourceWidth { get; } = sourceWidth;
+        public int SourceHeight { get; } = sourceHeight;
+        public byte[]? ThumbnailBgra { get; } = thumbnailBgra;
+
+        public void Dispose()
+        {
+            if (Media is not null)
+            {
+                Media.Dispose();
+            }
+            else
+            {
+                Srv.Dispose();
+                texture?.Dispose();
+            }
+        }
+    }
 
     private static class NativeTime
     {

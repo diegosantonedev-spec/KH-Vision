@@ -1,4 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using KHvision.App.ViewModels;
 using KHvision.Core.Models;
 
@@ -6,10 +9,21 @@ namespace KHvision.App.Views;
 
 /// <summary>
 /// Finestra principale di regia KHvision.
-/// Gestisce esclusivamente l'interazione con i monitor fisici (Screens.All) e il ciclo di vita di OutputWindow.
+/// Gestisce l'interazione con i monitor fisici (Screens.All), il ciclo di vita di OutputWindow,
+/// i file picker nativi (StorageProvider) e l'interazione dello slider Media Seek.
 /// </summary>
 public partial class MainWindow : Window
 {
+    private static readonly FilePickerFileType ImageFileFilter = new("Immagini (PNG, JPG, BMP)")
+    {
+        Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp"]
+    };
+
+    private static readonly FilePickerFileType VideoFileFilter = new("Video / Media (MP4, MOV, MKV, WEBM)")
+    {
+        Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.m4v", "*.avi"]
+    };
+
     private OutputWindow? _outputWindow;
     private MainWindowViewModel? _boundViewModel;
 
@@ -18,6 +32,10 @@ public partial class MainWindow : Window
         InitializeComponent();
         Opened += OnMainWindowOpened;
         Closed += OnMainWindowClosed;
+
+        MediaSeekSlider.AddHandler(PointerPressedEvent, OnSeekPointerPressed, RoutingStrategies.Tunnel);
+        MediaSeekSlider.AddHandler(PointerReleasedEvent, OnSeekPointerReleased, RoutingStrategies.Tunnel);
+        MediaSeekSlider.PointerCaptureLost += OnSeekPointerCaptureLost;
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -28,6 +46,8 @@ public partial class MainWindow : Window
         {
             _boundViewModel.MonitorRefreshRequested -= OnMonitorRefreshRequested;
             _boundViewModel.OutputLiveStateChanged -= OnOutputLiveStateChanged;
+            _boundViewModel.AddImageFileRequested -= OnAddImageFileRequested;
+            _boundViewModel.AddVideoFileRequested -= OnAddVideoFileRequested;
         }
 
         _boundViewModel = DataContext as MainWindowViewModel;
@@ -36,6 +56,8 @@ public partial class MainWindow : Window
         {
             _boundViewModel.MonitorRefreshRequested += OnMonitorRefreshRequested;
             _boundViewModel.OutputLiveStateChanged += OnOutputLiveStateChanged;
+            _boundViewModel.AddImageFileRequested += OnAddImageFileRequested;
+            _boundViewModel.AddVideoFileRequested += OnAddVideoFileRequested;
         }
     }
 
@@ -47,6 +69,63 @@ public partial class MainWindow : Window
     private void OnMonitorRefreshRequested()
     {
         PopulateMonitors(announceStatus: true);
+    }
+
+    private async void OnAddImageFileRequested()
+    {
+        if (_boundViewModel is null || StorageProvider is null)
+        {
+            return;
+        }
+
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Seleziona immagine (PNG / JPG / BMP)",
+            AllowMultiple = false,
+            FileTypeFilter = [ImageFileFilter]
+        });
+
+        string? path = files.FirstOrDefault()?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            _boundViewModel.ImportImageFromFile(path);
+        }
+    }
+
+    private async void OnAddVideoFileRequested()
+    {
+        if (_boundViewModel is null || StorageProvider is null)
+        {
+            return;
+        }
+
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Seleziona video (MP4 / MOV / MKV / WEBM)",
+            AllowMultiple = false,
+            FileTypeFilter = [VideoFileFilter]
+        });
+
+        string? path = files.FirstOrDefault()?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            _boundViewModel.ImportVideoFromFile(path);
+        }
+    }
+
+    private void OnSeekPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _boundViewModel?.BeginMediaSeek();
+    }
+
+    private void OnSeekPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        _boundViewModel?.CommitMediaSeek(MediaSeekSlider.Value);
+    }
+
+    private void OnSeekPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        _boundViewModel?.CommitMediaSeek(MediaSeekSlider.Value);
     }
 
     private void PopulateMonitors(bool announceStatus)
@@ -88,7 +167,6 @@ public partial class MainWindow : Window
 
         if (_outputWindow is not null)
         {
-            // Ricrea la OutputWindow sul nuovo monitor per garantire DPI e SwapChain VSync puliti
             CloseOutputWindow(notifyViewModel: false);
         }
 

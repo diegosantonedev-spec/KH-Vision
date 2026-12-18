@@ -7,7 +7,8 @@ public enum SourceKind
 {
     SafeSlate = 0,
     TestBars = 1,
-    Media = 2,
-    Camera = 3,
-    AppCapture = 4
+    Image = 2,
+    Media = 3,
+    Camera = 4,
+    AppCapture = 5
 }

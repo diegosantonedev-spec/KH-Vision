@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
 using KHvision.Core.Models;
@@ -342,6 +343,36 @@ public sealed class WasapiAudioEngine : IAudioEngine
     public double NormalizedToGainDb(double normalized) =>
         AudioGainCurve.NormalizedToGainDb(normalized);
 
+    public void RegisterSourceFeed(string sourceId, IAudioSourceFeed feed)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId))
+        {
+            return;
+        }
+
+        if (feed is IDualBusAudioSourceFeed dual)
+        {
+            _programBusProvider.RegisterFeed(sourceId, dual.ProgramFeed);
+            _previewBusProvider.RegisterFeed(sourceId, dual.PreviewFeed);
+        }
+        else
+        {
+            _programBusProvider.RegisterFeed(sourceId, feed);
+            _previewBusProvider.RegisterFeed(sourceId, feed);
+        }
+    }
+
+    public void UnregisterSourceFeed(string sourceId)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId))
+        {
+            return;
+        }
+
+        _programBusProvider.UnregisterFeed(sourceId);
+        _previewBusProvider.UnregisterFeed(sourceId);
+    }
+
     public void UpdateSwitcherState(in AudioSwitcherSyncState state)
     {
         _previewBusProvider.UpdateSwitcherState(in state);
@@ -398,6 +429,12 @@ public sealed class WasapiAudioEngine : IAudioEngine
 
     private void IdleMeterPumpLoop()
     {
+        // Pacing preciso su Stopwatch a 20.0ms esatti (960 frame @ 48kHz = 1.000x real-time)
+        // così quando CUE OUT = Off il bus PVW drena alla velocità esatta 48kHz senza drift.
+        double freq = Stopwatch.Frequency;
+        long stepTicks = (long)(0.020 * freq);
+        long nextTick = Stopwatch.GetTimestamp();
+
         while (_running)
         {
             if (!_cueOutput.IsActive)
@@ -410,7 +447,24 @@ public sealed class WasapiAudioEngine : IAudioEngine
                 _programBusProvider.Read(_idlePgmScratch, 0, _idlePgmScratch.Length);
             }
 
-            Thread.Sleep(20);
+            nextTick += stepTicks;
+            long now = Stopwatch.GetTimestamp();
+            if (nextTick < now - stepTicks * 4)
+            {
+                nextTick = now;
+            }
+
+            while (_running)
+            {
+                now = Stopwatch.GetTimestamp();
+                double remainingMs = ((nextTick - now) / freq) * 1000.0;
+                if (remainingMs <= 0.5)
+                {
+                    break;
+                }
+
+                Thread.Sleep(remainingMs > 4.0 ? 2 : 1);
+            }
         }
     }
 
