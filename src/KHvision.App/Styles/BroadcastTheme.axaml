@@ -563,6 +563,34 @@
     <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
   </Style>
 
+  <!-- Camera Reconnect Button (evidenziato in ambra quando offline) -->
+  <Style Selector="Button.bc-reconnect-btn">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="Padding" Value="7,0" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="9.5" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-reconnect-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+  </Style>
+  <Style Selector="Button.bc-reconnect-btn.is-lost">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Button.bc-reconnect-btn.is-lost:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="Foreground" Value="#111214" />
+  </Style>
+
   <!-- Vertical Broadcast Audio Fader Slider -->
   <Style Selector="Slider.bc-fader:vertical">
     <Setter Property="MinWidth" Value="30" />

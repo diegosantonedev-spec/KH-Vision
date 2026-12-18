@@ -1,0 +1,219 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:KHvision.Core.Models"
+        x:Class="KHvision.App.Views.CameraPickerDialog"
+        Title="KHvision — Aggiungi Telecamera / HDMI"
+        Width="620"
+        Height="500"
+        MinWidth="540"
+        MinHeight="430"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgMainBrush}">
+
+  <Grid RowDefinitions="38,Auto,*,Auto,46">
+
+    <!-- Header Dark Matte -->
+    <Border Grid.Row="0"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="12,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Border Width="7" Height="7" CornerRadius="1" Background="#10B981" VerticalAlignment="Center" />
+          <TextBlock Text="TELECAMERA USB / CAPTURE CARD HDMI"
+                     FontSize="12"
+                     FontWeight="Bold"
+                     LetterSpacing="0.7"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <Border Grid.Column="1"
+                Background="{StaticResource BgSurfaceBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="6,2"
+                VerticalAlignment="Center">
+          <TextBlock Text="MEDIA FOUNDATION"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="9.5"
+                     Foreground="{StaticResource TextSecondaryBrush}" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- Intestazione elenco dispositivi + Aggiorna -->
+    <Grid Grid.Row="1"
+          ColumnDefinitions="Auto,*,Auto"
+          Margin="12,10,12,6">
+      <TextBlock Grid.Column="0"
+                 Text="DISPOSITIVI VIDEO RILEVATI"
+                 FontSize="10"
+                 FontWeight="Bold"
+                 LetterSpacing="0.8"
+                 Foreground="{StaticResource TextSecondaryBrush}"
+                 VerticalAlignment="Center" />
+
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <TextBlock x:Name="DeviceCountText"
+                   Text="Ricerca..."
+                   FontFamily="{StaticResource MonoFont}"
+                   FontSize="10.5"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   VerticalAlignment="Center" />
+        <Button x:Name="RefreshButton"
+                Classes="bc-btn"
+                Height="26"
+                Padding="10,0"
+                FontSize="11"
+                Content="Aggiorna"
+                Click="OnRefreshClick" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Lista telecamere / capture card -->
+    <Grid Grid.Row="2" Margin="12,0,12,10">
+      <ListBox x:Name="CamerasListBox"
+               Classes="bc-window-list"
+               SelectionMode="Single"
+               SelectionChanged="OnCameraSelectionChanged"
+               DoubleTapped="OnCameraDoubleTapped">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="models:CameraDeviceInfo">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <Border Grid.Column="0"
+                      Background="{StaticResource BgSurfaceBrush}"
+                      BorderBrush="#10B981"
+                      BorderThickness="1"
+                      CornerRadius="2"
+                      Padding="5,1"
+                      VerticalAlignment="Center">
+                <TextBlock Text="CAM"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9"
+                           FontWeight="Bold"
+                           Foreground="#6EE7B7" />
+              </Border>
+
+              <TextBlock Grid.Column="1"
+                         Text="{Binding DisplayName}"
+                         FontSize="11.5"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+
+              <TextBlock Grid.Column="2"
+                         Text="{Binding SummaryText}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="10"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         VerticalAlignment="Center" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <TextBlock x:Name="EmptyStateText"
+                 Text="Nessuna telecamera USB o capture card HDMI rilevata. Collega il dispositivo e premi Aggiorna."
+                 FontSize="11.5"
+                 Foreground="{StaticResource TextSecondaryBrush}"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 TextAlignment="Center"
+                 TextWrapping="Wrap"
+                 Margin="28"
+                 IsVisible="False" />
+    </Grid>
+
+    <!-- Pannello configurazione formato video + audio opzionale + Flip H -->
+    <Border Grid.Row="3"
+            Margin="12,0,12,10"
+            Classes="deck-panel"
+            Padding="12,10">
+      <Grid RowDefinitions="Auto,8,Auto,10,Auto" ColumnDefinitions="170,*">
+        <TextBlock Grid.Row="0" Grid.Column="0"
+                   Text="RISOLUZIONE / FPS"
+                   FontSize="10"
+                   FontWeight="Bold"
+                   LetterSpacing="0.6"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   VerticalAlignment="Center" />
+        <ComboBox x:Name="FormatComboBox"
+                  Grid.Row="0" Grid.Column="1"
+                  Classes="bc-combo"
+                  HorizontalAlignment="Stretch">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="models:CameraFormatOption">
+              <TextBlock Text="{Binding DisplayLabel}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="11" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <TextBlock Grid.Row="2" Grid.Column="0"
+                   Text="AUDIO ASSOCIATO (OPZ.)"
+                   FontSize="10"
+                   FontWeight="Bold"
+                   LetterSpacing="0.6"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   VerticalAlignment="Center" />
+        <ComboBox x:Name="AudioDeviceComboBox"
+                  Grid.Row="2" Grid.Column="1"
+                  Classes="bc-combo"
+                  HorizontalAlignment="Stretch">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="models:AudioCaptureDeviceInfo">
+              <TextBlock Text="{Binding DisplayLabel}"
+                         FontSize="11"
+                         TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <CheckBox x:Name="FlipHorizontalCheckBox"
+                  Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="2"
+                  Classes="bc-check"
+                  Content="Specchia orizzontalmente (Flip H)"
+                  IsChecked="False" />
+      </Grid>
+    </Border>
+
+    <!-- Footer Annulla / Aggiungi Sorgente -->
+    <Border Grid.Row="4"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="12,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="Se il dispositivo è già in uso, verrà aperto in modalità condivisa."
+                   FontSize="10.5"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   VerticalAlignment="Center" />
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="bc-btn"
+                  Height="28"
+                  MinWidth="84"
+                  FontSize="11.5"
+                  Content="Annulla"
+                  IsCancel="True"
+                  Click="OnCancelClick" />
+          <Button x:Name="ConfirmButton"
+                  Classes="bc-btn-confirm"
+                  Height="28"
+                  MinWidth="136"
+                  FontSize="11.5"
+                  Content="Aggiungi Sorgente"
+                  IsEnabled="False"
+                  IsDefault="True"
+                  Click="OnConfirmClick" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+  </Grid>
+</Window>

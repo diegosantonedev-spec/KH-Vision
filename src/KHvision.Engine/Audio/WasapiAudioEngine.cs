@@ -201,6 +201,58 @@ public sealed class WasapiAudioEngine : IAudioEngine
         return list;
     }
 
+    public IReadOnlyList<AudioCaptureDeviceInfo> GetCaptureDevices()
+    {
+        var results = new List<AudioCaptureDeviceInfo>
+        {
+            AudioCaptureDeviceInfo.None
+        };
+
+        try
+        {
+            string? defaultId = null;
+            try
+            {
+                using var def = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Multimedia);
+                defaultId = def.ID;
+            }
+            catch
+            {
+                // Sistema senza microfono predefinito
+            }
+
+            var captured = new List<(AudioCaptureDeviceInfo Info, bool IsDefault)>();
+            var endpoints = _deviceEnumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
+            foreach (var endpoint in endpoints)
+            {
+                using (endpoint)
+                {
+                    bool isDefault = string.Equals(endpoint.ID, defaultId, StringComparison.OrdinalIgnoreCase);
+                    captured.Add((
+                        new AudioCaptureDeviceInfo(endpoint.ID, endpoint.FriendlyName, IsNone: false),
+                        isDefault));
+                }
+            }
+
+            captured.Sort((a, b) =>
+            {
+                if (a.IsDefault != b.IsDefault) return a.IsDefault ? -1 : 1;
+                return string.Compare(a.Info.Name, b.Info.Name, StringComparison.CurrentCultureIgnoreCase);
+            });
+
+            foreach (var item in captured)
+            {
+                results.Add(item.Info);
+            }
+        }
+        catch (Exception ex)
+        {
+            AudioAlert?.Invoke($"Audio: errore enumerazione ingressi WASAPI ({ex.Message})");
+        }
+
+        return results;
+    }
+
     public bool SetMasterOutputDevice(string? deviceId)
     {
         if (string.IsNullOrWhiteSpace(deviceId) || deviceId == AudioDeviceInfo.DisabledDeviceId)

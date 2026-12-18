@@ -28,6 +28,7 @@ public interface IAudioEngine : IDisposable
 
     IReadOnlyList<AudioDeviceInfo> GetOutputDevices();
     IReadOnlyList<AudioDeviceInfo> RefreshDevices();
+    IReadOnlyList<AudioCaptureDeviceInfo> GetCaptureDevices();
 
     bool SetMasterOutputDevice(string? deviceId);
     bool SetCueOutputDevice(string? deviceId);

@@ -49,6 +49,7 @@ public partial class MainWindow : Window
             _boundViewModel.AddImageFileRequested -= OnAddImageFileRequested;
             _boundViewModel.AddVideoFileRequested -= OnAddVideoFileRequested;
             _boundViewModel.AddWindowCaptureRequested -= OnAddWindowCaptureRequested;
+            _boundViewModel.AddCameraRequested -= OnAddCameraRequested;
         }
 
         _boundViewModel = DataContext as MainWindowViewModel;
@@ -60,6 +61,7 @@ public partial class MainWindow : Window
             _boundViewModel.AddImageFileRequested += OnAddImageFileRequested;
             _boundViewModel.AddVideoFileRequested += OnAddVideoFileRequested;
             _boundViewModel.AddWindowCaptureRequested += OnAddWindowCaptureRequested;
+            _boundViewModel.AddCameraRequested += OnAddCameraRequested;
         }
     }
 
@@ -127,6 +129,28 @@ public partial class MainWindow : Window
         if (result is not null)
         {
             _boundViewModel.ImportWindowCapture(result.Target, result.CaptureCursor);
+        }
+    }
+
+    private async void OnAddCameraRequested()
+    {
+        if (_boundViewModel is null)
+        {
+            return;
+        }
+
+        var dialog = new CameraPickerDialog(
+            _boundViewModel.GetCameraDevicesAsync,
+            _boundViewModel.GetAudioCaptureDevices);
+
+        CameraPickerResult? result = await dialog.ShowDialog<CameraPickerResult?>(this);
+        if (result is not null)
+        {
+            await _boundViewModel.ImportCameraAsync(
+                result.Device,
+                result.SelectedFormat,
+                result.AudioCaptureDeviceId,
+                result.FlipHorizontal);
         }
     }
 

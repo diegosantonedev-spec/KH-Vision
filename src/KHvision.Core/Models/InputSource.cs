@@ -24,5 +24,10 @@ public sealed record InputSource
     public nint? WindowHandle { get; init; }
     public bool CaptureCursor { get; init; }
     public bool IsSignalLost { get; init; }
+    public string? DeviceId { get; init; }
+    public string? PreferredFormatId { get; init; }
+    public string? AudioCaptureDeviceId { get; init; }
+    public bool FlipHorizontal { get; init; }
+    public string? ActualResolutionLabel { get; init; }
     public double AudioSeed { get; init; }
 }

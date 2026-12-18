@@ -38,6 +38,12 @@ internal struct CompositorConstantBuffer
     public float SourceBTop;
     public float SourceBWidth;
     public float SourceBHeight;
+
+    // Specchiatura orizzontale GPU a costo zero per SourceA / SourceB (allineamento 16 byte = 96 byte totali)
+    public float SourceAFlipH;
+    public float SourceBFlipH;
+    public float Reserved0;
+    public float Reserved1;
 }
 
 /// <summary>
@@ -65,6 +71,7 @@ internal static class CompositorShaders
             float4 ContentRect; // x=left, y=top, z=width, w=height
             float4 SourceARect; // x=left, y=top, z=width, w=height
             float4 SourceBRect; // x=left, y=top, z=width, w=height
+            float4 SourceFlags; // x=SourceAFlipH, y=SourceBFlipH, z/w=reserved
         };
 
         struct VSOut
@@ -100,7 +107,7 @@ internal static class CompositorShaders
             return color;
         }
 
-        float3 SampleWithAspectRect(Texture2D tex, float2 uv, float4 rect, float isTestBars)
+        float3 SampleWithAspectRect(Texture2D tex, float2 uv, float4 rect, float isTestBars, float flipH)
         {
             if (uv.x < rect.x || uv.x > rect.x + rect.z ||
                 uv.y < rect.y || uv.y > rect.y + rect.w)
@@ -112,6 +119,11 @@ internal static class CompositorShaders
                 (uv.x - rect.x) / max(rect.z, 0.0001f),
                 (uv.y - rect.y) / max(rect.w, 0.0001f));
 
+            if (flipH > 0.5f)
+            {
+                sampleUv.x = 1.0f - sampleUv.x;
+            }
+
             float3 col = tex.Sample(LinearSampler, sampleUv).rgb;
             if (isTestBars > 0.5f)
             {
@@ -121,13 +133,13 @@ internal static class CompositorShaders
             return col;
         }
 
-        // Passaggio principale di compositing 1080p: CUT / FADE / FTB + aspect-fit + sync cursor 60fps
+        // Passaggio principale di compositing 1080p: CUT / FADE / FTB + aspect-fit + FlipH GPU + sync cursor 60fps
         float4 PSCompose(VSOut input) : SV_TARGET
         {
             float2 uv = input.UV;
 
-            float3 colA = SampleWithAspectRect(SourceA, uv, SourceARect, SourceAIsTestBars);
-            float3 colB = SampleWithAspectRect(SourceB, uv, SourceBRect, SourceBIsTestBars);
+            float3 colA = SampleWithAspectRect(SourceA, uv, SourceARect, SourceAIsTestBars, SourceFlags.x);
+            float3 colB = SampleWithAspectRect(SourceB, uv, SourceBRect, SourceBIsTestBars, SourceFlags.y);
 
             float3 mixed = lerp(colA, colB, saturate(MixFactor));
             mixed *= (1.0f - saturate(FtbAmount));

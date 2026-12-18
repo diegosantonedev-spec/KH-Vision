@@ -59,11 +59,22 @@ public interface IVideoSwitcherEngine : IDisposable
 
     // Gestione sorgenti dinamiche a runtime
     IReadOnlyList<WindowCaptureTarget> GetCapturableWindows();
+    Task<IReadOnlyList<CameraDeviceInfo>> GetCameraDevicesAsync(CancellationToken ct = default);
     SourceOperationResult AddImageSource(string filePath, int slotNumber);
     SourceOperationResult AddVideoSource(string filePath, int slotNumber);
     SourceOperationResult AddWindowCaptureSource(WindowCaptureTarget target, int slotNumber, bool captureCursor = false);
+    Task<SourceOperationResult> AddCameraSourceAsync(
+        CameraDeviceInfo device,
+        int slotNumber,
+        CameraFormatOption? format = null,
+        string? audioCaptureDeviceId = null,
+        bool flipHorizontal = false);
     void SetWindowCaptureCursor(string sourceId, bool captureCursor);
     bool GetWindowCaptureCursor(string sourceId);
+    void SetCameraFlipHorizontal(string sourceId, bool flipHorizontal);
+    bool GetCameraFlipHorizontal(string sourceId);
+    string? GetCameraActualResolutionLabel(string sourceId);
+    Task<SourceOperationResult> ReconnectCameraSourceAsync(string sourceId);
     bool IsSourceSignalLost(string sourceId);
     bool RemoveSource(string sourceId);
 

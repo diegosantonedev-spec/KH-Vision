@@ -35,9 +35,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _suppressAudioDeviceEvents;
     private bool _suppressTransportCallbacks;
     private bool _suppressWindowCaptureCallbacks;
+    private bool _suppressCameraCallbacks;
     private bool _isUserSeeking;
     private string? _activeTransportSourceId;
     private string? _activeWindowCaptureSourceId;
+    private string? _activeCameraSourceId;
     private bool _disposed;
 
     [ObservableProperty]
@@ -144,6 +146,31 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _windowCaptureCursorEnabled;
 
+    // Stato Barra Contestuale Telecamera / Capture Card HDMI
+    [ObservableProperty]
+    private bool _hasActiveCameraBar;
+
+    [ObservableProperty]
+    private string _cameraBarName = string.Empty;
+
+    [ObservableProperty]
+    private string _cameraBarBusTag = "—";
+
+    [ObservableProperty]
+    private bool _isCameraBarProgramBus;
+
+    [ObservableProperty]
+    private string _cameraBarResolutionText = string.Empty;
+
+    [ObservableProperty]
+    private bool _isCameraBarSignalLost;
+
+    [ObservableProperty]
+    private bool _cameraBarFlipHorizontal;
+
+    [ObservableProperty]
+    private bool _isCameraReconnecting;
+
     [ObservableProperty]
     private string _telemetryStatusText = "Engine: D3D11 Hardware | Initializing...";
 
@@ -211,6 +238,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public event Action? AddImageFileRequested;
     public event Action? AddVideoFileRequested;
     public event Action? AddWindowCaptureRequested;
+    public event Action? AddCameraRequested;
 
     public string AppVersionBadge { get; }
 
@@ -244,10 +272,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsEndActionLoop => TransportEndAction == MediaEndAction.Loop;
     public bool IsEndActionSafe => TransportEndAction == MediaEndAction.FadeToSafeSlate;
 
-    public bool ShowMediaTransportBar => !HasActiveWindowCaptureBar;
+    public bool ShowMediaTransportBar => !HasActiveWindowCaptureBar && !HasActiveCameraBar;
     public string WindowCaptureStatusText => IsWindowCaptureSignalLost ? "FINESTRA CHIUSA" : "LIVE · WGC 60FPS";
     public string WindowCaptureCursorLabel => WindowCaptureCursorEnabled ? "CURSORE ON" : "CURSORE OFF";
     public bool CanToggleWindowCaptureCursor => !IsWindowCaptureSignalLost;
+
+    public string CameraBarStatusText => IsCameraBarSignalLost ? "SEGNALE PERSO" : "LIVE";
+    public string CameraReconnectLabel => IsCameraReconnecting ? "CONN..." : "RICONNETTI";
+    public bool CanReconnectCamera => !IsCameraReconnecting;
 
     public void AttachOutputWindow(nint hwnd, int width, int height) =>
         _switcherEngine.AttachOutputWindow(hwnd, width, height);
@@ -322,6 +354,44 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SyncSwitcherState();
         UpdateMediaTransportState();
         StatusMessage = $"Finestra aggiunta in PREVIEW (WGC 60fps): {target.ProcessName} — {target.Title}";
+    }
+
+    public Task<IReadOnlyList<CameraDeviceInfo>> GetCameraDevicesAsync(CancellationToken ct = default) =>
+        _switcherEngine.GetCameraDevicesAsync(ct);
+
+    public IReadOnlyList<AudioCaptureDeviceInfo> GetAudioCaptureDevices() =>
+        _audioEngine.GetCaptureDevices();
+
+    public async Task ImportCameraAsync(
+        CameraDeviceInfo device,
+        CameraFormatOption? format,
+        string? audioCaptureDeviceId,
+        bool flipHorizontal)
+    {
+        StatusMessage = $"Avvio telecamera '{device.DisplayName}'...";
+        int nextSlot = Sources.Count > 0 ? Sources.Max(s => s.Source.SlotNumber) + 1 : 1;
+        var result = await _switcherEngine.AddCameraSourceAsync(
+            device,
+            nextSlot,
+            format,
+            audioCaptureDeviceId,
+            flipHorizontal);
+
+        if (!result.Success || result.Source is null)
+        {
+            StatusMessage = result.ErrorMessage ?? "Errore durante l'apertura della telecamera.";
+            return;
+        }
+
+        _switcherEngine.TryGetSourceThumbnail(result.Source.Id, out byte[] thumb, out int tw, out int th);
+        long thumbVer = _switcherEngine.GetSourceThumbnailVersion(result.Source.Id);
+        var tile = new SourceTileViewModel(result.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th, thumbVer);
+        Sources.Add(tile);
+
+        _switcherEngine.SetPreview(result.Source);
+        SyncSwitcherState();
+        UpdateMediaTransportState();
+        StatusMessage = $"Telecamera aggiunta in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})";
     }
 
     public void BeginMediaSeek()
@@ -401,6 +471,46 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void RequestAddWindowCapture() => AddWindowCaptureRequested?.Invoke();
+
+    [RelayCommand]
+    private void RequestAddCamera() => AddCameraRequested?.Invoke();
+
+    [RelayCommand]
+    private async Task ReconnectActiveCameraAsync()
+    {
+        string? sourceId = _activeCameraSourceId;
+        if (string.IsNullOrEmpty(sourceId) || IsCameraReconnecting)
+        {
+            return;
+        }
+
+        IsCameraReconnecting = true;
+        StatusMessage = $"Riconnessione telecamera '{CameraBarName}' in corso...";
+        try
+        {
+            var result = await _switcherEngine.ReconnectCameraSourceAsync(sourceId);
+            var tile = Sources.FirstOrDefault(s => s.Source.Id == sourceId);
+
+            if (result.Success)
+            {
+                if (tile is not null)
+                {
+                    tile.IsSignalLost = false;
+                }
+
+                UpdateMediaTransportState();
+                StatusMessage = $"Telecamera '{CameraBarName}' riconnessa ({CameraBarResolutionText})";
+            }
+            else
+            {
+                StatusMessage = result.ErrorMessage ?? $"Riconnessione fallita per '{CameraBarName}'";
+            }
+        }
+        finally
+        {
+            IsCameraReconnecting = false;
+        }
+    }
 
     [RelayCommand]
     private void Cut()
@@ -623,6 +733,35 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowMediaTransportBar));
     }
 
+    partial void OnHasActiveCameraBarChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowMediaTransportBar));
+    }
+
+    partial void OnIsCameraBarSignalLostChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CameraBarStatusText));
+    }
+
+    partial void OnIsCameraReconnectingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CameraReconnectLabel));
+        OnPropertyChanged(nameof(CanReconnectCamera));
+    }
+
+    partial void OnCameraBarFlipHorizontalChanged(bool value)
+    {
+        if (_suppressCameraCallbacks || string.IsNullOrEmpty(_activeCameraSourceId))
+        {
+            return;
+        }
+
+        _switcherEngine.SetCameraFlipHorizontal(_activeCameraSourceId, value);
+        StatusMessage = value
+            ? $"Specchiatura orizzontale (Flip H) ATTIVATA su '{CameraBarName}'"
+            : $"Specchiatura orizzontale (Flip H) DISATTIVATA su '{CameraBarName}'";
+    }
+
     partial void OnIsWindowCaptureSignalLostChanged(bool value)
     {
         OnPropertyChanged(nameof(WindowCaptureStatusText));
@@ -809,7 +948,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void UpdateMediaTransportState()
     {
-        // Aggiorna badge PLAY sui video e stato OFFLINE / miniatura live sulle catture finestra WGC
+        // Aggiorna badge PLAY sui video e stato OFFLINE / miniatura live sulle sorgenti WGC e Camera
         foreach (var tile in Sources)
         {
             if (tile.IsVideo)
@@ -817,7 +956,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 var st = _switcherEngine.GetMediaTransportState(tile.Source.Id);
                 tile.IsPlaying = st.HasValue && st.Value.IsPlaying;
             }
-            else if (tile.IsWindowCapture)
+            else if (tile.IsWindowCapture || tile.IsCamera)
             {
                 bool lost = _switcherEngine.IsSourceSignalLost(tile.Source.Id);
                 if (tile.IsSignalLost != lost)
@@ -835,16 +974,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         // Priorità barra contestuale sopra il deck:
-        // controlla prima la sorgente in PGM (se Media o AppCapture), altrimenti quella in PVW.
+        // controlla prima la sorgente in PGM (se Media, AppCapture o Camera), altrimenti quella in PVW.
         InputSource? contextualSource = null;
         bool isProgram = false;
 
-        if (ProgramSource?.Kind is SourceKind.Media or SourceKind.AppCapture)
+        if (ProgramSource?.Kind is SourceKind.Media or SourceKind.AppCapture or SourceKind.Camera)
         {
             contextualSource = ProgramSource;
             isProgram = true;
         }
-        else if (PreviewSource?.Kind is SourceKind.Media or SourceKind.AppCapture)
+        else if (PreviewSource?.Kind is SourceKind.Media or SourceKind.AppCapture or SourceKind.Camera)
         {
             contextualSource = PreviewSource;
             isProgram = false;
@@ -854,6 +993,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             _activeTransportSourceId = null;
             HasActiveMediaTransport = false;
+            _activeCameraSourceId = null;
+            HasActiveCameraBar = false;
 
             _activeWindowCaptureSourceId = contextualSource.Id;
             HasActiveWindowCaptureBar = true;
@@ -875,8 +1016,40 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (contextualSource?.Kind == SourceKind.Camera)
+        {
+            _activeTransportSourceId = null;
+            HasActiveMediaTransport = false;
+            _activeWindowCaptureSourceId = null;
+            HasActiveWindowCaptureBar = false;
+
+            _activeCameraSourceId = contextualSource.Id;
+            HasActiveCameraBar = true;
+            CameraBarName = contextualSource.Name;
+            CameraBarBusTag = isProgram ? "PGM" : "PVW";
+            IsCameraBarProgramBus = isProgram;
+            IsCameraBarSignalLost = _switcherEngine.IsSourceSignalLost(contextualSource.Id);
+            CameraBarResolutionText = _switcherEngine.GetCameraActualResolutionLabel(contextualSource.Id)
+                ?? contextualSource.ActualResolutionLabel
+                ?? string.Empty;
+
+            _suppressCameraCallbacks = true;
+            try
+            {
+                CameraBarFlipHorizontal = _switcherEngine.GetCameraFlipHorizontal(contextualSource.Id);
+            }
+            finally
+            {
+                _suppressCameraCallbacks = false;
+            }
+
+            return;
+        }
+
         _activeWindowCaptureSourceId = null;
         HasActiveWindowCaptureBar = false;
+        _activeCameraSourceId = null;
+        HasActiveCameraBar = false;
 
         InputSource? targetVideo = contextualSource?.Kind == SourceKind.Media ? contextualSource : null;
 

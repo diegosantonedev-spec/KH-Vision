@@ -67,6 +67,7 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
     public bool IsImage => Source.Kind == SourceKind.Image;
     public bool IsVideo => Source.Kind == SourceKind.Media;
     public bool IsWindowCapture => Source.Kind == SourceKind.AppCapture;
+    public bool IsCamera => Source.Kind == SourceKind.Camera;
 
     /// <summary>
     /// Aggiorna in-place la miniatura della tile (usato dalle sorgenti live WGC al primo frame/resize).

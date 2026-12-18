@@ -317,7 +317,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 SourceHeight = height
             };
 
-            var entry = new DynamicSourceEntry(source, tex, srv, media: null, wgcCapture: null, width, height, thumbnail);
+            var entry = new DynamicSourceEntry(source, tex, srv, media: null, wgcCapture: null, camera: null, width, height, thumbnail);
             lock (_sourcesLock)
             {
                 _dynamicSources[id] = entry;
@@ -335,6 +335,163 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     public IReadOnlyList<WindowCaptureTarget> GetCapturableWindows()
     {
         return Win32WindowEnumerator.EnumerateCapturableWindows();
+    }
+
+    public Task<IReadOnlyList<CameraDeviceInfo>> GetCameraDevicesAsync(CancellationToken ct = default)
+    {
+        return CameraDeviceEnumerator.EnumerateCamerasAsync(ct);
+    }
+
+    public async Task<SourceOperationResult> AddCameraSourceAsync(
+        CameraDeviceInfo device,
+        int slotNumber,
+        CameraFormatOption? format = null,
+        string? audioCaptureDeviceId = null,
+        bool flipHorizontal = false)
+    {
+        if (device is null || string.IsNullOrWhiteSpace(device.DeviceId))
+        {
+            return new SourceOperationResult(false, null, "Nessuna telecamera valida selezionata.");
+        }
+
+        string id = $"cam-{Guid.NewGuid():N}";
+        bool hasCustomAudio = !string.IsNullOrWhiteSpace(audioCaptureDeviceId) &&
+                              audioCaptureDeviceId != AudioCaptureDeviceInfo.NoneDeviceId;
+
+        WasapiCaptureAudioFeed? captureAudioFeed = null;
+        MediaFoundationCameraSource? camera = null;
+
+        try
+        {
+            if (hasCustomAudio)
+            {
+                captureAudioFeed = new WasapiCaptureAudioFeed(
+                    id,
+                    audioCaptureDeviceId!,
+                    msg => MediaAlert?.Invoke(msg));
+            }
+
+            camera = await MediaFoundationCameraSource.CreateAsync(
+                id,
+                device,
+                format ?? device.RecommendedFormat,
+                _deviceManager.Device,
+                flipHorizontal,
+                captureAudioFeed,
+                OnLiveSourceSignalLost);
+
+            string name = device.DisplayName.Trim().ToUpperInvariant();
+            if (name.Length > 26)
+            {
+                name = name[..26];
+            }
+
+            string audioLabel = hasCustomAudio ? "CAM+A" : "CAM";
+            var source = new InputSource
+            {
+                Id = id,
+                SlotNumber = slotNumber,
+                Name = name,
+                ShortTag = "CAM",
+                TechnicalSpec = $"{camera.ActualResolutionLabel} · {audioLabel}",
+                Kind = SourceKind.Camera,
+                HasAudio = hasCustomAudio,
+                IsSystemSource = false,
+                SourceWidth = camera.TextureWidth,
+                SourceHeight = camera.TextureHeight,
+                DeviceId = device.DeviceId,
+                PreferredFormatId = (format ?? device.RecommendedFormat)?.FormatId,
+                AudioCaptureDeviceId = hasCustomAudio ? audioCaptureDeviceId : null,
+                FlipHorizontal = flipHorizontal,
+                ActualResolutionLabel = camera.ActualResolutionLabel,
+                IsSignalLost = false
+            };
+
+            var entry = new DynamicSourceEntry(
+                source,
+                texture: null,
+                srv: camera.ShaderResourceView,
+                media: null,
+                wgcCapture: null,
+                camera: camera,
+                camera.TextureWidth,
+                camera.TextureHeight,
+                thumbnailBgra: null);
+
+            lock (_sourcesLock)
+            {
+                _dynamicSources[id] = entry;
+            }
+
+            if (captureAudioFeed is not null)
+            {
+                _audioEngine?.RegisterSourceFeed(id, captureAudioFeed);
+            }
+            else
+            {
+                _audioEngine?.RegisterSourceFeed(id, new SilenceSourceFeed(id));
+            }
+
+            return new SourceOperationResult(true, source, null);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            camera?.Dispose();
+            if (camera is null)
+            {
+                captureAudioFeed?.Dispose();
+            }
+
+            return new SourceOperationResult(false, null, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            camera?.Dispose();
+            if (camera is null)
+            {
+                captureAudioFeed?.Dispose();
+            }
+
+            return new SourceOperationResult(false, null, $"Errore apertura telecamera '{device.DisplayName}': {ex.Message}");
+        }
+    }
+
+    public void SetCameraFlipHorizontal(string sourceId, bool flipHorizontal)
+    {
+        MediaFoundationCameraSource? cam = GetCameraSource(sourceId);
+        if (cam is not null)
+        {
+            cam.FlipHorizontal = flipHorizontal;
+        }
+    }
+
+    public bool GetCameraFlipHorizontal(string sourceId)
+    {
+        return GetCameraSource(sourceId)?.FlipHorizontal ?? false;
+    }
+
+    public string? GetCameraActualResolutionLabel(string sourceId)
+    {
+        return GetCameraSource(sourceId)?.ActualResolutionLabel;
+    }
+
+    public async Task<SourceOperationResult> ReconnectCameraSourceAsync(string sourceId)
+    {
+        DynamicSourceEntry? entry;
+        lock (_sourcesLock)
+        {
+            _dynamicSources.TryGetValue(sourceId, out entry);
+        }
+
+        if (entry?.Camera is null)
+        {
+            return new SourceOperationResult(false, null, "Sorgente telecamera non trovata.");
+        }
+
+        var (success, error) = await entry.Camera.ReconnectAsync();
+        return success
+            ? new SourceOperationResult(true, entry.Source, null)
+            : new SourceOperationResult(false, entry.Source, error ?? "Riconnessione telecamera non riuscita.");
     }
 
     public SourceOperationResult AddWindowCaptureSource(
@@ -356,7 +513,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 target,
                 _deviceManager.Device,
                 captureCursor,
-                OnWindowCaptureSignalLost);
+                OnLiveSourceSignalLost);
 
             string baseName = string.IsNullOrWhiteSpace(target.ProcessName)
                 ? target.Title
@@ -390,6 +547,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 srv: wgc.ShaderResourceView,
                 media: null,
                 wgcCapture: wgc,
+                camera: null,
                 wgc.TextureWidth,
                 wgc.TextureHeight,
                 thumbnailBgra: null);
@@ -423,7 +581,23 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     public bool IsSourceSignalLost(string sourceId)
     {
-        return GetWgcSource(sourceId)?.IsSignalLost ?? false;
+        lock (_sourcesLock)
+        {
+            if (_dynamicSources.TryGetValue(sourceId, out var entry))
+            {
+                if (entry.WgcCapture is not null)
+                {
+                    return entry.WgcCapture.IsSignalLost;
+                }
+
+                if (entry.Camera is not null)
+                {
+                    return entry.Camera.IsSignalLost;
+                }
+            }
+        }
+
+        return false;
     }
 
     public SourceOperationResult AddVideoSource(string filePath, int slotNumber)
@@ -479,6 +653,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 srv: media.ShaderResourceView,
                 media: media,
                 wgcCapture: null,
+                camera: null,
                 media.OriginalWidth,
                 media.OriginalHeight,
                 media.ThumbnailBgra);
@@ -567,6 +742,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                     return entry.WgcCapture.TryGetThumbnail(out bgraPixels, out width, out height);
                 }
 
+                if (entry.Camera is not null)
+                {
+                    return entry.Camera.TryGetThumbnail(out bgraPixels, out width, out height);
+                }
+
                 if (entry.ThumbnailBgra is not null)
                 {
                     bgraPixels = entry.ThumbnailBgra;
@@ -592,6 +772,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 if (entry.WgcCapture is not null)
                 {
                     return entry.WgcCapture.ThumbnailVersion;
+                }
+
+                if (entry.Camera is not null)
+                {
+                    return entry.Camera.ThumbnailVersion;
                 }
 
                 return entry.ThumbnailBgra is not null ? 1 : 0;
@@ -892,7 +1077,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
     }
 
-    private void OnWindowCaptureSignalLost(string sourceId, string reason)
+    private void OnLiveSourceSignalLost(string sourceId, string reason)
     {
         bool fellBackFromProgram = false;
 
@@ -923,6 +1108,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             : reason;
 
         SourceSignalLost?.Invoke(sourceId, message);
+    }
+
+    private MediaFoundationCameraSource? GetCameraSource(string sourceId)
+    {
+        lock (_sourcesLock)
+        {
+            return _dynamicSources.TryGetValue(sourceId, out var entry) ? entry.Camera : null;
+        }
     }
 
     private WgcWindowCaptureSource? GetWgcSource(string sourceId)
@@ -1197,12 +1390,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             SourceBLeft = pL,
             SourceBTop = pT,
             SourceBWidth = pW,
-            SourceBHeight = pH
+            SourceBHeight = pH,
+            SourceAFlipH = pvwTex.FlipHorizontal ? 1.0f : 0.0f,
+            SourceBFlipH = pvwTex.FlipHorizontal ? 1.0f : 0.0f
         };
 
         DrawComposePass(ctx, _pvwRtv, CanvasWidth, CanvasHeight, pvwTex.Srv, pvwTex.Srv, in pvwParams);
 
-        // 2. Render PROGRAM (1920x1080) con cross-dissolve (FADE) + FTB + aspect-fit indipendente per A e B
+        // 2. Render PROGRAM (1920x1080) con cross-dissolve (FADE) + FTB + aspect-fit e FlipH indipendenti per A e B
         ComputeAspectFitRect(pgmTexA.Width, pgmTexA.Height, CanvasWidth, CanvasHeight, out float aL, out float aT, out float aW, out float aH);
         ComputeAspectFitRect(pgmTexB.Width, pgmTexB.Height, CanvasWidth, CanvasHeight, out float bL, out float bT, out float bW, out float bH);
 
@@ -1228,7 +1423,9 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             SourceBLeft = bL,
             SourceBTop = bT,
             SourceBWidth = bW,
-            SourceBHeight = bH
+            SourceBHeight = bH,
+            SourceAFlipH = pgmTexA.FlipHorizontal ? 1.0f : 0.0f,
+            SourceBFlipH = pgmTexB.FlipHorizontal ? 1.0f : 0.0f
         };
 
         DrawComposePass(ctx, _pgmRtv, CanvasWidth, CanvasHeight, pgmTexA.Srv, pgmTexB.Srv, in pgmParams);
@@ -1288,12 +1485,12 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     {
         if (kind == SourceKind.TestBars)
         {
-            return new ResolvedSourceTexture(_testBarsSrv, CanvasWidth, CanvasHeight);
+            return new ResolvedSourceTexture(_testBarsSrv, CanvasWidth, CanvasHeight, FlipHorizontal: false);
         }
 
         if (kind == SourceKind.SafeSlate || string.IsNullOrEmpty(sourceId))
         {
-            return new ResolvedSourceTexture(_safeSlateSrv, CanvasWidth, CanvasHeight);
+            return new ResolvedSourceTexture(_safeSlateSrv, CanvasWidth, CanvasHeight, FlipHorizontal: false);
         }
 
         DynamicSourceEntry? entry;
@@ -1304,7 +1501,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
         if (entry is null)
         {
-            return new ResolvedSourceTexture(_safeSlateSrv, CanvasWidth, CanvasHeight);
+            return new ResolvedSourceTexture(_safeSlateSrv, CanvasWidth, CanvasHeight, FlipHorizontal: false);
         }
 
         if (entry.WgcCapture is not null)
@@ -1312,11 +1509,22 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             return new ResolvedSourceTexture(
                 entry.WgcCapture.ShaderResourceView,
                 entry.WgcCapture.TextureWidth,
-                entry.WgcCapture.TextureHeight);
+                entry.WgcCapture.TextureHeight,
+                FlipHorizontal: false);
+        }
+
+        if (entry.Camera is not null)
+        {
+            entry.Camera.UploadPendingFrameIfNeeded(_deviceManager.Device, ctx);
+            return new ResolvedSourceTexture(
+                entry.Camera.ShaderResourceView,
+                entry.Camera.TextureWidth,
+                entry.Camera.TextureHeight,
+                entry.Camera.FlipHorizontal);
         }
 
         entry.Media?.UploadPendingFrameIfNeeded(ctx);
-        return new ResolvedSourceTexture(entry.Srv, entry.SourceWidth, entry.SourceHeight);
+        return new ResolvedSourceTexture(entry.Srv, entry.SourceWidth, entry.SourceHeight, FlipHorizontal: false);
     }
 
     private void UpdateUiPreviewReadback(ID3D11DeviceContext ctx)
@@ -1785,7 +1993,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private readonly record struct ResolvedSourceTexture(
         ID3D11ShaderResourceView Srv,
         int Width,
-        int Height);
+        int Height,
+        bool FlipHorizontal);
 
     private readonly record struct RenderSnapshot(
         string? PreviewId,
@@ -1805,6 +2014,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ID3D11ShaderResourceView srv,
         FFmpegMediaSource? media,
         WgcWindowCaptureSource? wgcCapture,
+        MediaFoundationCameraSource? camera,
         int sourceWidth,
         int sourceHeight,
         byte[]? thumbnailBgra) : IDisposable
@@ -1813,6 +2023,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         public ID3D11ShaderResourceView Srv { get; } = srv;
         public FFmpegMediaSource? Media { get; } = media;
         public WgcWindowCaptureSource? WgcCapture { get; } = wgcCapture;
+        public MediaFoundationCameraSource? Camera { get; } = camera;
         public int SourceWidth { get; } = sourceWidth;
         public int SourceHeight { get; } = sourceHeight;
         public byte[]? ThumbnailBgra { get; } = thumbnailBgra;
@@ -1826,6 +2037,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             else if (WgcCapture is not null)
             {
                 WgcCapture.Dispose();
+            }
+            else if (Camera is not null)
+            {
+                Camera.Dispose();
             }
             else
             {

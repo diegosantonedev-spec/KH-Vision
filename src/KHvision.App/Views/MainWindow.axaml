@@ -519,6 +519,94 @@
             </Grid>
           </Border>
 
+          <!-- BARRA CONTESTUALE COMPATTA TELECAMERA / CAPTURE CARD HDMI (stesso slot fisso 34px) -->
+          <Border Grid.Row="0"
+                  Classes="deck-panel"
+                  Padding="8,0"
+                  IsVisible="{Binding HasActiveCameraBar}">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto">
+              <!-- Bus badge (PGM rosso / PVW verde) -->
+              <Border Grid.Column="0"
+                      Classes="bc-transport-bus is-active"
+                      Classes.is-pgm="{Binding IsCameraBarProgramBus}"
+                      Margin="0,0,6,0"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{Binding CameraBarBusTag}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+              </Border>
+
+              <!-- Badge CAM -->
+              <Border Grid.Column="1"
+                      Background="{StaticResource BgMainBrush}"
+                      BorderBrush="#10B981"
+                      BorderThickness="1"
+                      CornerRadius="2"
+                      Padding="5,1"
+                      Margin="0,0,8,0"
+                      VerticalAlignment="Center">
+                <TextBlock Text="CAM"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9"
+                           FontWeight="Bold"
+                           Foreground="#6EE7B7" />
+              </Border>
+
+              <!-- Nome dispositivo camera -->
+              <TextBlock Grid.Column="2"
+                         Text="{Binding CameraBarName}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="10.5"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center"
+                         Margin="0,0,10,0" />
+
+              <!-- Risoluzione / FPS effettivi -->
+              <TextBlock Grid.Column="3"
+                         Text="{Binding CameraBarResolutionText}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="10"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         VerticalAlignment="Center"
+                         Margin="0,0,10,0" />
+
+              <!-- Stato LIVE / SEGNALE PERSO -->
+              <Border Grid.Column="4"
+                      Classes="bc-wgc-status"
+                      Classes.is-lost="{Binding IsCameraBarSignalLost}"
+                      Margin="0,0,8,0"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{Binding CameraBarStatusText}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9.5"
+                           FontWeight="Bold" />
+              </Border>
+
+              <!-- Toggle rapido SPECCHIA (Flip H GPU a costo zero) -->
+              <ToggleButton Grid.Column="5"
+                            Classes="bc-transport-toggle"
+                            Content="SPECCHIA"
+                            ToolTip.Tip="Specchia orizzontalmente il video in GPU (Flip H)"
+                            IsChecked="{Binding CameraBarFlipHorizontal, Mode=TwoWay}"
+                            Margin="0,0,6,0"
+                            VerticalAlignment="Center" />
+
+              <!-- Pulsante RICONNETTI (evidenziato in ambra quando offline) -->
+              <Button Grid.Column="6"
+                      Classes="bc-reconnect-btn"
+                      Classes.is-lost="{Binding IsCameraBarSignalLost}"
+                      Content="{Binding CameraReconnectLabel}"
+                      ToolTip.Tip="Riconnette la telecamera e l'eventuale audio associato in-place"
+                      IsEnabled="{Binding CanReconnectCamera}"
+                      Command="{Binding ReconnectActiveCameraCommand}"
+                      VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
           <!-- DECK SORGENTI INPUT -->
           <Border Grid.Row="2" Classes="deck-panel">
             <Grid RowDefinitions="30,*">
@@ -554,8 +642,8 @@
                         <Separator />
                         <MenuItem Header="Cattura Finestra / App (WGC)"
                                   Command="{Binding RequestAddWindowCaptureCommand}" />
-                        <MenuItem Header="Telecamera / HDMI (Fase 4C)"
-                                  IsEnabled="False" />
+                        <MenuItem Header="Telecamera / HDMI (USB / Capture Card)"
+                                  Command="{Binding RequestAddCameraCommand}" />
                       </MenuFlyout>
                     </Button.Flyout>
                   </Button>
@@ -663,6 +751,17 @@
                                              FontFamily="{StaticResource MonoFont}"
                                              FontSize="7.5"
                                              Foreground="#D8B4FE" />
+                                </Border>
+                                <Border IsVisible="{Binding IsCamera}"
+                                        Background="{StaticResource BgMainBrush}"
+                                        BorderBrush="#10B981"
+                                        BorderThickness="1"
+                                        CornerRadius="2"
+                                        Padding="3,0">
+                                  <TextBlock Text="CAM"
+                                             FontFamily="{StaticResource MonoFont}"
+                                             FontSize="7.5"
+                                             Foreground="#6EE7B7" />
                                 </Border>
                                 <Border IsVisible="{Binding IsSignalLost}"
                                         Background="{StaticResource WarningAmberBgBrush}"
