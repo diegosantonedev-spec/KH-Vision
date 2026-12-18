@@ -335,6 +335,7 @@
           <Border Grid.Row="0"
                   Classes="deck-panel bc-transport-bar"
                   Padding="8,0"
+                  IsVisible="{Binding ShowMediaTransportBar}"
                   IsEnabled="{Binding HasActiveMediaTransport}">
             <Grid ColumnDefinitions="Auto,120,Auto,*,Auto,Auto,Auto">
 
@@ -449,6 +450,75 @@
             </Grid>
           </Border>
 
+          <!-- BARRA CONTESTUALE COMPATTA CATTURA FINESTRA / APP (WGC, stesso slot fisso 34px) -->
+          <Border Grid.Row="0"
+                  Classes="deck-panel"
+                  Padding="8,0"
+                  IsVisible="{Binding HasActiveWindowCaptureBar}">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+              <!-- Bus badge (PGM rosso / PVW verde) -->
+              <Border Grid.Column="0"
+                      Classes="bc-transport-bus is-active"
+                      Classes.is-pgm="{Binding IsWindowCaptureProgramBus}"
+                      Margin="0,0,6,0"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{Binding WindowCaptureBusTag}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+              </Border>
+
+              <!-- Badge APP -->
+              <Border Grid.Column="1"
+                      Background="{StaticResource BgMainBrush}"
+                      BorderBrush="#A855F7"
+                      BorderThickness="1"
+                      CornerRadius="2"
+                      Padding="5,1"
+                      Margin="0,0,8,0"
+                      VerticalAlignment="Center">
+                <TextBlock Text="APP · WGC"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9"
+                           FontWeight="Bold"
+                           Foreground="#D8B4FE" />
+              </Border>
+
+              <!-- Nome finestra catturata -->
+              <TextBlock Grid.Column="2"
+                         Text="{Binding WindowCaptureName}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="10.5"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center"
+                         Margin="0,0,10,0" />
+
+              <!-- Stato LIVE / FINESTRA CHIUSA -->
+              <Border Grid.Column="3"
+                      Classes="bc-wgc-status"
+                      Classes.is-lost="{Binding IsWindowCaptureSignalLost}"
+                      Margin="0,0,8,0"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{Binding WindowCaptureStatusText}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9.5"
+                           FontWeight="Bold" />
+              </Border>
+
+              <!-- Toggle rapido CURSORE OFF / ON a caldo -->
+              <ToggleButton Grid.Column="4"
+                            Classes="bc-transport-toggle"
+                            Content="{Binding WindowCaptureCursorLabel}"
+                            ToolTip.Tip="Mostra o nascondi il puntatore del mouse nella cattura finestra"
+                            IsEnabled="{Binding CanToggleWindowCaptureCursor}"
+                            IsChecked="{Binding WindowCaptureCursorEnabled, Mode=TwoWay}"
+                            VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
           <!-- DECK SORGENTI INPUT -->
           <Border Grid.Row="2" Classes="deck-panel">
             <Grid RowDefinitions="30,*">
@@ -482,8 +552,8 @@
                         <MenuItem Header="Video / Media (MP4 / MOV / MKV)"
                                   Command="{Binding RequestAddVideoCommand}" />
                         <Separator />
-                        <MenuItem Header="Cattura Finestra / App (Fase 4B)"
-                                  IsEnabled="False" />
+                        <MenuItem Header="Cattura Finestra / App (WGC)"
+                                  Command="{Binding RequestAddWindowCaptureCommand}" />
                         <MenuItem Header="Telecamera / HDMI (Fase 4C)"
                                   IsEnabled="False" />
                       </MenuFlyout>
@@ -582,6 +652,29 @@
                                              FontFamily="{StaticResource MonoFont}"
                                              FontSize="7.5"
                                              Foreground="#67E8F9" />
+                                </Border>
+                                <Border IsVisible="{Binding IsWindowCapture}"
+                                        Background="{StaticResource BgMainBrush}"
+                                        BorderBrush="#A855F7"
+                                        BorderThickness="1"
+                                        CornerRadius="2"
+                                        Padding="3,0">
+                                  <TextBlock Text="APP"
+                                             FontFamily="{StaticResource MonoFont}"
+                                             FontSize="7.5"
+                                             Foreground="#D8B4FE" />
+                                </Border>
+                                <Border IsVisible="{Binding IsSignalLost}"
+                                        Background="{StaticResource WarningAmberBgBrush}"
+                                        BorderBrush="{StaticResource WarningAmberBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="2"
+                                        Padding="3,0">
+                                  <TextBlock Text="OFFLINE"
+                                             FontFamily="{StaticResource MonoFont}"
+                                             FontSize="7.5"
+                                             FontWeight="Bold"
+                                             Foreground="{StaticResource WarningAmberBrush}" />
                                 </Border>
                                 <Border IsVisible="{Binding IsPreview}"
                                         Background="{StaticResource PreviewGreenBrush}"

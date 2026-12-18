@@ -52,9 +52,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private readonly ID3D11Texture2D _testBarsTexture;
     private readonly ID3D11ShaderResourceView _testBarsSrv;
 
-    // Registro thread-safe delle sorgenti utente dinamiche (Immagini + Video FFmpeg)
+    // Registro thread-safe delle sorgenti utente dinamiche (Immagini + Video FFmpeg + Finestre WGC)
     private readonly Dictionary<string, DynamicSourceEntry> _dynamicSources = new(StringComparer.Ordinal);
     private readonly Queue<DynamicSourceEntry> _pendingDisposals = new();
+    private readonly List<WgcWindowCaptureSource> _wgcFrameUpdateScratch = new(8);
 
     // Render target interni 1920x1080
     private readonly ID3D11Texture2D _pvwRt;
@@ -229,6 +230,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     public event Action<AudioSwitcherSyncState>? SwitcherStateUpdated;
     public event Action<string>? MediaAlert;
+    public event Action<string, string>? SourceSignalLost;
 
     public void Initialize(InputSource initialPreview, InputSource initialProgram)
     {
@@ -315,7 +317,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 SourceHeight = height
             };
 
-            var entry = new DynamicSourceEntry(source, tex, srv, media: null, width, height, thumbnail);
+            var entry = new DynamicSourceEntry(source, tex, srv, media: null, wgcCapture: null, width, height, thumbnail);
             lock (_sourcesLock)
             {
                 _dynamicSources[id] = entry;
@@ -328,6 +330,100 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         {
             return new SourceOperationResult(false, null, $"Errore caricamento immagine: {ex.Message}");
         }
+    }
+
+    public IReadOnlyList<WindowCaptureTarget> GetCapturableWindows()
+    {
+        return Win32WindowEnumerator.EnumerateCapturableWindows();
+    }
+
+    public SourceOperationResult AddWindowCaptureSource(
+        WindowCaptureTarget target,
+        int slotNumber,
+        bool captureCursor = false)
+    {
+        if (target is null || target.Handle == nint.Zero)
+        {
+            return new SourceOperationResult(false, null, "Nessuna finestra valida selezionata.");
+        }
+
+        WgcWindowCaptureSource? wgc = null;
+        try
+        {
+            string id = $"app-{Guid.NewGuid():N}";
+            wgc = new WgcWindowCaptureSource(
+                id,
+                target,
+                _deviceManager.Device,
+                captureCursor,
+                OnWindowCaptureSignalLost);
+
+            string baseName = string.IsNullOrWhiteSpace(target.ProcessName)
+                ? target.Title
+                : $"{target.ProcessName} · {target.Title}";
+            string name = baseName.Trim().ToUpperInvariant();
+            if (name.Length > 26)
+            {
+                name = name[..26];
+            }
+
+            var source = new InputSource
+            {
+                Id = id,
+                SlotNumber = slotNumber,
+                Name = name,
+                ShortTag = "APP",
+                TechnicalSpec = $"{wgc.TextureWidth}x{wgc.TextureHeight} · WGC",
+                Kind = SourceKind.AppCapture,
+                HasAudio = false,
+                IsSystemSource = false,
+                SourceWidth = wgc.TextureWidth,
+                SourceHeight = wgc.TextureHeight,
+                WindowHandle = target.Handle,
+                CaptureCursor = captureCursor,
+                IsSignalLost = false
+            };
+
+            var entry = new DynamicSourceEntry(
+                source,
+                texture: null,
+                srv: wgc.ShaderResourceView,
+                media: null,
+                wgcCapture: wgc,
+                wgc.TextureWidth,
+                wgc.TextureHeight,
+                thumbnailBgra: null);
+
+            lock (_sourcesLock)
+            {
+                _dynamicSources[id] = entry;
+            }
+
+            // Audio silenzioso dedicato per non sporcare la catena WASAPI
+            _audioEngine?.RegisterSourceFeed(id, new SilenceSourceFeed(id));
+            return new SourceOperationResult(true, source, null);
+        }
+        catch (Exception ex)
+        {
+            wgc?.Dispose();
+            return new SourceOperationResult(false, null, $"Errore cattura finestra WGC: {ex.Message}");
+        }
+    }
+
+    public void SetWindowCaptureCursor(string sourceId, bool captureCursor)
+    {
+        WgcWindowCaptureSource? wgc = GetWgcSource(sourceId);
+        wgc?.SetCaptureCursor(captureCursor);
+    }
+
+    public bool GetWindowCaptureCursor(string sourceId)
+    {
+        return GetWgcSource(sourceId)?.CaptureCursor ?? false;
+    }
+
+    public bool IsSourceSignalLost(string sourceId)
+    {
+        return GetWgcSource(sourceId)?.IsSignalLost ?? false;
     }
 
     public SourceOperationResult AddVideoSource(string filePath, int slotNumber)
@@ -382,6 +478,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 texture: null,
                 srv: media.ShaderResourceView,
                 media: media,
+                wgcCapture: null,
                 media.OriginalWidth,
                 media.OriginalHeight,
                 media.ThumbnailBgra);
@@ -463,12 +560,20 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     {
         lock (_sourcesLock)
         {
-            if (_dynamicSources.TryGetValue(sourceId, out var entry) && entry.ThumbnailBgra is not null)
+            if (_dynamicSources.TryGetValue(sourceId, out var entry))
             {
-                bgraPixels = entry.ThumbnailBgra;
-                width = ImageTextureLoader.ThumbnailWidth;
-                height = ImageTextureLoader.ThumbnailHeight;
-                return true;
+                if (entry.WgcCapture is not null)
+                {
+                    return entry.WgcCapture.TryGetThumbnail(out bgraPixels, out width, out height);
+                }
+
+                if (entry.ThumbnailBgra is not null)
+                {
+                    bgraPixels = entry.ThumbnailBgra;
+                    width = ImageTextureLoader.ThumbnailWidth;
+                    height = ImageTextureLoader.ThumbnailHeight;
+                    return true;
+                }
             }
         }
 
@@ -476,6 +581,24 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         width = 0;
         height = 0;
         return false;
+    }
+
+    public long GetSourceThumbnailVersion(string sourceId)
+    {
+        lock (_sourcesLock)
+        {
+            if (_dynamicSources.TryGetValue(sourceId, out var entry))
+            {
+                if (entry.WgcCapture is not null)
+                {
+                    return entry.WgcCapture.ThumbnailVersion;
+                }
+
+                return entry.ThumbnailBgra is not null ? 1 : 0;
+            }
+        }
+
+        return 0;
     }
 
     public void MediaPlay(string sourceId)
@@ -769,6 +892,47 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
     }
 
+    private void OnWindowCaptureSignalLost(string sourceId, string reason)
+    {
+        bool fellBackFromProgram = false;
+
+        lock (_stateLock)
+        {
+            var safe = _safeSlateSource;
+            if (safe is not null)
+            {
+                if (_programSource?.Id == sourceId)
+                {
+                    _programSource = safe;
+                    _outgoingProgramSource = null;
+                    _transitionProgress = 1.0;
+                    _isTransitioning = false;
+                    fellBackFromProgram = true;
+                }
+                else if (_outgoingProgramSource?.Id == sourceId)
+                {
+                    _outgoingProgramSource = null;
+                    _transitionProgress = 1.0;
+                    _isTransitioning = false;
+                }
+            }
+        }
+
+        string message = fellBackFromProgram
+            ? $"{reason} — Program riportato in sicurezza su SAFE SLATE"
+            : reason;
+
+        SourceSignalLost?.Invoke(sourceId, message);
+    }
+
+    private WgcWindowCaptureSource? GetWgcSource(string sourceId)
+    {
+        lock (_sourcesLock)
+        {
+            return _dynamicSources.TryGetValue(sourceId, out var entry) ? entry.WgcCapture : null;
+        }
+    }
+
     private FFmpegMediaSource? GetMediaSource(string sourceId)
     {
         lock (_sourcesLock)
@@ -987,6 +1151,9 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     {
         var ctx = _deviceManager.Context;
 
+        // Drena a 60fps i frame GPU zero-copy di tutte le sorgenti finestra WGC attive
+        UpdateActiveWgcSourcesOnGpuThread(ctx);
+
         // Carica eventuali nuovi frame video FFmpeg solo per le sorgenti visibili in questo frame
         var pvwTex = ResolveSourceTexture(ctx, s.PreviewId, s.PreviewKind);
 
@@ -1095,6 +1262,28 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetShaderResource(1, null!);
     }
 
+    private void UpdateActiveWgcSourcesOnGpuThread(ID3D11DeviceContext ctx)
+    {
+        _wgcFrameUpdateScratch.Clear();
+        lock (_sourcesLock)
+        {
+            foreach (var entry in _dynamicSources.Values)
+            {
+                if (entry.WgcCapture is not null && !entry.WgcCapture.IsSignalLost)
+                {
+                    _wgcFrameUpdateScratch.Add(entry.WgcCapture);
+                }
+            }
+        }
+
+        for (int i = 0; i < _wgcFrameUpdateScratch.Count; i++)
+        {
+            _wgcFrameUpdateScratch[i].UpdateFrameOnGpuThread(_deviceManager.Device, ctx);
+        }
+
+        _wgcFrameUpdateScratch.Clear();
+    }
+
     private ResolvedSourceTexture ResolveSourceTexture(ID3D11DeviceContext ctx, string? sourceId, SourceKind kind)
     {
         if (kind == SourceKind.TestBars)
@@ -1116,6 +1305,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         if (entry is null)
         {
             return new ResolvedSourceTexture(_safeSlateSrv, CanvasWidth, CanvasHeight);
+        }
+
+        if (entry.WgcCapture is not null)
+        {
+            return new ResolvedSourceTexture(
+                entry.WgcCapture.ShaderResourceView,
+                entry.WgcCapture.TextureWidth,
+                entry.WgcCapture.TextureHeight);
         }
 
         entry.Media?.UploadPendingFrameIfNeeded(ctx);
@@ -1607,6 +1804,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ID3D11Texture2D? texture,
         ID3D11ShaderResourceView srv,
         FFmpegMediaSource? media,
+        WgcWindowCaptureSource? wgcCapture,
         int sourceWidth,
         int sourceHeight,
         byte[]? thumbnailBgra) : IDisposable
@@ -1614,6 +1812,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         public InputSource Source { get; } = source;
         public ID3D11ShaderResourceView Srv { get; } = srv;
         public FFmpegMediaSource? Media { get; } = media;
+        public WgcWindowCaptureSource? WgcCapture { get; } = wgcCapture;
         public int SourceWidth { get; } = sourceWidth;
         public int SourceHeight { get; } = sourceHeight;
         public byte[]? ThumbnailBgra { get; } = thumbnailBgra;
@@ -1623,6 +1822,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             if (Media is not null)
             {
                 Media.Dispose();
+            }
+            else if (WgcCapture is not null)
+            {
+                WgcCapture.Dispose();
             }
             else
             {

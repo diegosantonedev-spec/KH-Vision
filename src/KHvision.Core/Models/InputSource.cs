@@ -21,5 +21,8 @@ public sealed record InputSource
     public MediaEndAction EndAction { get; init; } = MediaEndAction.HoldLastFrame;
     public int SourceWidth { get; init; } = 1920;
     public int SourceHeight { get; init; } = 1080;
+    public nint? WindowHandle { get; init; }
+    public bool CaptureCursor { get; init; }
+    public bool IsSignalLost { get; init; }
     public double AudioSeed { get; init; }
 }

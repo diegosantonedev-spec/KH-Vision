@@ -1,0 +1,165 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:KHvision.Core.Models"
+        x:Class="KHvision.App.Views.WindowPickerDialog"
+        Title="KHvision — Cattura Finestra / Applicazione"
+        Width="650"
+        Height="460"
+        MinWidth="540"
+        MinHeight="380"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgMainBrush}">
+
+  <Grid RowDefinitions="38,Auto,*,46">
+
+    <!-- Header Dark Matte -->
+    <Border Grid.Row="0"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="12,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Border Width="7" Height="7" CornerRadius="1" Background="#A855F7" VerticalAlignment="Center" />
+          <TextBlock Text="CATTURA FINESTRA / APPLICAZIONE"
+                     FontSize="12"
+                     FontWeight="Bold"
+                     LetterSpacing="0.7"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <Border Grid.Column="1"
+                Background="{StaticResource BgSurfaceBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="6,2"
+                VerticalAlignment="Center">
+          <TextBlock Text="WGC · GPU 60FPS"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="9.5"
+                     Foreground="{StaticResource TextSecondaryBrush}" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- Barra filtro rapido + Aggiorna -->
+    <Grid Grid.Row="1"
+          ColumnDefinitions="*,8,Auto,10,Auto"
+          Margin="12,10,12,8">
+      <TextBox x:Name="FilterTextBox"
+               Grid.Column="0"
+               Classes="bc-input"
+               Watermark="Filtra per nome applicazione o titolo finestra..."
+               TextChanged="OnFilterTextChanged" />
+
+      <Button Grid.Column="2"
+              Classes="bc-btn"
+              Height="28"
+              Padding="10,0"
+              FontSize="11"
+              Content="Aggiorna"
+              Click="OnRefreshClick" />
+
+      <TextBlock x:Name="WindowCountText"
+                 Grid.Column="4"
+                 Text="0 finestre"
+                 FontFamily="{StaticResource MonoFont}"
+                 FontSize="10.5"
+                 Foreground="{StaticResource TextSecondaryBrush}"
+                 VerticalAlignment="Center" />
+    </Grid>
+
+    <!-- Elenco finestre catturabili -->
+    <Grid Grid.Row="2" Margin="12,0,12,10">
+      <ListBox x:Name="WindowsListBox"
+               Classes="bc-window-list"
+               SelectionMode="Single"
+               SelectionChanged="OnWindowSelectionChanged"
+               DoubleTapped="OnWindowDoubleTapped">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="models:WindowCaptureTarget">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <Border Grid.Column="0"
+                      Background="{StaticResource BgSurfaceBrush}"
+                      BorderBrush="{StaticResource BorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="2"
+                      Padding="6,2"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{Binding ProcessName}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           Foreground="#D8B4FE" />
+              </Border>
+
+              <TextBlock Grid.Column="1"
+                         Text="{Binding Title}"
+                         FontSize="11.5"
+                         Foreground="{StaticResource TextPrimaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+
+              <TextBlock Grid.Column="2"
+                         Text="{Binding ResolutionText}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="10.5"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         VerticalAlignment="Center" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <!-- Segnaposto discreto se nessuna finestra trovata -->
+      <TextBlock x:Name="EmptyStateText"
+                 Text="Nessuna finestra applicativa visibile trovata (apri una finestra non minimizzata e premi Aggiorna)."
+                 FontSize="11.5"
+                 Foreground="{StaticResource TextSecondaryBrush}"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 TextAlignment="Center"
+                 TextWrapping="Wrap"
+                 Margin="24"
+                 IsVisible="False" />
+    </Grid>
+
+    <!-- Footer con opzione Cursore + Annulla / Aggiungi -->
+    <Border Grid.Row="3"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="12,0">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <CheckBox x:Name="CaptureCursorCheckBox"
+                  Grid.Column="0"
+                  Classes="bc-check"
+                  Content="Includi cursore mouse"
+                  IsChecked="False"
+                  VerticalAlignment="Center" />
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="bc-btn"
+                  Height="28"
+                  MinWidth="84"
+                  FontSize="11.5"
+                  Content="Annulla"
+                  IsCancel="True"
+                  Click="OnCancelClick" />
+          <Button x:Name="ConfirmButton"
+                  Classes="bc-btn-confirm"
+                  Height="28"
+                  MinWidth="136"
+                  FontSize="11.5"
+                  Content="Aggiungi Sorgente"
+                  IsEnabled="False"
+                  IsDefault="True"
+                  Click="OnConfirmClick" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+  </Grid>
+</Window>

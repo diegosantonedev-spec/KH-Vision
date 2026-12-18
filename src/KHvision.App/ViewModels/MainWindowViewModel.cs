@@ -34,8 +34,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _suppressOutputEvent;
     private bool _suppressAudioDeviceEvents;
     private bool _suppressTransportCallbacks;
+    private bool _suppressWindowCaptureCallbacks;
     private bool _isUserSeeking;
     private string? _activeTransportSourceId;
+    private string? _activeWindowCaptureSourceId;
     private bool _disposed;
 
     [ObservableProperty]
@@ -123,6 +125,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private MediaEndAction _transportEndAction = MediaEndAction.HoldLastFrame;
 
+    // Stato Barra Contestuale Cattura Finestra / App (WGC)
+    [ObservableProperty]
+    private bool _hasActiveWindowCaptureBar;
+
+    [ObservableProperty]
+    private string _windowCaptureName = string.Empty;
+
+    [ObservableProperty]
+    private string _windowCaptureBusTag = "—";
+
+    [ObservableProperty]
+    private bool _isWindowCaptureProgramBus;
+
+    [ObservableProperty]
+    private bool _isWindowCaptureSignalLost;
+
+    [ObservableProperty]
+    private bool _windowCaptureCursorEnabled;
+
     [ObservableProperty]
     private string _telemetryStatusText = "Engine: D3D11 Hardware | Initializing...";
 
@@ -165,6 +186,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         // Sincronizzazione 60Hz dello switcher video -> motore audio WASAPI
         _switcherEngine.SwitcherStateUpdated += OnSwitcherStateUpdated;
         _switcherEngine.MediaAlert += OnMediaAlert;
+        _switcherEngine.SourceSignalLost += OnSourceSignalLost;
         _audioEngine.AudioAlert += OnAudioEngineAlert;
 
         _audioEngine.IsTestToneEnabled = false;
@@ -188,6 +210,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public event Action<bool, MonitorInfo?>? OutputLiveStateChanged;
     public event Action? AddImageFileRequested;
     public event Action? AddVideoFileRequested;
+    public event Action? AddWindowCaptureRequested;
 
     public string AppVersionBadge { get; }
 
@@ -220,6 +243,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsEndActionHold => TransportEndAction == MediaEndAction.HoldLastFrame;
     public bool IsEndActionLoop => TransportEndAction == MediaEndAction.Loop;
     public bool IsEndActionSafe => TransportEndAction == MediaEndAction.FadeToSafeSlate;
+
+    public bool ShowMediaTransportBar => !HasActiveWindowCaptureBar;
+    public string WindowCaptureStatusText => IsWindowCaptureSignalLost ? "FINESTRA CHIUSA" : "LIVE · WGC 60FPS";
+    public string WindowCaptureCursorLabel => WindowCaptureCursorEnabled ? "CURSORE ON" : "CURSORE OFF";
+    public bool CanToggleWindowCaptureCursor => !IsWindowCaptureSignalLost;
 
     public void AttachOutputWindow(nint hwnd, int width, int height) =>
         _switcherEngine.AttachOutputWindow(hwnd, width, height);
@@ -269,6 +297,31 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SyncSwitcherState();
         UpdateMediaTransportState();
         StatusMessage = $"Video caricato in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})";
+    }
+
+    public IReadOnlyList<WindowCaptureTarget> GetCapturableWindows() =>
+        _switcherEngine.GetCapturableWindows();
+
+    public void ImportWindowCapture(WindowCaptureTarget target, bool captureCursor)
+    {
+        int nextSlot = Sources.Count > 0 ? Sources.Max(s => s.Source.SlotNumber) + 1 : 1;
+        var result = _switcherEngine.AddWindowCaptureSource(target, nextSlot, captureCursor);
+
+        if (!result.Success || result.Source is null)
+        {
+            StatusMessage = result.ErrorMessage ?? "Errore durante l'avvio della cattura finestra WGC.";
+            return;
+        }
+
+        _switcherEngine.TryGetSourceThumbnail(result.Source.Id, out byte[] thumb, out int tw, out int th);
+        long thumbVer = _switcherEngine.GetSourceThumbnailVersion(result.Source.Id);
+        var tile = new SourceTileViewModel(result.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th, thumbVer);
+        Sources.Add(tile);
+
+        _switcherEngine.SetPreview(result.Source);
+        SyncSwitcherState();
+        UpdateMediaTransportState();
+        StatusMessage = $"Finestra aggiunta in PREVIEW (WGC 60fps): {target.ProcessName} — {target.Title}";
     }
 
     public void BeginMediaSeek()
@@ -345,6 +398,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void RequestAddVideo() => AddVideoFileRequested?.Invoke();
+
+    [RelayCommand]
+    private void RequestAddWindowCapture() => AddWindowCaptureRequested?.Invoke();
 
     [RelayCommand]
     private void Cut()
@@ -562,6 +618,32 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsEndActionSafe));
     }
 
+    partial void OnHasActiveWindowCaptureBarChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowMediaTransportBar));
+    }
+
+    partial void OnIsWindowCaptureSignalLostChanged(bool value)
+    {
+        OnPropertyChanged(nameof(WindowCaptureStatusText));
+        OnPropertyChanged(nameof(CanToggleWindowCaptureCursor));
+    }
+
+    partial void OnWindowCaptureCursorEnabledChanged(bool value)
+    {
+        OnPropertyChanged(nameof(WindowCaptureCursorLabel));
+
+        if (_suppressWindowCaptureCallbacks || string.IsNullOrEmpty(_activeWindowCaptureSourceId))
+        {
+            return;
+        }
+
+        _switcherEngine.SetWindowCaptureCursor(_activeWindowCaptureSourceId, value);
+        StatusMessage = value
+            ? $"Cursore mouse ATTIVATO su '{WindowCaptureName}'"
+            : $"Cursore mouse NASCOSTO su '{WindowCaptureName}'";
+    }
+
     partial void OnFadeDurationMsChanged(int value)
     {
         OnPropertyChanged(nameof(IsFade300Selected));
@@ -591,6 +673,27 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 StatusMessage = alertMessage;
             }
+        });
+    }
+
+    private void OnSourceSignalLost(string sourceId, string alertMessage)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var tile = Sources.FirstOrDefault(s => s.Source.Id == sourceId);
+            if (tile is not null)
+            {
+                tile.IsSignalLost = true;
+            }
+
+            SyncSwitcherState();
+            UpdateMediaTransportState();
+            StatusMessage = alertMessage;
         });
     }
 
@@ -706,7 +809,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void UpdateMediaTransportState()
     {
-        // Aggiorna badge PLAY su tutte le tile video
+        // Aggiorna badge PLAY sui video e stato OFFLINE / miniatura live sulle catture finestra WGC
         foreach (var tile in Sources)
         {
             if (tile.IsVideo)
@@ -714,22 +817,68 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 var st = _switcherEngine.GetMediaTransportState(tile.Source.Id);
                 tile.IsPlaying = st.HasValue && st.Value.IsPlaying;
             }
+            else if (tile.IsWindowCapture)
+            {
+                bool lost = _switcherEngine.IsSourceSignalLost(tile.Source.Id);
+                if (tile.IsSignalLost != lost)
+                {
+                    tile.IsSignalLost = lost;
+                }
+
+                long ver = _switcherEngine.GetSourceThumbnailVersion(tile.Source.Id);
+                if (ver > 0 && ver != tile.ThumbnailVersion &&
+                    _switcherEngine.TryGetSourceThumbnail(tile.Source.Id, out byte[] thumb, out int tw, out int th))
+                {
+                    tile.UpdateThumbnail(thumb, tw, th, ver);
+                }
+            }
         }
 
-        // Priorità controllo barra: Video in PGM, altrimenti Video in PVW
-        InputSource? targetVideo = null;
+        // Priorità barra contestuale sopra il deck:
+        // controlla prima la sorgente in PGM (se Media o AppCapture), altrimenti quella in PVW.
+        InputSource? contextualSource = null;
         bool isProgram = false;
 
-        if (ProgramSource?.Kind == SourceKind.Media)
+        if (ProgramSource?.Kind is SourceKind.Media or SourceKind.AppCapture)
         {
-            targetVideo = ProgramSource;
+            contextualSource = ProgramSource;
             isProgram = true;
         }
-        else if (PreviewSource?.Kind == SourceKind.Media)
+        else if (PreviewSource?.Kind is SourceKind.Media or SourceKind.AppCapture)
         {
-            targetVideo = PreviewSource;
+            contextualSource = PreviewSource;
             isProgram = false;
         }
+
+        if (contextualSource?.Kind == SourceKind.AppCapture)
+        {
+            _activeTransportSourceId = null;
+            HasActiveMediaTransport = false;
+
+            _activeWindowCaptureSourceId = contextualSource.Id;
+            HasActiveWindowCaptureBar = true;
+            WindowCaptureName = contextualSource.Name;
+            WindowCaptureBusTag = isProgram ? "PGM" : "PVW";
+            IsWindowCaptureProgramBus = isProgram;
+            IsWindowCaptureSignalLost = _switcherEngine.IsSourceSignalLost(contextualSource.Id);
+
+            _suppressWindowCaptureCallbacks = true;
+            try
+            {
+                WindowCaptureCursorEnabled = _switcherEngine.GetWindowCaptureCursor(contextualSource.Id);
+            }
+            finally
+            {
+                _suppressWindowCaptureCallbacks = false;
+            }
+
+            return;
+        }
+
+        _activeWindowCaptureSourceId = null;
+        HasActiveWindowCaptureBar = false;
+
+        InputSource? targetVideo = contextualSource?.Kind == SourceKind.Media ? contextualSource : null;
 
         if (targetVideo is null)
         {
@@ -907,6 +1056,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _switcherEngine.SwitcherStateUpdated -= OnSwitcherStateUpdated;
         _switcherEngine.MediaAlert -= OnMediaAlert;
+        _switcherEngine.SourceSignalLost -= OnSourceSignalLost;
         _audioEngine.AudioAlert -= OnAudioEngineAlert;
 
         _switcherEngine.DetachOutputWindow();

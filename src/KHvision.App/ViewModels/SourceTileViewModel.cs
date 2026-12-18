@@ -26,29 +26,37 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isPlaying;
 
+    [ObservableProperty]
+    private bool _isSignalLost;
+
+    [ObservableProperty]
+    private WriteableBitmap? _thumbnailBitmap;
+
+    [ObservableProperty]
+    private long _thumbnailVersion;
+
     public SourceTileViewModel(
         InputSource source,
         Action<InputSource> onSelectPreview,
         Action<SourceTileViewModel>? onRemove = null,
         byte[]? thumbnailBgra = null,
         int thumbWidth = 0,
-        int thumbHeight = 0)
+        int thumbHeight = 0,
+        long initialThumbnailVersion = 1)
     {
         Source = source;
         _onSelectPreview = onSelectPreview;
         _onRemove = onRemove;
+        _isSignalLost = source.IsSignalLost;
 
         if (thumbnailBgra is not null && thumbWidth > 0 && thumbHeight > 0)
         {
             ThumbnailBitmap = CreateBitmapFromBgra(thumbnailBgra, thumbWidth, thumbHeight);
-            ThumbnailVersion = 1;
+            ThumbnailVersion = initialThumbnailVersion;
         }
     }
 
     public InputSource Source { get; }
-
-    public WriteableBitmap? ThumbnailBitmap { get; }
-    public long ThumbnailVersion { get; }
 
     public string SlotIndexLabel => Source.SlotNumber.ToString("D2", CultureInfo.InvariantCulture);
     public string Name => Source.Name;
@@ -58,6 +66,35 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
     public bool IsRemovable => Source.IsRemovable;
     public bool IsImage => Source.Kind == SourceKind.Image;
     public bool IsVideo => Source.Kind == SourceKind.Media;
+    public bool IsWindowCapture => Source.Kind == SourceKind.AppCapture;
+
+    /// <summary>
+    /// Aggiorna in-place la miniatura della tile (usato dalle sorgenti live WGC al primo frame/resize).
+    /// </summary>
+    public unsafe void UpdateThumbnail(byte[] bgra, int width, int height, long newVersion)
+    {
+        if (bgra.Length < width * height * 4 || width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        if (ThumbnailBitmap is null ||
+            ThumbnailBitmap.PixelSize.Width != width ||
+            ThumbnailBitmap.PixelSize.Height != height)
+        {
+            ThumbnailBitmap?.Dispose();
+            ThumbnailBitmap = CreateBitmapFromBgra(bgra, width, height);
+            ThumbnailVersion = newVersion;
+            return;
+        }
+
+        using (var fb = ThumbnailBitmap.Lock())
+        {
+            CopyBgraToFramebuffer(bgra, width, height, fb.Address, fb.RowBytes);
+        }
+
+        ThumbnailVersion = newVersion;
+    }
 
     [RelayCommand]
     private void SelectPreview()
@@ -83,11 +120,17 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
             AlphaFormat.Opaque);
 
         using var fb = bmp.Lock();
-        int rowBytes = width * 4;
+        CopyBgraToFramebuffer(bgra, width, height, fb.Address, fb.RowBytes);
+        return bmp;
+    }
+
+    private static unsafe void CopyBgraToFramebuffer(byte[] bgra, int width, int height, nint dstAddress, int dstRowBytes)
+    {
+        int srcRowBytes = width * 4;
         fixed (byte* srcPtr = bgra)
         {
-            byte* dstPtr = (byte*)fb.Address;
-            if (fb.RowBytes == rowBytes)
+            byte* dstPtr = (byte*)dstAddress;
+            if (dstRowBytes == srcRowBytes)
             {
                 Buffer.MemoryCopy(srcPtr, dstPtr, bgra.Length, bgra.Length);
             }
@@ -95,16 +138,15 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
             {
                 for (int y = 0; y < height; y++)
                 {
-                    Buffer.MemoryCopy(srcPtr + y * rowBytes, dstPtr + y * fb.RowBytes, rowBytes, rowBytes);
+                    Buffer.MemoryCopy(srcPtr + y * srcRowBytes, dstPtr + y * dstRowBytes, srcRowBytes, srcRowBytes);
                 }
             }
         }
-
-        return bmp;
     }
 
     public void Dispose()
     {
         ThumbnailBitmap?.Dispose();
+        ThumbnailBitmap = null;
     }
 }

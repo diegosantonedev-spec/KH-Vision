@@ -48,6 +48,7 @@ public partial class MainWindow : Window
             _boundViewModel.OutputLiveStateChanged -= OnOutputLiveStateChanged;
             _boundViewModel.AddImageFileRequested -= OnAddImageFileRequested;
             _boundViewModel.AddVideoFileRequested -= OnAddVideoFileRequested;
+            _boundViewModel.AddWindowCaptureRequested -= OnAddWindowCaptureRequested;
         }
 
         _boundViewModel = DataContext as MainWindowViewModel;
@@ -58,6 +59,7 @@ public partial class MainWindow : Window
             _boundViewModel.OutputLiveStateChanged += OnOutputLiveStateChanged;
             _boundViewModel.AddImageFileRequested += OnAddImageFileRequested;
             _boundViewModel.AddVideoFileRequested += OnAddVideoFileRequested;
+            _boundViewModel.AddWindowCaptureRequested += OnAddWindowCaptureRequested;
         }
     }
 
@@ -110,6 +112,21 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(path))
         {
             _boundViewModel.ImportVideoFromFile(path);
+        }
+    }
+
+    private async void OnAddWindowCaptureRequested()
+    {
+        if (_boundViewModel is null)
+        {
+            return;
+        }
+
+        var dialog = new WindowPickerDialog(_boundViewModel.GetCapturableWindows);
+        WindowPickerResult? result = await dialog.ShowDialog<WindowPickerResult?>(this);
+        if (result is not null)
+        {
+            _boundViewModel.ImportWindowCapture(result.Target, result.CaptureCursor);
         }
     }
 

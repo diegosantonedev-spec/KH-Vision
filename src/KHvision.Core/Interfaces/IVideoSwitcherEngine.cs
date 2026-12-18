@@ -42,6 +42,12 @@ public interface IVideoSwitcherEngine : IDisposable
     /// </summary>
     event Action<string>? MediaAlert;
 
+    /// <summary>
+    /// Notifica quando una sorgente live (es. finestra WGC) si chiude o perde il segnale.
+    /// Parametri: (sourceId, messaggio descrittivo).
+    /// </summary>
+    event Action<string, string>? SourceSignalLost;
+
     void Initialize(InputSource initialPreview, InputSource initialProgram);
     void Start();
     void Stop();
@@ -52,14 +58,24 @@ public interface IVideoSwitcherEngine : IDisposable
     void ToggleFadeToBlack(int durationMs = 350);
 
     // Gestione sorgenti dinamiche a runtime
+    IReadOnlyList<WindowCaptureTarget> GetCapturableWindows();
     SourceOperationResult AddImageSource(string filePath, int slotNumber);
     SourceOperationResult AddVideoSource(string filePath, int slotNumber);
+    SourceOperationResult AddWindowCaptureSource(WindowCaptureTarget target, int slotNumber, bool captureCursor = false);
+    void SetWindowCaptureCursor(string sourceId, bool captureCursor);
+    bool GetWindowCaptureCursor(string sourceId);
+    bool IsSourceSignalLost(string sourceId);
     bool RemoveSource(string sourceId);
 
     /// <summary>
     /// Recupera la miniatura BGRA32 (320x180) generata per una sorgente utente.
     /// </summary>
     bool TryGetSourceThumbnail(string sourceId, out byte[] bgraPixels, out int width, out int height);
+
+    /// <summary>
+    /// Restituisce la versione corrente della miniatura (incrementa su cattura iniziale/resize WGC).
+    /// </summary>
+    long GetSourceThumbnailVersion(string sourceId);
 
     // Controlli trasporto Media (solo sorgenti Video)
     void MediaPlay(string sourceId);

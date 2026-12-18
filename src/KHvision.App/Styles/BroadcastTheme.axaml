@@ -473,6 +473,96 @@
     <Setter Property="Padding" Value="10,6" />
   </Style>
 
+  <!-- Flat Broadcast TextBox (Filtro Dialoghi) -->
+  <Style Selector="TextBox.bc-input">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="8,4" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBox.bc-input:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+  </Style>
+
+  <!-- Flat Broadcast ListBox (Window Picker) -->
+  <Style Selector="ListBox.bc-window-list">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+  <Style Selector="ListBox.bc-window-list ListBoxItem">
+    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ListBox.bc-window-list ListBoxItem:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+  </Style>
+  <Style Selector="ListBox.bc-window-list ListBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+  </Style>
+  <Style Selector="ListBox.bc-window-list ListBoxItem:selected">
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+
+  <!-- Compact Broadcast CheckBox -->
+  <Style Selector="CheckBox.bc-check">
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+
+  <!-- Primary Confirm Action Button -->
+  <Style Selector="Button.bc-btn-confirm">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-btn-confirm:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBrush}" />
+    <Setter Property="Foreground" Value="#111214" />
+  </Style>
+  <Style Selector="Button.bc-btn-confirm:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <!-- WGC Contextual Status Pill (LIVE / FINESTRA CHIUSA) -->
+  <Style Selector="Border.bc-wgc-status">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="6,1" />
+  </Style>
+  <Style Selector="Border.bc-wgc-status TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-wgc-status.is-lost">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-wgc-status.is-lost TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+
   <!-- Vertical Broadcast Audio Fader Slider -->
   <Style Selector="Slider.bc-fader:vertical">
     <Setter Property="MinWidth" Value="30" />

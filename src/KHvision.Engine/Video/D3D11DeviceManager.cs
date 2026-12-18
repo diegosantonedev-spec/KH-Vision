@@ -60,6 +60,14 @@ public sealed class D3D11DeviceManager : IDisposable
 
         Device = device!;
         Context = context!;
+
+        // Abilita la protezione multithread D3D11 richiesta da Windows.Graphics.Capture (CreateFreeThreaded)
+        // per condividere in sicurezza lo stesso ID3D11Device tra WGC e il compositor 60fps.
+        using (var multithread = Context.QueryInterfaceOrNull<ID3D11Multithread>())
+        {
+            multithread?.SetMultithreadProtected(true);
+        }
+
         IsHardwareAccelerated = hardware;
         GpuAdapterName = QueryAdapterName(Device);
     }
