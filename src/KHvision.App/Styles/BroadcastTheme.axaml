@@ -591,6 +591,89 @@
     <Setter Property="Foreground" Value="#111214" />
   </Style>
 
+  <!-- Compact Top Bar Project Buttons (NUOVO / APRI / SALVA) -->
+  <Style Selector="Button.bc-topbar-btn">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="25" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-topbar-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="BorderBrush" Value="#434957" />
+  </Style>
+  <Style Selector="Button.bc-topbar-btn:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfacePressedBrush}" />
+  </Style>
+  <Style Selector="Button.bc-topbar-btn.is-dirty">
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+
+  <!-- Discreet Status Bar Action Button (LOG / DIAG) -->
+  <Style Selector="Button.bc-status-btn">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="Padding" Value="6,0" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="9" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-status-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="#434957" />
+  </Style>
+
+  <!-- Status Bar Message (Normal vs Amber Warning) -->
+  <Style Selector="TextBlock.bc-status-msg">
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="TextBlock.bc-status-msg.is-warning">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+
+  <!-- Missing Media Relink Status Badge -->
+  <Style Selector="Border.bc-relink-status">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="6,2" />
+  </Style>
+  <Style Selector="Border.bc-relink-status TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-relink-status.is-relinked">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-relink-status.is-relinked TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-relink-status.is-skipped">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+  </Style>
+  <Style Selector="Border.bc-relink-status.is-skipped TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+  </Style>
+
   <!-- Vertical Broadcast Audio Fader Slider -->
   <Style Selector="Slider.bc-fader:vertical">
     <Setter Property="MinWidth" Value="30" />

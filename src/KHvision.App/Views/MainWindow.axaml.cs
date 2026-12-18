@@ -1,7 +1,10 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using KHvision.App.ViewModels;
 using KHvision.Core.Models;
 
@@ -9,8 +12,8 @@ namespace KHvision.App.Views;
 
 /// <summary>
 /// Finestra principale di regia KHvision.
-/// Gestisce l'interazione con i monitor fisici (Screens.All), il ciclo di vita di OutputWindow,
-/// i file picker nativi (StorageProvider) e l'interazione dello slider Media Seek.
+/// Gestisce monitor fisici + watchdog HDMI/EDID (1.5s), ciclo di vita OutputWindow,
+/// progetti .khv.json (Nuovo/Apri/Salva/Relink/Protezione chiusura), scorciatoie tastiera broadcast e diagnostica.
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -24,18 +27,39 @@ public partial class MainWindow : Window
         Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.m4v", "*.avi"]
     };
 
+    private static readonly FilePickerFileType ProjectFileFilter = new("Progetto KHvision (*.khv.json)")
+    {
+        Patterns = ["*.khv.json"]
+    };
+
+    private readonly DispatcherTimer _monitorWatchdogTimer;
+    private List<MonitorInfo> _lastKnownMonitors = [];
+
     private OutputWindow? _outputWindow;
+    private DiagnosticsWindow? _diagnosticsWindow;
     private MainWindowViewModel? _boundViewModel;
+    private bool _isHandlingProjectAction;
+    private bool _allowCloseAfterDirtyCheck;
 
     public MainWindow()
     {
         InitializeComponent();
         Opened += OnMainWindowOpened;
+        Closing += OnMainWindowClosing;
         Closed += OnMainWindowClosed;
+
+        AddHandler(KeyDownEvent, OnMainWindowKeyDown, RoutingStrategies.Tunnel);
 
         MediaSeekSlider.AddHandler(PointerPressedEvent, OnSeekPointerPressed, RoutingStrategies.Tunnel);
         MediaSeekSlider.AddHandler(PointerReleasedEvent, OnSeekPointerReleased, RoutingStrategies.Tunnel);
         MediaSeekSlider.PointerCaptureLost += OnSeekPointerCaptureLost;
+
+        // Watchdog periodico HDMI/EDID (1.5s) per rilevare hotplug / scollegamento monitor
+        _monitorWatchdogTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(1500)
+        };
+        _monitorWatchdogTimer.Tick += OnMonitorWatchdogTick;
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -50,6 +74,11 @@ public partial class MainWindow : Window
             _boundViewModel.AddVideoFileRequested -= OnAddVideoFileRequested;
             _boundViewModel.AddWindowCaptureRequested -= OnAddWindowCaptureRequested;
             _boundViewModel.AddCameraRequested -= OnAddCameraRequested;
+            _boundViewModel.NewProjectRequested -= OnNewProjectRequested;
+            _boundViewModel.OpenProjectRequested -= OnOpenProjectRequested;
+            _boundViewModel.SaveProjectRequested -= OnSaveProjectRequested;
+            _boundViewModel.SaveProjectAsRequested -= OnSaveProjectAsRequested;
+            _boundViewModel.OpenDiagnosticsRequested -= OnOpenDiagnosticsRequested;
         }
 
         _boundViewModel = DataContext as MainWindowViewModel;
@@ -62,18 +91,397 @@ public partial class MainWindow : Window
             _boundViewModel.AddVideoFileRequested += OnAddVideoFileRequested;
             _boundViewModel.AddWindowCaptureRequested += OnAddWindowCaptureRequested;
             _boundViewModel.AddCameraRequested += OnAddCameraRequested;
+            _boundViewModel.NewProjectRequested += OnNewProjectRequested;
+            _boundViewModel.OpenProjectRequested += OnOpenProjectRequested;
+            _boundViewModel.SaveProjectRequested += OnSaveProjectRequested;
+            _boundViewModel.SaveProjectAsRequested += OnSaveProjectAsRequested;
+            _boundViewModel.OpenDiagnosticsRequested += OnOpenDiagnosticsRequested;
         }
     }
 
     private void OnMainWindowOpened(object? sender, EventArgs e)
     {
-        PopulateMonitors(announceStatus: false);
+        PopulateMonitors(announceStatus: false, forceUpdate: true);
+        _monitorWatchdogTimer.Start();
     }
 
     private void OnMonitorRefreshRequested()
     {
-        PopulateMonitors(announceStatus: true);
+        PopulateMonitors(announceStatus: true, forceUpdate: true);
     }
+
+    private void OnMonitorWatchdogTick(object? sender, EventArgs e)
+    {
+        PopulateMonitors(announceStatus: false, forceUpdate: false);
+    }
+
+    // =========================================================================
+    // SCORCIATOIE TASTIERA BROADCAST (NON INVASIVE)
+    // =========================================================================
+
+    private void OnMainWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_boundViewModel is null || _isHandlingProjectAction || !IsActive)
+        {
+            return;
+        }
+
+        KeyModifiers mods = e.KeyModifiers;
+        bool ctrl = mods.HasFlag(KeyModifiers.Control);
+        bool shift = mods.HasFlag(KeyModifiers.Shift);
+        bool alt = mods.HasFlag(KeyModifiers.Alt);
+
+        // Scorciatoie Progetto (Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S)
+        if (ctrl && !alt)
+        {
+            if (e.Key == Key.S && shift)
+            {
+                e.Handled = true;
+                OnSaveProjectAsRequested();
+                return;
+            }
+
+            if (e.Key == Key.S && !shift)
+            {
+                e.Handled = true;
+                OnSaveProjectRequested();
+                return;
+            }
+
+            if (e.Key == Key.O && !shift)
+            {
+                e.Handled = true;
+                OnOpenProjectRequested();
+                return;
+            }
+
+            if (e.Key == Key.N && !shift)
+            {
+                e.Handled = true;
+                OnNewProjectRequested();
+                return;
+            }
+        }
+
+        // Nessun modificatore per i tasti regia
+        if (ctrl || alt || shift)
+        {
+            return;
+        }
+
+        if (e.Key == Key.F12)
+        {
+            e.Handled = true;
+            _boundViewModel.ToggleFtbCommand.Execute(null);
+            return;
+        }
+
+        // Disattiva Spazio/Invio se il focus è dentro una TextBox o un menu ComboBox aperto
+        if (IsTextInputOrDropdownFocused(e.Source))
+        {
+            return;
+        }
+
+        if (e.Key == Key.Space)
+        {
+            e.Handled = true;
+            _boundViewModel.FadeCommand.Execute(null);
+            return;
+        }
+
+        if (e.Key == Key.Enter || e.Key == Key.Return)
+        {
+            e.Handled = true;
+            _boundViewModel.CutCommand.Execute(null);
+        }
+    }
+
+    private bool IsTextInputOrDropdownFocused(object? eventSource)
+    {
+        if (eventSource is TextBox)
+        {
+            return true;
+        }
+
+        if (eventSource is Visual srcVisual)
+        {
+            if (srcVisual.FindAncestorOfType<TextBox>(includeSelf: true) is not null)
+            {
+                return true;
+            }
+
+            var combo = srcVisual.FindAncestorOfType<ComboBox>(includeSelf: true);
+            if (combo is not null && combo.IsDropDownOpen)
+            {
+                return true;
+            }
+        }
+
+        var focused = FocusManager?.GetFocusedElement();
+        if (focused is TextBox)
+        {
+            return true;
+        }
+
+        if (focused is Visual focusedVisual)
+        {
+            if (focusedVisual.FindAncestorOfType<TextBox>(includeSelf: true) is not null)
+            {
+                return true;
+            }
+
+            var combo = focusedVisual.FindAncestorOfType<ComboBox>(includeSelf: true);
+            if (combo is not null && combo.IsDropDownOpen)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // =========================================================================
+    // GESTIONE PROGETTI .khv.json + PROTEZIONE MODIFICHE NON SALVATE
+    // =========================================================================
+
+    private async void OnNewProjectRequested()
+    {
+        if (_boundViewModel is null || _isHandlingProjectAction)
+        {
+            return;
+        }
+
+        _isHandlingProjectAction = true;
+        try
+        {
+            if (!await ConfirmUnsavedChangesAsync())
+            {
+                return;
+            }
+
+            _boundViewModel.ResetToNewProject();
+        }
+        finally
+        {
+            _isHandlingProjectAction = false;
+        }
+    }
+
+    private async void OnOpenProjectRequested()
+    {
+        if (_boundViewModel is null || StorageProvider is null || _isHandlingProjectAction)
+        {
+            return;
+        }
+
+        _isHandlingProjectAction = true;
+        try
+        {
+            if (!await ConfirmUnsavedChangesAsync())
+            {
+                return;
+            }
+
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Apri progetto KHvision (.khv.json)",
+                AllowMultiple = false,
+                FileTypeFilter = [ProjectFileFilter]
+            });
+
+            string? path = files.FirstOrDefault()?.TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return;
+            }
+
+            ProjectLoadReport inspection;
+            try
+            {
+                inspection = await _boundViewModel.InspectProjectFileAsync(path);
+            }
+            catch (Exception ex)
+            {
+                _boundViewModel.LogError("Project", $"Errore apertura progetto '{path}'", ex);
+                _boundViewModel.IsStatusWarning = true;
+                _boundViewModel.StatusMessage = $"Errore apertura progetto: {ex.Message}";
+                return;
+            }
+
+            IReadOnlyDictionary<string, string>? relinkedPaths = null;
+            IReadOnlySet<string>? skippedIds = null;
+
+            if (inspection.MissingMedia.Count > 0)
+            {
+                var relinkDialog = new MissingMediaDialog(inspection.MissingMedia);
+                MissingMediaDialogResult? relinkResult = await relinkDialog.ShowDialog<MissingMediaDialogResult?>(this);
+                if (relinkResult is null)
+                {
+                    _boundViewModel.StatusMessage = "Apertura progetto annullata";
+                    return;
+                }
+
+                relinkedPaths = relinkResult.RelinkedPaths;
+                skippedIds = relinkResult.SkippedSourceIds;
+            }
+
+            await _boundViewModel.ApplyLoadedProjectAsync(path, inspection.Document, relinkedPaths, skippedIds);
+        }
+        finally
+        {
+            _isHandlingProjectAction = false;
+        }
+    }
+
+    private async void OnSaveProjectRequested()
+    {
+        if (_boundViewModel is null || _isHandlingProjectAction)
+        {
+            return;
+        }
+
+        _isHandlingProjectAction = true;
+        try
+        {
+            await SaveProjectCoreAsync(forceSaveAs: false);
+        }
+        finally
+        {
+            _isHandlingProjectAction = false;
+        }
+    }
+
+    private async void OnSaveProjectAsRequested()
+    {
+        if (_boundViewModel is null || _isHandlingProjectAction)
+        {
+            return;
+        }
+
+        _isHandlingProjectAction = true;
+        try
+        {
+            await SaveProjectCoreAsync(forceSaveAs: true);
+        }
+        finally
+        {
+            _isHandlingProjectAction = false;
+        }
+    }
+
+    private async Task<bool> SaveProjectCoreAsync(bool forceSaveAs)
+    {
+        if (_boundViewModel is null)
+        {
+            return false;
+        }
+
+        string? targetPath = forceSaveAs ? null : _boundViewModel.CurrentProjectPath;
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            if (StorageProvider is null)
+            {
+                return false;
+            }
+
+            string suggested = string.IsNullOrWhiteSpace(_boundViewModel.CurrentProjectPath)
+                ? "Progetto_KHvision.khv.json"
+                : Path.GetFileName(_boundViewModel.CurrentProjectPath);
+
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Salva progetto KHvision (.khv.json)",
+                SuggestedFileName = suggested,
+                DefaultExtension = "khv.json",
+                FileTypeChoices = [ProjectFileFilter]
+            });
+
+            targetPath = file?.TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(targetPath))
+            {
+                return false;
+            }
+
+            if (!targetPath.EndsWith(".khv.json", StringComparison.OrdinalIgnoreCase))
+            {
+                targetPath = $"{targetPath}.khv.json";
+            }
+        }
+
+        return await _boundViewModel.SaveProjectToFileAsync(targetPath);
+    }
+
+    private async Task<bool> ConfirmUnsavedChangesAsync()
+    {
+        if (_boundViewModel is null || !_boundViewModel.IsDirty)
+        {
+            return true;
+        }
+
+        var dialog = new UnsavedChangesDialog(_boundViewModel.ProjectDisplayName);
+        UnsavedChangesChoice choice = await dialog.ShowDialog<UnsavedChangesChoice>(this);
+
+        return choice switch
+        {
+            UnsavedChangesChoice.Discard => true,
+            UnsavedChangesChoice.Save => await SaveProjectCoreAsync(forceSaveAs: false),
+            _ => false
+        };
+    }
+
+    private async void OnMainWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_allowCloseAfterDirtyCheck || _boundViewModel is null || !_boundViewModel.IsDirty)
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        if (_isHandlingProjectAction)
+        {
+            return;
+        }
+
+        _isHandlingProjectAction = true;
+        try
+        {
+            bool canClose = await ConfirmUnsavedChangesAsync();
+            if (canClose)
+            {
+                _allowCloseAfterDirtyCheck = true;
+                Close();
+            }
+        }
+        finally
+        {
+            _isHandlingProjectAction = false;
+        }
+    }
+
+    private void OnOpenDiagnosticsRequested()
+    {
+        if (_boundViewModel is null)
+        {
+            return;
+        }
+
+        if (_diagnosticsWindow is not null)
+        {
+            _diagnosticsWindow.Activate();
+            return;
+        }
+
+        _diagnosticsWindow = new DiagnosticsWindow(
+            _boundViewModel.GetDiagnosticsSnapshot,
+            _boundViewModel.LogDirectoryPath);
+
+        _diagnosticsWindow.Closed += (_, _) => _diagnosticsWindow = null;
+        _diagnosticsWindow.Show(this);
+    }
+
+    // =========================================================================
+    // AGGIUNTA SORGENTI DINAMICHE
+    // =========================================================================
 
     private async void OnAddImageFileRequested()
     {
@@ -169,13 +577,38 @@ public partial class MainWindow : Window
         _boundViewModel?.CommitMediaSeek(MediaSeekSlider.Value);
     }
 
-    private void PopulateMonitors(bool announceStatus)
+    // =========================================================================
+    // RILEVAMENTO MONITOR & WATCHDOG HDMI/EDID
+    // =========================================================================
+
+    private void PopulateMonitors(bool announceStatus, bool forceUpdate)
     {
         if (_boundViewModel is null)
         {
             return;
         }
 
+        var monitors = CaptureCurrentMonitors();
+        bool changed = !AreMonitorListsEqual(_lastKnownMonitors, monitors);
+
+        if (!forceUpdate && !changed)
+        {
+            return;
+        }
+
+        if (changed && _lastKnownMonitors.Count > 0)
+        {
+            _boundViewModel.LogInfo(
+                "Watchdog",
+                $"Configurazione display modificata: {_lastKnownMonitors.Count} -> {monitors.Count} monitor rilevati");
+        }
+
+        _lastKnownMonitors = monitors;
+        _boundViewModel.UpdateMonitors(monitors, announceStatus);
+    }
+
+    private List<MonitorInfo> CaptureCurrentMonitors()
+    {
         var monitors = new List<MonitorInfo>();
         var screens = Screens.All;
 
@@ -195,7 +628,34 @@ public partial class MainWindow : Window
             });
         }
 
-        _boundViewModel.UpdateMonitors(monitors, announceStatus);
+        return monitors;
+    }
+
+    private static bool AreMonitorListsEqual(IReadOnlyList<MonitorInfo> a, IReadOnlyList<MonitorInfo> b)
+    {
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Count; i++)
+        {
+            var ma = a[i];
+            var mb = b[i];
+            if (ma.Index != mb.Index ||
+                !string.Equals(ma.DeviceName, mb.DeviceName, StringComparison.OrdinalIgnoreCase) ||
+                ma.X != mb.X ||
+                ma.Y != mb.Y ||
+                ma.Width != mb.Width ||
+                ma.Height != mb.Height ||
+                ma.IsPrimary != mb.IsPrimary ||
+                Math.Abs(ma.Scaling - mb.Scaling) > 0.001)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private void OnOutputLiveStateChanged(bool isLive, MonitorInfo? monitor)
@@ -262,6 +722,12 @@ public partial class MainWindow : Window
 
     private void OnMainWindowClosed(object? sender, EventArgs e)
     {
+        _monitorWatchdogTimer.Stop();
+        _monitorWatchdogTimer.Tick -= OnMonitorWatchdogTick;
+
+        _diagnosticsWindow?.Close();
+        _diagnosticsWindow = null;
+
         CloseOutputWindow(notifyViewModel: false);
         _boundViewModel?.Dispose();
     }

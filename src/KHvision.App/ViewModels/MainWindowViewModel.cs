@@ -21,8 +21,11 @@ namespace KHvision.App.ViewModels;
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
+    private readonly ISourceProvider _sourceProvider;
     private readonly IVideoSwitcherEngine _switcherEngine;
     private readonly IAudioEngine _audioEngine;
+    private readonly IProjectService _projectService;
+    private readonly IAppLogger _logger;
     private readonly DispatcherTimer _uiRefreshTimer;
     private readonly Stopwatch _clockWatch = Stopwatch.StartNew();
 
@@ -32,15 +35,34 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private long _lastPreviewFrameSeq;
     private long _lastProgramFrameSeq;
     private bool _suppressOutputEvent;
+    private bool _suppressMonitorDirty;
     private bool _suppressAudioDeviceEvents;
     private bool _suppressTransportCallbacks;
     private bool _suppressWindowCaptureCallbacks;
     private bool _suppressCameraCallbacks;
+    private bool _suppressDirtyTracking;
     private bool _isUserSeeking;
     private string? _activeTransportSourceId;
     private string? _activeWindowCaptureSourceId;
     private string? _activeCameraSourceId;
+    private MonitorInfo? _activeLiveMonitor;
+    private MonitorInfo? _disconnectedLiveMonitor;
     private bool _disposed;
+
+    [ObservableProperty]
+    private string? _currentProjectPath;
+
+    [ObservableProperty]
+    private bool _isDirty;
+
+    [ObservableProperty]
+    private bool _isStatusWarning;
+
+    [ObservableProperty]
+    private bool _isOutputWaitingReconnect;
+
+    [ObservableProperty]
+    private bool _isWindowCaptureReconnecting;
 
     [ObservableProperty]
     private MonitorInfo? _selectedMonitor;
@@ -183,14 +205,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public MainWindowViewModel(
         ISourceProvider sourceProvider,
         IVideoSwitcherEngine switcherEngine,
-        IAudioEngine audioEngine)
+        IAudioEngine audioEngine,
+        IProjectService projectService,
+        IAppLogger logger)
     {
+        _sourceProvider = sourceProvider;
         _switcherEngine = switcherEngine;
         _audioEngine = audioEngine;
+        _projectService = projectService;
+        _logger = logger;
 
         AppVersionBadge = ResolveAppVersionBadge();
 
-        var initialSources = sourceProvider.GetInitialSources();
+        var initialSources = _sourceProvider.GetInitialSources();
         foreach (var src in initialSources)
         {
             Sources.Add(new SourceTileViewModel(src, SelectPreviewSource));
@@ -209,11 +236,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         PreviewAudioStrip = new AudioStripViewModel(AudioBusType.Preview, "PVW", "CUE", isProgramBus: false, _audioEngine);
         ProgramAudioStrip = new AudioStripViewModel(AudioBusType.Program, "PGM", "MASTER", isProgramBus: true, _audioEngine);
+        PreviewAudioStrip.UserModified += MarkDirty;
+        ProgramAudioStrip.UserModified += MarkDirty;
 
         // Sincronizzazione 60Hz dello switcher video -> motore audio WASAPI
         _switcherEngine.SwitcherStateUpdated += OnSwitcherStateUpdated;
         _switcherEngine.MediaAlert += OnMediaAlert;
         _switcherEngine.SourceSignalLost += OnSourceSignalLost;
+        _switcherEngine.OutputFaulted += OnOutputFaulted;
         _audioEngine.AudioAlert += OnAudioEngineAlert;
 
         _audioEngine.IsTestToneEnabled = false;
@@ -239,8 +269,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public event Action? AddVideoFileRequested;
     public event Action? AddWindowCaptureRequested;
     public event Action? AddCameraRequested;
+    public event Action? NewProjectRequested;
+    public event Action? OpenProjectRequested;
+    public event Action? SaveProjectRequested;
+    public event Action? SaveProjectAsRequested;
+    public event Action? OpenDiagnosticsRequested;
 
     public string AppVersionBadge { get; }
+    public string LogDirectoryPath => _logger.LogDirectoryPath;
+
+    public string ProjectDisplayName => string.IsNullOrWhiteSpace(CurrentProjectPath)
+        ? "Senza titolo"
+        : Path.GetFileName(CurrentProjectPath);
+
+    public string ProjectTitleBadge => IsDirty ? $"{ProjectDisplayName}*" : ProjectDisplayName;
+    public string WindowTitle => $"KHvision — {ProjectTitleBadge}";
 
     public ObservableCollection<MonitorInfo> AvailableMonitors { get; } = [];
     public ObservableCollection<SourceTileViewModel> Sources { get; } = [];
@@ -253,7 +296,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public AudioStripViewModel PreviewAudioStrip { get; }
     public AudioStripViewModel ProgramAudioStrip { get; }
 
-    public string OutputLiveLabel => IsOutputLive ? "OUTPUT LIVE: ON" : "OUTPUT LIVE: OFF";
+    public string OutputLiveLabel => IsOutputWaitingReconnect
+        ? "HDMI ATTESA..."
+        : (IsOutputLive ? "OUTPUT LIVE: ON" : "OUTPUT LIVE: OFF");
 
     public string TargetOutputResolution => SelectedMonitor is not null
         ? $"Target Output: {SelectedMonitor.ResolutionText} (Display {SelectedMonitor.Index})"
@@ -273,13 +318,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsEndActionSafe => TransportEndAction == MediaEndAction.FadeToSafeSlate;
 
     public bool ShowMediaTransportBar => !HasActiveWindowCaptureBar && !HasActiveCameraBar;
-    public string WindowCaptureStatusText => IsWindowCaptureSignalLost ? "FINESTRA CHIUSA" : "LIVE · WGC 60FPS";
+    public string WindowCaptureStatusText => IsWindowCaptureSignalLost ? "FINESTRA CHIUSA / OFFLINE" : "LIVE · WGC 60FPS";
     public string WindowCaptureCursorLabel => WindowCaptureCursorEnabled ? "CURSORE ON" : "CURSORE OFF";
     public bool CanToggleWindowCaptureCursor => !IsWindowCaptureSignalLost;
+    public string WindowCaptureReconnectLabel => IsWindowCaptureReconnecting ? "CONN..." : "RICONNETTI";
+    public bool CanReconnectWindowCapture => !IsWindowCaptureReconnecting;
 
     public string CameraBarStatusText => IsCameraBarSignalLost ? "SEGNALE PERSO" : "LIVE";
     public string CameraReconnectLabel => IsCameraReconnecting ? "CONN..." : "RICONNETTI";
     public bool CanReconnectCamera => !IsCameraReconnecting;
+
+    public DiagnosticsSnapshot GetDiagnosticsSnapshot() => _switcherEngine.GetDiagnosticsSnapshot();
+
+    public void LogInfo(string category, string message) => _logger.Info(category, message);
+    public void LogWarn(string category, string message) => _logger.Warn(category, message);
+    public void LogError(string category, string message, Exception? ex = null) => _logger.Error(category, message, ex);
 
     public void AttachOutputWindow(nint hwnd, int width, int height) =>
         _switcherEngine.AttachOutputWindow(hwnd, width, height);
@@ -307,7 +360,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _switcherEngine.SetPreview(result.Source);
         SyncSwitcherState();
-        StatusMessage = $"Immagine aggiunta in PREVIEW: {result.Source.Name} ({result.Source.SourceWidth}x{result.Source.SourceHeight})";
+        MarkDirty();
+        SetStatus($"Immagine aggiunta in PREVIEW: {result.Source.Name} ({result.Source.SourceWidth}x{result.Source.SourceHeight})");
     }
 
     public void ImportVideoFromFile(string filePath)
@@ -317,7 +371,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (!result.Success || result.Source is null)
         {
-            StatusMessage = result.ErrorMessage ?? "Errore durante il caricamento del video.";
+            SetStatus(result.ErrorMessage ?? "Errore durante il caricamento del video.", isWarning: true);
             return;
         }
 
@@ -328,7 +382,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _switcherEngine.SetPreview(result.Source);
         SyncSwitcherState();
         UpdateMediaTransportState();
-        StatusMessage = $"Video caricato in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})";
+        MarkDirty();
+        SetStatus($"Video caricato in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})");
     }
 
     public IReadOnlyList<WindowCaptureTarget> GetCapturableWindows() =>
@@ -341,7 +396,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (!result.Success || result.Source is null)
         {
-            StatusMessage = result.ErrorMessage ?? "Errore durante l'avvio della cattura finestra WGC.";
+            SetStatus(result.ErrorMessage ?? "Errore durante l'avvio della cattura finestra WGC.", isWarning: true);
             return;
         }
 
@@ -353,7 +408,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _switcherEngine.SetPreview(result.Source);
         SyncSwitcherState();
         UpdateMediaTransportState();
-        StatusMessage = $"Finestra aggiunta in PREVIEW (WGC 60fps): {target.ProcessName} — {target.Title}";
+        MarkDirty();
+        SetStatus($"Finestra aggiunta in PREVIEW (WGC 60fps): {target.ProcessName} — {target.Title}");
     }
 
     public Task<IReadOnlyList<CameraDeviceInfo>> GetCameraDevicesAsync(CancellationToken ct = default) =>
@@ -368,7 +424,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         string? audioCaptureDeviceId,
         bool flipHorizontal)
     {
-        StatusMessage = $"Avvio telecamera '{device.DisplayName}'...";
+        SetStatus($"Avvio telecamera '{device.DisplayName}'...");
         int nextSlot = Sources.Count > 0 ? Sources.Max(s => s.Source.SlotNumber) + 1 : 1;
         var result = await _switcherEngine.AddCameraSourceAsync(
             device,
@@ -379,7 +435,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (!result.Success || result.Source is null)
         {
-            StatusMessage = result.ErrorMessage ?? "Errore durante l'apertura della telecamera.";
+            SetStatus(result.ErrorMessage ?? "Errore durante l'apertura della telecamera.", isWarning: true);
             return;
         }
 
@@ -391,7 +447,479 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _switcherEngine.SetPreview(result.Source);
         SyncSwitcherState();
         UpdateMediaTransportState();
-        StatusMessage = $"Telecamera aggiunta in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})";
+        MarkDirty();
+        SetStatus($"Telecamera aggiunta in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})");
+    }
+
+    // =========================================================================
+    // GESTIONE PROGETTI .khv.json (NUOVO / APRI / SALVA / VERIFICA INTEGRITÀ)
+    // =========================================================================
+
+    public void ResetToNewProject()
+    {
+        _suppressDirtyTracking = true;
+        try
+        {
+            _switcherEngine.ClearUserSources();
+            RemoveAllUserTiles();
+
+            var safeSlate = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.SafeSlate)?.Source;
+            var testBars = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.TestBars)?.Source;
+            if (safeSlate is not null && testBars is not null)
+            {
+                _switcherEngine.Initialize(testBars, safeSlate);
+            }
+
+            FadeDurationMs = 500;
+            PreviewAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: true);
+            ProgramAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: true);
+
+            CurrentProjectPath = null;
+            IsDirty = false;
+            SyncSwitcherState();
+            UpdateMediaTransportState();
+            _logger.Info("Project", "Nuovo progetto pulito inizializzato");
+            SetStatus("Nuovo progetto pronto — sorgenti utente azzerate in sicurezza su SAFE SLATE");
+        }
+        finally
+        {
+            _suppressDirtyTracking = false;
+        }
+    }
+
+    public ProjectDocument BuildProjectDocument(string targetFilePath)
+    {
+        string projName = Path.GetFileName(targetFilePath);
+        const string ext = ".khv.json";
+        if (projName.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+        {
+            projName = projName[..^ext.Length];
+        }
+        else
+        {
+            projName = Path.GetFileNameWithoutExtension(projName);
+        }
+
+        var monitor = SelectedMonitor;
+        var masterDev = SelectedMasterAudioDevice;
+        var cueDev = SelectedCueAudioDevice;
+
+        var doc = new ProjectDocument
+        {
+            SchemaVersion = 1,
+            ProjectName = string.IsNullOrWhiteSpace(projName) ? "Progetto KHvision" : projName,
+            SavedAtUtc = DateTime.UtcNow,
+            OutputPreferences = new ProjectOutputPreferences
+            {
+                PreferredMonitorName = monitor?.DeviceName,
+                PreferredMonitorWidth = monitor?.Width ?? 1920,
+                PreferredMonitorHeight = monitor?.Height ?? 1080,
+                PreferredMonitorX = monitor?.X ?? 0,
+                PreferredMonitorY = monitor?.Y ?? 0,
+                TransitionDurationMs = FadeDurationMs
+            },
+            AudioPreferences = new ProjectAudioPreferences
+            {
+                MasterDeviceId = masterDev?.Id,
+                MasterDeviceName = masterDev?.Name,
+                CueDeviceId = cueDev?.Id,
+                CueDeviceName = cueDev?.Name,
+                PgmVolume = Math.Clamp(ProgramAudioStrip.VolumePercent / 100.0, 0.0, 1.0),
+                PgmMuted = ProgramAudioStrip.IsMuted,
+                PgmAfv = ProgramAudioStrip.AudioFollowsVideo,
+                PvwVolume = Math.Clamp(PreviewAudioStrip.VolumePercent / 100.0, 0.0, 1.0),
+                PvwMuted = PreviewAudioStrip.IsMuted,
+                PvwAfv = PreviewAudioStrip.AudioFollowsVideo
+            }
+        };
+
+        foreach (var tile in Sources)
+        {
+            InputSource src = tile.Source;
+            if (src.IsSystemSource)
+            {
+                continue;
+            }
+
+            switch (src.Kind)
+            {
+                case SourceKind.Image:
+                    doc.Sources.Add(new ProjectSourceEntry
+                    {
+                        Id = src.Id,
+                        Name = src.Name,
+                        Kind = ProjectSourceKind.Image,
+                        AbsolutePath = src.FilePath,
+                        RelativePath = _projectService.ComputeRelativePath(targetFilePath, src.FilePath)
+                    });
+                    break;
+
+                case SourceKind.Media:
+                    var transport = _switcherEngine.GetMediaTransportState(src.Id);
+                    doc.Sources.Add(new ProjectSourceEntry
+                    {
+                        Id = src.Id,
+                        Name = src.Name,
+                        Kind = ProjectSourceKind.Video,
+                        AbsolutePath = src.FilePath,
+                        RelativePath = _projectService.ComputeRelativePath(targetFilePath, src.FilePath),
+                        AutoStartOnLive = transport?.AutoStartOnLive ?? src.AutoStartOnLive,
+                        EndAction = transport?.EndAction ?? src.EndAction
+                    });
+                    break;
+
+                case SourceKind.AppCapture:
+                    doc.Sources.Add(new ProjectSourceEntry
+                    {
+                        Id = src.Id,
+                        Name = src.Name,
+                        Kind = ProjectSourceKind.WindowCapture,
+                        WindowProcessName = src.WindowProcessName,
+                        WindowTitle = src.WindowTitle,
+                        CaptureCursor = _switcherEngine.GetWindowCaptureCursor(src.Id)
+                    });
+                    break;
+
+                case SourceKind.Camera:
+                    doc.Sources.Add(new ProjectSourceEntry
+                    {
+                        Id = src.Id,
+                        Name = src.Name,
+                        Kind = ProjectSourceKind.Camera,
+                        CameraDeviceId = src.DeviceId,
+                        CameraDisplayName = src.CameraDisplayName ?? src.Name,
+                        PreferredFormatId = src.PreferredFormatId,
+                        AudioCaptureDeviceId = src.AudioCaptureDeviceId,
+                        FlipHorizontal = _switcherEngine.GetCameraFlipHorizontal(src.Id)
+                    });
+                    break;
+            }
+        }
+
+        return doc;
+    }
+
+    public async Task<bool> SaveProjectToFileAsync(string filePath)
+    {
+        try
+        {
+            ProjectDocument doc = BuildProjectDocument(filePath);
+            await _projectService.SaveAsync(filePath, doc);
+            CurrentProjectPath = Path.GetFullPath(filePath);
+            IsDirty = false;
+            SetStatus($"Progetto salvato: {ProjectDisplayName} ({doc.Sources.Count} sorgenti utente)");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("Project", $"Salvataggio fallito su '{filePath}'", ex);
+            SetStatus($"Errore salvataggio progetto: {ex.Message}", isWarning: true);
+            return false;
+        }
+    }
+
+    public async Task<ProjectLoadReport> InspectProjectFileAsync(string filePath)
+    {
+        ProjectDocument doc = await _projectService.LoadAsync(filePath);
+        var missing = new List<MissingMediaItem>();
+
+        foreach (var entry in doc.Sources)
+        {
+            if (entry.Kind is not (ProjectSourceKind.Image or ProjectSourceKind.Video))
+            {
+                continue;
+            }
+
+            string? resolved = _projectService.ResolveMediaPath(filePath, entry.RelativePath, entry.AbsolutePath);
+            if (resolved is null)
+            {
+                string original = !string.IsNullOrWhiteSpace(entry.AbsolutePath)
+                    ? entry.AbsolutePath
+                    : (entry.RelativePath ?? entry.Name);
+
+                missing.Add(new MissingMediaItem(
+                    SourceId: string.IsNullOrWhiteSpace(entry.Id) ? Guid.NewGuid().ToString("N") : entry.Id,
+                    SourceName: string.IsNullOrWhiteSpace(entry.Name) ? Path.GetFileNameWithoutExtension(original) : entry.Name,
+                    Kind: entry.Kind,
+                    OriginalPath: original,
+                    RelativePath: entry.RelativePath));
+            }
+        }
+
+        return new ProjectLoadReport(filePath, doc, missing, []);
+    }
+
+    public async Task<ProjectLoadReport> ApplyLoadedProjectAsync(
+        string filePath,
+        ProjectDocument doc,
+        IReadOnlyDictionary<string, string>? relinkedPaths = null,
+        IReadOnlySet<string>? skippedSourceIds = null)
+    {
+        var warnings = new List<string>();
+        var missingFinal = new List<MissingMediaItem>();
+
+        _suppressDirtyTracking = true;
+        try
+        {
+            SetStatus($"Caricamento progetto '{Path.GetFileName(filePath)}'...");
+
+            // 1. Pulizia deterministica di tutte le sorgenti utente esistenti (zero leak D3D11/FFmpeg/WGC/Camera)
+            _switcherEngine.ClearUserSources();
+            RemoveAllUserTiles();
+
+            // 2. Preferenze Output (Fade duration + monitor preferito)
+            int duration = doc.OutputPreferences.TransitionDurationMs;
+            FadeDurationMs = duration is 300 or 500 or 1000 ? duration : 500;
+
+            ApplyPreferredMonitorFromProject(doc.OutputPreferences, warnings);
+
+            // 3. Preferenze Audio WASAPI (dispositivi + fader/mute/AFV)
+            ApplyAudioPreferencesFromProject(doc.AudioPreferences, warnings);
+
+            // 4. Pre-enumerazione finestre e telecamere una sola volta per caricamento rapido
+            IReadOnlyList<WindowCaptureTarget>? openWindows = doc.Sources.Any(s => s.Kind == ProjectSourceKind.WindowCapture)
+                ? _switcherEngine.GetCapturableWindows()
+                : null;
+
+            IReadOnlyList<CameraDeviceInfo>? cameras = doc.Sources.Any(s => s.Kind == ProjectSourceKind.Camera)
+                ? await _switcherEngine.GetCameraDevicesAsync()
+                : null;
+
+            IReadOnlyList<AudioCaptureDeviceInfo>? audioCaptures = doc.Sources.Any(s => s.Kind == ProjectSourceKind.Camera && !string.IsNullOrWhiteSpace(s.AudioCaptureDeviceId))
+                ? _audioEngine.GetCaptureDevices()
+                : null;
+
+            int nextSlot = Sources.Count > 0 ? Sources.Max(s => s.Source.SlotNumber) + 1 : 1;
+
+            foreach (var entry in doc.Sources)
+            {
+                string entryId = string.IsNullOrWhiteSpace(entry.Id) ? Guid.NewGuid().ToString("N") : entry.Id;
+
+                if (skippedSourceIds is not null && skippedSourceIds.Contains(entryId))
+                {
+                    warnings.Add($"File mancante saltato: '{entry.Name}'");
+                    continue;
+                }
+
+                switch (entry.Kind)
+                {
+                    case ProjectSourceKind.Image:
+                    {
+                        string? resolvedPath = null;
+                        if (relinkedPaths is not null && relinkedPaths.TryGetValue(entryId, out string? relinked))
+                        {
+                            resolvedPath = relinked;
+                        }
+                        else
+                        {
+                            resolvedPath = _projectService.ResolveMediaPath(filePath, entry.RelativePath, entry.AbsolutePath);
+                        }
+
+                        if (string.IsNullOrWhiteSpace(resolvedPath) || !File.Exists(resolvedPath))
+                        {
+                            string orig = entry.AbsolutePath ?? entry.RelativePath ?? entry.Name;
+                            missingFinal.Add(new MissingMediaItem(entryId, entry.Name, ProjectSourceKind.Image, orig, entry.RelativePath));
+                            warnings.Add($"Immagine non trovata: '{entry.Name}'");
+                            continue;
+                        }
+
+                        var res = _switcherEngine.AddImageSource(resolvedPath, nextSlot, entry.Name, entryId);
+                        if (res.Success && res.Source is not null)
+                        {
+                            _switcherEngine.TryGetSourceThumbnail(res.Source.Id, out byte[] thumb, out int tw, out int th);
+                            Sources.Add(new SourceTileViewModel(res.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th));
+                            nextSlot++;
+                        }
+                        else
+                        {
+                            warnings.Add($"Immagine '{entry.Name}': {res.ErrorMessage}");
+                        }
+
+                        break;
+                    }
+
+                    case ProjectSourceKind.Video:
+                    {
+                        string? resolvedPath = null;
+                        if (relinkedPaths is not null && relinkedPaths.TryGetValue(entryId, out string? relinked))
+                        {
+                            resolvedPath = relinked;
+                        }
+                        else
+                        {
+                            resolvedPath = _projectService.ResolveMediaPath(filePath, entry.RelativePath, entry.AbsolutePath);
+                        }
+
+                        if (string.IsNullOrWhiteSpace(resolvedPath) || !File.Exists(resolvedPath))
+                        {
+                            string orig = entry.AbsolutePath ?? entry.RelativePath ?? entry.Name;
+                            missingFinal.Add(new MissingMediaItem(entryId, entry.Name, ProjectSourceKind.Video, orig, entry.RelativePath));
+                            warnings.Add($"Video non trovato: '{entry.Name}'");
+                            continue;
+                        }
+
+                        var res = _switcherEngine.AddVideoSource(
+                            resolvedPath,
+                            nextSlot,
+                            entry.AutoStartOnLive,
+                            entry.EndAction,
+                            entry.Name,
+                            entryId);
+
+                        if (res.Success && res.Source is not null)
+                        {
+                            _switcherEngine.TryGetSourceThumbnail(res.Source.Id, out byte[] thumb, out int tw, out int th);
+                            Sources.Add(new SourceTileViewModel(res.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th));
+                            nextSlot++;
+                        }
+                        else
+                        {
+                            warnings.Add($"Video '{entry.Name}': {res.ErrorMessage}");
+                        }
+
+                        break;
+                    }
+
+                    case ProjectSourceKind.WindowCapture:
+                    {
+                        WindowCaptureTarget? winMatch = MatchWindowTarget(openWindows ?? [], entry.WindowProcessName, entry.WindowTitle);
+                        SourceOperationResult res;
+                        if (winMatch is not null)
+                        {
+                            res = _switcherEngine.AddWindowCaptureSource(winMatch, nextSlot, entry.CaptureCursor, entry.Name, entryId);
+                            if (!res.Success)
+                            {
+                                warnings.Add($"Finestra '{entry.Name}' non catturabile: caricata come OFFLINE");
+                                res = _switcherEngine.AddOfflineWindowCapturePlaceholder(
+                                    entry.WindowProcessName ?? string.Empty,
+                                    entry.WindowTitle ?? entry.Name,
+                                    nextSlot,
+                                    entry.CaptureCursor,
+                                    entry.Name,
+                                    entryId);
+                            }
+                        }
+                        else
+                        {
+                            warnings.Add($"Finestra non ancora aperta ('{entry.Name}'): slot pronto in stato OFFLINE");
+                            res = _switcherEngine.AddOfflineWindowCapturePlaceholder(
+                                entry.WindowProcessName ?? string.Empty,
+                                entry.WindowTitle ?? entry.Name,
+                                nextSlot,
+                                entry.CaptureCursor,
+                                entry.Name,
+                                entryId);
+                        }
+
+                        if (res.Success && res.Source is not null)
+                        {
+                            _switcherEngine.TryGetSourceThumbnail(res.Source.Id, out byte[] thumb, out int tw, out int th);
+                            long thumbVer = _switcherEngine.GetSourceThumbnailVersion(res.Source.Id);
+                            Sources.Add(new SourceTileViewModel(res.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th, thumbVer));
+                            nextSlot++;
+                        }
+
+                        break;
+                    }
+
+                    case ProjectSourceKind.Camera:
+                    {
+                        CameraDeviceInfo? camMatch = MatchCameraDevice(cameras ?? [], entry.CameraDeviceId, entry.CameraDisplayName);
+                        SourceOperationResult res;
+                        if (camMatch is not null)
+                        {
+                            CameraFormatOption? fmt = !string.IsNullOrWhiteSpace(entry.PreferredFormatId)
+                                ? camMatch.SupportedFormats.FirstOrDefault(f => string.Equals(f.FormatId, entry.PreferredFormatId, StringComparison.OrdinalIgnoreCase))
+                                : null;
+
+                            string? audioId = entry.AudioCaptureDeviceId;
+                            if (!string.IsNullOrWhiteSpace(audioId) &&
+                                audioCaptures is not null &&
+                                !audioCaptures.Any(a => string.Equals(a.Id, audioId, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                warnings.Add($"Audio ingresso camera '{entry.Name}' non trovato: disabilitato");
+                                audioId = null;
+                            }
+
+                            res = await _switcherEngine.AddCameraSourceAsync(
+                                camMatch,
+                                nextSlot,
+                                fmt ?? camMatch.RecommendedFormat,
+                                audioId,
+                                entry.FlipHorizontal,
+                                entry.Name,
+                                entryId);
+
+                            if (!res.Success)
+                            {
+                                warnings.Add($"Telecamera '{entry.Name}' occupata o non avviabile: caricata come OFFLINE");
+                                res = _switcherEngine.AddOfflineCameraPlaceholder(
+                                    entry.CameraDeviceId ?? camMatch.DeviceId,
+                                    entry.CameraDisplayName ?? camMatch.DisplayName,
+                                    nextSlot,
+                                    entry.PreferredFormatId,
+                                    entry.AudioCaptureDeviceId,
+                                    entry.FlipHorizontal,
+                                    entry.Name,
+                                    entryId);
+                            }
+                        }
+                        else
+                        {
+                            warnings.Add($"Telecamera non collegata ('{entry.CameraDisplayName ?? entry.Name}'): slot pronto in stato OFFLINE");
+                            res = _switcherEngine.AddOfflineCameraPlaceholder(
+                                entry.CameraDeviceId ?? string.Empty,
+                                entry.CameraDisplayName ?? entry.Name,
+                                nextSlot,
+                                entry.PreferredFormatId,
+                                entry.AudioCaptureDeviceId,
+                                entry.FlipHorizontal,
+                                entry.Name,
+                                entryId);
+                        }
+
+                        if (res.Success && res.Source is not null)
+                        {
+                            _switcherEngine.TryGetSourceThumbnail(res.Source.Id, out byte[] thumb, out int tw, out int th);
+                            long thumbVer = _switcherEngine.GetSourceThumbnailVersion(res.Source.Id);
+                            Sources.Add(new SourceTileViewModel(res.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th, thumbVer));
+                            nextSlot++;
+                        }
+
+                        break;
+                    }
+                }
+            }
+
+            // 5. Stato iniziale sicuro: SAFE SLATE in Program, TEST BARS in Preview
+            var safeSlate = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.SafeSlate)?.Source;
+            var testBars = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.TestBars)?.Source;
+            if (safeSlate is not null && testBars is not null)
+            {
+                _switcherEngine.Initialize(testBars, safeSlate);
+            }
+
+            CurrentProjectPath = Path.GetFullPath(filePath);
+            IsDirty = relinkedPaths is { Count: > 0 };
+            SyncSwitcherState();
+            UpdateMediaTransportState();
+
+            foreach (string w in warnings)
+            {
+                _logger.Warn("Project", w);
+            }
+
+            string loadedSummary = warnings.Count > 0
+                ? $"Progetto '{ProjectDisplayName}' caricato ({warnings.Count} avvisi: {warnings[0]})"
+                : $"Progetto '{ProjectDisplayName}' caricato ({doc.Sources.Count} sorgenti utente)";
+            SetStatus(loadedSummary, isWarning: warnings.Count > 0);
+        }
+        finally
+        {
+            _suppressDirtyTracking = false;
+        }
+
+        return new ProjectLoadReport(filePath, doc, missingFinal, warnings);
     }
 
     public void BeginMediaSeek()
@@ -410,50 +938,110 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void UpdateMonitors(IReadOnlyList<MonitorInfo> monitors, bool announceStatus = false)
     {
-        int? previousIndex = SelectedMonitor?.Index;
-        AvailableMonitors.Clear();
-        foreach (var monitor in monitors)
-        {
-            AvailableMonitors.Add(monitor);
-        }
+        MonitorInfo? previousSelected = SelectedMonitor;
 
-        if (AvailableMonitors.Count == 0)
+        _suppressMonitorDirty = true;
+        _suppressOutputEvent = true;
+        try
         {
-            SelectedMonitor = null;
-            if (IsOutputLive)
+            AvailableMonitors.Clear();
+            foreach (var monitor in monitors)
             {
-                SetOutputLiveWithoutEvent(false);
+                AvailableMonitors.Add(monitor);
+            }
+
+            if (AvailableMonitors.Count == 0)
+            {
+                SelectedMonitor = null;
+            }
+            else
+            {
+                MonitorInfo? preserved = previousSelected is not null
+                    ? FindMatchingMonitor(AvailableMonitors, previousSelected)
+                    : AvailableMonitors.FirstOrDefault(m => !m.IsPrimary);
+
+                SelectedMonitor = preserved ?? AvailableMonitors[0];
             }
         }
-        else
+        finally
         {
-            MonitorInfo? preferred = previousIndex.HasValue
-                ? AvailableMonitors.FirstOrDefault(m => m.Index == previousIndex.Value)
-                : AvailableMonitors.FirstOrDefault(m => !m.IsPrimary);
-
-            SelectedMonitor = preferred ?? AvailableMonitors[0];
+            _suppressOutputEvent = false;
+            _suppressMonitorDirty = false;
         }
 
         OnPropertyChanged(nameof(TargetOutputResolution));
 
+        // Watchdog HDMI/EDID:
+        // 1. Se OUTPUT LIVE è attivo e il monitor su cui stavamo trasmettendo è sparito -> parcheggia in sicurezza senza crash
+        if (IsOutputLive && _activeLiveMonitor is not null)
+        {
+            MonitorInfo? stillPresent = FindMatchingMonitor(AvailableMonitors, _activeLiveMonitor);
+            if (stillPresent is null)
+            {
+                HandleLiveMonitorDisconnected(_activeLiveMonitor, "Monitor HDMI scollegato — in attesa di riconnessione...");
+                return;
+            }
+
+            // Aggiorna riferimento (es. cambio risoluzione/posizione sullo stesso monitor)
+            _activeLiveMonitor = stillPresent;
+        }
+
+        // 2. Se eravamo in attesa di riconnessione HDMI e il monitor è riapparso -> riapri automaticamente fullscreen!
+        if (IsOutputWaitingReconnect && _disconnectedLiveMonitor is not null)
+        {
+            MonitorInfo? reconnected = FindMatchingMonitor(AvailableMonitors, _disconnectedLiveMonitor);
+            if (reconnected is not null)
+            {
+                _disconnectedLiveMonitor = null;
+                IsOutputWaitingReconnect = false;
+
+                _suppressMonitorDirty = true;
+                _suppressOutputEvent = true;
+                try
+                {
+                    SelectedMonitor = reconnected;
+                }
+                finally
+                {
+                    _suppressOutputEvent = false;
+                    _suppressMonitorDirty = false;
+                }
+
+                _activeLiveMonitor = reconnected;
+                SetOutputLiveWithoutEvent(true);
+                OutputLiveStateChanged?.Invoke(true, reconnected);
+                _logger.Info("Watchdog", $"Monitor HDMI riconnesso ({reconnected.DeviceName} {reconnected.ResolutionText}) — Output LIVE ripristinato automaticamente");
+                SetStatus($"Monitor HDMI riconnesso — Output LIVE ripristinato su Display {reconnected.Index} ({reconnected.ResolutionText})");
+                return;
+            }
+        }
+
         if (announceStatus)
         {
-            StatusMessage = $"Monitor aggiornati: {AvailableMonitors.Count} display rilevati";
+            SetStatus($"Monitor aggiornati: {AvailableMonitors.Count} display rilevati");
         }
     }
 
     public void NotifyOutputClosedByEscape()
     {
+        _activeLiveMonitor = null;
+        _disconnectedLiveMonitor = null;
+        IsOutputWaitingReconnect = false;
         SetOutputLiveWithoutEvent(false);
-        StatusMessage = "Output LIVE interrotto tramite tasto ESC";
+        _logger.Info("Output", "Output LIVE interrotto tramite tasto ESC");
+        SetStatus("Output LIVE interrotto tramite tasto ESC");
     }
 
     public void NotifyOutputClosedExternally()
     {
         if (IsOutputLive)
         {
+            _activeLiveMonitor = null;
             SetOutputLiveWithoutEvent(false);
-            StatusMessage = "Output LIVE disattivato";
+            if (!IsOutputWaitingReconnect)
+            {
+                SetStatus("Output LIVE disattivato");
+            }
         }
     }
 
@@ -476,6 +1064,59 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void RequestAddCamera() => AddCameraRequested?.Invoke();
 
     [RelayCommand]
+    private void RequestNewProject() => NewProjectRequested?.Invoke();
+
+    [RelayCommand]
+    private void RequestOpenProject() => OpenProjectRequested?.Invoke();
+
+    [RelayCommand]
+    private void RequestSaveProject() => SaveProjectRequested?.Invoke();
+
+    [RelayCommand]
+    private void RequestSaveProjectAs() => SaveProjectAsRequested?.Invoke();
+
+    [RelayCommand]
+    private void RequestOpenDiagnostics() => OpenDiagnosticsRequested?.Invoke();
+
+    [RelayCommand]
+    private async Task ReconnectActiveWindowCaptureAsync()
+    {
+        string? sourceId = _activeWindowCaptureSourceId;
+        if (string.IsNullOrEmpty(sourceId) || IsWindowCaptureReconnecting)
+        {
+            return;
+        }
+
+        IsWindowCaptureReconnecting = true;
+        SetStatus($"Ricerca finestra '{WindowCaptureName}' per riconnessione...");
+        try
+        {
+            var result = await _switcherEngine.ReconnectWindowCaptureSourceAsync(sourceId);
+            var tile = Sources.FirstOrDefault(s => s.Source.Id == sourceId);
+
+            if (result.Success && result.Source is not null)
+            {
+                tile?.UpdateSource(result.Source);
+                if (tile is not null)
+                {
+                    tile.IsSignalLost = false;
+                }
+
+                UpdateMediaTransportState();
+                SetStatus($"Finestra '{result.Source.Name}' riconnessa (WGC 60fps)");
+            }
+            else
+            {
+                SetStatus(result.ErrorMessage ?? $"Finestra '{WindowCaptureName}' non ancora aperta", isWarning: true);
+            }
+        }
+        finally
+        {
+            IsWindowCaptureReconnecting = false;
+        }
+    }
+
+    [RelayCommand]
     private async Task ReconnectActiveCameraAsync()
     {
         string? sourceId = _activeCameraSourceId;
@@ -485,7 +1126,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         IsCameraReconnecting = true;
-        StatusMessage = $"Riconnessione telecamera '{CameraBarName}' in corso...";
+        SetStatus($"Riconnessione telecamera '{CameraBarName}' in corso...");
         try
         {
             var result = await _switcherEngine.ReconnectCameraSourceAsync(sourceId);
@@ -495,15 +1136,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 if (tile is not null)
                 {
+                    if (result.Source is not null)
+                    {
+                        tile.UpdateSource(result.Source);
+                    }
+
                     tile.IsSignalLost = false;
                 }
 
                 UpdateMediaTransportState();
-                StatusMessage = $"Telecamera '{CameraBarName}' riconnessa ({CameraBarResolutionText})";
+                SetStatus($"Telecamera '{CameraBarName}' riconnessa ({CameraBarResolutionText})");
             }
             else
             {
-                StatusMessage = result.ErrorMessage ?? $"Riconnessione fallita per '{CameraBarName}'";
+                SetStatus(result.ErrorMessage ?? $"Riconnessione fallita per '{CameraBarName}'", isWarning: true);
             }
         }
         finally
@@ -535,8 +1181,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (int.TryParse(durationMsText, out int ms) && ms is 300 or 500 or 1000)
         {
-            FadeDurationMs = ms;
-            StatusMessage = $"Durata transizione FADE impostata a {ms}ms";
+            if (FadeDurationMs != ms)
+            {
+                FadeDurationMs = ms;
+                MarkDirty();
+            }
+
+            SetStatus($"Durata transizione FADE impostata a {ms}ms");
         }
     }
 
@@ -600,7 +1251,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         };
 
         _switcherEngine.MediaSetEndAction(_activeTransportSourceId, action);
-        TransportEndAction = action;
+        if (TransportEndAction != action)
+        {
+            TransportEndAction = action;
+            MarkDirty();
+        }
     }
 
     private void SelectPreviewSource(InputSource source)
@@ -625,9 +1280,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             tile.Dispose();
             SyncSwitcherState();
             UpdateMediaTransportState();
-            StatusMessage = wasOnAir
-                ? $"Sorgente '{tile.Name}' rimossa — Program riportato in sicurezza su SAFE SLATE"
-                : $"Sorgente '{tile.Name}' rimossa dal deck";
+            MarkDirty();
+            SetStatus(
+                wasOnAir
+                    ? $"Sorgente '{tile.Name}' rimossa — Program riportato in sicurezza su SAFE SLATE"
+                    : $"Sorgente '{tile.Name}' rimossa dal deck",
+                isWarning: wasOnAir);
         }
     }
 
@@ -635,12 +1293,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(TargetOutputResolution));
 
+        if (!_suppressMonitorDirty && value is not null)
+        {
+            MarkDirty();
+        }
+
         if (IsOutputLive && !_suppressOutputEvent)
         {
+            _activeLiveMonitor = value;
             OutputLiveStateChanged?.Invoke(true, value);
             if (value is not null)
             {
-                StatusMessage = $"Output LIVE spostato su Display {value.Index} ({value.ResolutionText}) — ESC per chiudere";
+                _logger.Info("Output", $"Output LIVE spostato su Display {value.Index} ({value.DeviceName} {value.ResolutionText})");
+                SetStatus($"Output LIVE spostato su Display {value.Index} ({value.ResolutionText}) — ESC per chiudere");
             }
         }
     }
@@ -654,18 +1319,33 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // L'operatore ha cliccato manualmente OUTPUT LIVE: annulla eventuale attesa auto-reconnect
+        if (IsOutputWaitingReconnect)
+        {
+            _disconnectedLiveMonitor = null;
+            IsOutputWaitingReconnect = false;
+        }
+
         if (value && SelectedMonitor is null)
         {
             SetOutputLiveWithoutEvent(false);
-            StatusMessage = "Nessun monitor disponibile per Output LIVE";
+            SetStatus("Nessun monitor disponibile per Output LIVE", isWarning: true);
             return;
         }
 
+        _activeLiveMonitor = value ? SelectedMonitor : null;
         OutputLiveStateChanged?.Invoke(value, SelectedMonitor);
 
-        StatusMessage = value && SelectedMonitor is not null
-            ? $"OUTPUT LIVE ATTIVO (D3D11 SwapChain) su Display {SelectedMonitor.Index} ({SelectedMonitor.ResolutionText}) — Premi ESC per uscire"
-            : "Output LIVE disattivato";
+        if (value && SelectedMonitor is not null)
+        {
+            _logger.Info("Output", $"OUTPUT LIVE ATTIVO su Display {SelectedMonitor.Index} ({SelectedMonitor.DeviceName} {SelectedMonitor.ResolutionText})");
+            SetStatus($"OUTPUT LIVE ATTIVO (D3D11 SwapChain) su Display {SelectedMonitor.Index} ({SelectedMonitor.ResolutionText}) — Premi ESC per uscire");
+        }
+        else
+        {
+            _logger.Info("Output", "Output LIVE disattivato dall'operatore");
+            SetStatus("Output LIVE disattivato");
+        }
     }
 
     partial void OnSelectedMasterAudioDeviceChanged(AudioDeviceInfo? value)
@@ -677,9 +1357,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (_audioEngine.SetMasterOutputDevice(value.Id))
         {
-            StatusMessage = value.IsDisabled
+            MarkDirty();
+            SetStatus(value.IsDisabled
                 ? "Audio PGM OUT (Master) disabilitato"
-                : $"Audio PGM OUT (Master): {value.Name} ({value.SampleRate} Hz)";
+                : $"Audio PGM OUT (Master): {value.Name} ({value.SampleRate} Hz)");
         }
     }
 
@@ -692,9 +1373,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (_audioEngine.SetCueOutputDevice(value.Id))
         {
-            StatusMessage = value.IsDisabled
+            MarkDirty();
+            SetStatus(value.IsDisabled
                 ? "Audio CUE OUT (Monitor/Cuffie) disabilitato"
-                : $"Audio CUE OUT (Monitor/Cuffie): {value.Name}";
+                : $"Audio CUE OUT (Monitor/Cuffie): {value.Name}");
         }
     }
 
@@ -714,6 +1396,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         _switcherEngine.MediaSetAutoStart(_activeTransportSourceId, value);
+        MarkDirty();
     }
 
     partial void OnIsTransportPlayingChanged(bool value)
@@ -757,15 +1440,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         _switcherEngine.SetCameraFlipHorizontal(_activeCameraSourceId, value);
-        StatusMessage = value
+        MarkDirty();
+        SetStatus(value
             ? $"Specchiatura orizzontale (Flip H) ATTIVATA su '{CameraBarName}'"
-            : $"Specchiatura orizzontale (Flip H) DISATTIVATA su '{CameraBarName}'";
+            : $"Specchiatura orizzontale (Flip H) DISATTIVATA su '{CameraBarName}'");
     }
 
     partial void OnIsWindowCaptureSignalLostChanged(bool value)
     {
         OnPropertyChanged(nameof(WindowCaptureStatusText));
         OnPropertyChanged(nameof(CanToggleWindowCaptureCursor));
+    }
+
+    partial void OnIsWindowCaptureReconnectingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(WindowCaptureReconnectLabel));
+        OnPropertyChanged(nameof(CanReconnectWindowCapture));
     }
 
     partial void OnWindowCaptureCursorEnabledChanged(bool value)
@@ -778,9 +1468,28 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         _switcherEngine.SetWindowCaptureCursor(_activeWindowCaptureSourceId, value);
-        StatusMessage = value
+        MarkDirty();
+        SetStatus(value
             ? $"Cursore mouse ATTIVATO su '{WindowCaptureName}'"
-            : $"Cursore mouse NASCOSTO su '{WindowCaptureName}'";
+            : $"Cursore mouse NASCOSTO su '{WindowCaptureName}'");
+    }
+
+    partial void OnCurrentProjectPathChanged(string? value)
+    {
+        OnPropertyChanged(nameof(ProjectDisplayName));
+        OnPropertyChanged(nameof(ProjectTitleBadge));
+        OnPropertyChanged(nameof(WindowTitle));
+    }
+
+    partial void OnIsDirtyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ProjectTitleBadge));
+        OnPropertyChanged(nameof(WindowTitle));
+    }
+
+    partial void OnIsOutputWaitingReconnectChanged(bool value)
+    {
+        OnPropertyChanged(nameof(OutputLiveLabel));
     }
 
     partial void OnFadeDurationMsChanged(int value)
@@ -810,7 +1519,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             if (!_disposed)
             {
-                StatusMessage = alertMessage;
+                SetStatus(alertMessage, isWarning: true);
             }
         });
     }
@@ -832,7 +1541,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             SyncSwitcherState();
             UpdateMediaTransportState();
-            StatusMessage = alertMessage;
+            SetStatus(alertMessage, isWarning: true);
         });
     }
 
@@ -842,9 +1551,321 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             if (!_disposed)
             {
-                StatusMessage = alertMessage;
+                SetStatus(alertMessage, isWarning: true);
             }
         });
+    }
+
+    private void OnOutputFaulted(string reason)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (IsOutputLive && _activeLiveMonitor is not null)
+            {
+                HandleLiveMonitorDisconnected(
+                    _activeLiveMonitor,
+                    $"Monitor HDMI scollegato / superficie output persa ({reason}) — in attesa di riconnessione...");
+            }
+            else
+            {
+                OutputLiveStateChanged?.Invoke(false, null);
+                SetOutputLiveWithoutEvent(false);
+                SetStatus($"Errore uscita GPU: {reason}", isWarning: true);
+            }
+        });
+    }
+
+    private void HandleLiveMonitorDisconnected(MonitorInfo lostMonitor, string warningMessage)
+    {
+        _disconnectedLiveMonitor = lostMonitor;
+        _activeLiveMonitor = null;
+        IsOutputWaitingReconnect = true;
+        SetOutputLiveWithoutEvent(false);
+        OutputLiveStateChanged?.Invoke(false, null);
+        _logger.Warn("Watchdog", $"Monitor LIVE scollegato ({lostMonitor.DeviceName} {lostMonitor.ResolutionText}) — OutputWindow parcheggiata, PVW/PGM/Audio mantenuti attivi");
+        SetStatus(warningMessage, isWarning: true);
+    }
+
+    private void MarkDirty()
+    {
+        if (!_suppressDirtyTracking && !IsDirty)
+        {
+            IsDirty = true;
+        }
+    }
+
+    private void SetStatus(string message, bool isWarning = false)
+    {
+        IsStatusWarning = isWarning;
+        StatusMessage = message;
+    }
+
+    private void RemoveAllUserTiles()
+    {
+        for (int i = Sources.Count - 1; i >= 0; i--)
+        {
+            var tile = Sources[i];
+            if (!tile.IsSystemSource)
+            {
+                Sources.RemoveAt(i);
+                tile.Dispose();
+            }
+        }
+    }
+
+    private void ApplyPreferredMonitorFromProject(ProjectOutputPreferences prefs, List<string> warnings)
+    {
+        if (AvailableMonitors.Count == 0)
+        {
+            return;
+        }
+
+        MonitorInfo? matched = null;
+        if (!string.IsNullOrWhiteSpace(prefs.PreferredMonitorName))
+        {
+            matched = AvailableMonitors.FirstOrDefault(m =>
+                string.Equals(m.DeviceName, prefs.PreferredMonitorName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (matched is null && prefs.PreferredMonitorWidth > 0 && prefs.PreferredMonitorHeight > 0)
+        {
+            matched = AvailableMonitors.FirstOrDefault(m =>
+                m.Width == prefs.PreferredMonitorWidth &&
+                m.Height == prefs.PreferredMonitorHeight &&
+                m.X == prefs.PreferredMonitorX &&
+                m.Y == prefs.PreferredMonitorY);
+        }
+
+        if (matched is not null)
+        {
+            _suppressMonitorDirty = true;
+            try
+            {
+                SelectedMonitor = matched;
+            }
+            finally
+            {
+                _suppressMonitorDirty = false;
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(prefs.PreferredMonitorName))
+        {
+            warnings.Add($"Monitor preferito '{prefs.PreferredMonitorName}' non collegato: mantenuto display corrente");
+        }
+    }
+
+    private void ApplyAudioPreferencesFromProject(ProjectAudioPreferences prefs, List<string> warnings)
+    {
+        PopulateAudioDevices(announceStatus: false);
+
+        // 1. Dispositivo PGM Master
+        AudioDeviceInfo? targetMaster = MatchAudioDevice(MasterAudioDevices, prefs.MasterDeviceId, prefs.MasterDeviceName);
+        if (targetMaster is null)
+        {
+            if (!string.IsNullOrWhiteSpace(prefs.MasterDeviceName) &&
+                prefs.MasterDeviceId != AudioDeviceInfo.DisabledDeviceId)
+            {
+                warnings.Add($"Dispositivo audio PGM '{prefs.MasterDeviceName}' non trovato: usato dispositivo predefinito");
+            }
+
+            targetMaster = MasterAudioDevices.FirstOrDefault(d => !d.IsDisabled && d.IsDefault)
+                ?? MasterAudioDevices.FirstOrDefault(d => !d.IsDisabled)
+                ?? AudioDeviceInfo.Disabled;
+        }
+
+        // 2. Dispositivo PVW Cue
+        AudioDeviceInfo? targetCue = MatchAudioDevice(CueAudioDevices, prefs.CueDeviceId, prefs.CueDeviceName);
+        if (targetCue is null)
+        {
+            if (!string.IsNullOrWhiteSpace(prefs.CueDeviceName) &&
+                prefs.CueDeviceId != AudioDeviceInfo.DisabledDeviceId)
+            {
+                warnings.Add($"Dispositivo audio CUE '{prefs.CueDeviceName}' non trovato: CUE impostato su Off");
+            }
+
+            targetCue = AudioDeviceInfo.Disabled;
+        }
+
+        _suppressAudioDeviceEvents = true;
+        try
+        {
+            SelectedMasterAudioDevice = targetMaster;
+            SelectedCueAudioDevice = targetCue;
+        }
+        finally
+        {
+            _suppressAudioDeviceEvents = false;
+        }
+
+        _audioEngine.SetMasterOutputDevice(targetMaster.Id);
+        _audioEngine.SetCueOutputDevice(targetCue.Id);
+
+        // 3. Fader, Mute, AFV
+        ProgramAudioStrip.ApplyState(prefs.PgmVolume, prefs.PgmMuted, prefs.PgmAfv);
+        PreviewAudioStrip.ApplyState(prefs.PvwVolume, prefs.PvwMuted, prefs.PvwAfv);
+    }
+
+    private static AudioDeviceInfo? MatchAudioDevice(
+        IEnumerable<AudioDeviceInfo> devices,
+        string? deviceId,
+        string? deviceName)
+    {
+        if (string.Equals(deviceId, AudioDeviceInfo.DisabledDeviceId, StringComparison.OrdinalIgnoreCase))
+        {
+            return AudioDeviceInfo.Disabled;
+        }
+
+        if (!string.IsNullOrWhiteSpace(deviceId))
+        {
+            var byId = devices.FirstOrDefault(d => string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase));
+            if (byId is not null)
+            {
+                return byId;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(deviceName))
+        {
+            var byName = devices.FirstOrDefault(d =>
+                !d.IsDisabled && string.Equals(d.Name, deviceName, StringComparison.OrdinalIgnoreCase));
+            if (byName is not null)
+            {
+                return byName;
+            }
+        }
+
+        return null;
+    }
+
+    private static MonitorInfo? FindMatchingMonitor(IReadOnlyList<MonitorInfo> monitors, MonitorInfo target)
+    {
+        if (monitors.Count == 0)
+        {
+            return null;
+        }
+
+        // 1. Nome dispositivo + posizione/risoluzione
+        var exact = monitors.FirstOrDefault(m =>
+            string.Equals(m.DeviceName, target.DeviceName, StringComparison.OrdinalIgnoreCase) &&
+            m.Width == target.Width &&
+            m.Height == target.Height &&
+            m.X == target.X &&
+            m.Y == target.Y);
+        if (exact is not null)
+        {
+            return exact;
+        }
+
+        // 2. Nome dispositivo reale (escluso placeholder generico)
+        if (!string.IsNullOrWhiteSpace(target.DeviceName) && !target.DeviceName.StartsWith("Display ", StringComparison.OrdinalIgnoreCase))
+        {
+            var byName = monitors.FirstOrDefault(m =>
+                string.Equals(m.DeviceName, target.DeviceName, StringComparison.OrdinalIgnoreCase));
+            if (byName is not null)
+            {
+                return byName;
+            }
+        }
+
+        // 3. Geometria identica (risoluzione + coordinate desktop)
+        var byGeom = monitors.FirstOrDefault(m =>
+            m.Width == target.Width &&
+            m.Height == target.Height &&
+            m.X == target.X &&
+            m.Y == target.Y);
+        if (byGeom is not null)
+        {
+            return byGeom;
+        }
+
+        // 4. Stesso flag secondario + risoluzione identica (utile quando Windows assegna un nuovo X dopo hotplug HDMI)
+        if (!target.IsPrimary)
+        {
+            var secondarySameRes = monitors.FirstOrDefault(m =>
+                !m.IsPrimary &&
+                m.Width == target.Width &&
+                m.Height == target.Height);
+            if (secondarySameRes is not null)
+            {
+                return secondarySameRes;
+            }
+        }
+
+        return null;
+    }
+
+    private static WindowCaptureTarget? MatchWindowTarget(
+        IReadOnlyList<WindowCaptureTarget> windows,
+        string? processName,
+        string? windowTitle)
+    {
+        if (windows.Count == 0)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(processName) && !string.IsNullOrWhiteSpace(windowTitle))
+        {
+            var exact = windows.FirstOrDefault(w =>
+                string.Equals(w.ProcessName, processName, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(w.Title, windowTitle, StringComparison.OrdinalIgnoreCase));
+            if (exact is not null)
+            {
+                return exact;
+            }
+
+            var partial = windows.FirstOrDefault(w =>
+                string.Equals(w.ProcessName, processName, StringComparison.OrdinalIgnoreCase) &&
+                (w.Title.Contains(windowTitle, StringComparison.OrdinalIgnoreCase) ||
+                 windowTitle.Contains(w.Title, StringComparison.OrdinalIgnoreCase)));
+            if (partial is not null)
+            {
+                return partial;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(processName))
+        {
+            var byProc = windows.FirstOrDefault(w =>
+                string.Equals(w.ProcessName, processName, StringComparison.OrdinalIgnoreCase));
+            if (byProc is not null)
+            {
+                return byProc;
+            }
+        }
+
+        return null;
+    }
+
+    private static CameraDeviceInfo? MatchCameraDevice(
+        IReadOnlyList<CameraDeviceInfo> cameras,
+        string? deviceId,
+        string? displayName)
+    {
+        if (!string.IsNullOrWhiteSpace(deviceId))
+        {
+            var byId = cameras.FirstOrDefault(c => string.Equals(c.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
+            if (byId is not null)
+            {
+                return byId;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(displayName))
+        {
+            var byName = cameras.FirstOrDefault(c => string.Equals(c.DisplayName, displayName, StringComparison.OrdinalIgnoreCase));
+            if (byName is not null)
+            {
+                return byName;
+            }
+        }
+
+        return null;
     }
 
     private void PopulateAudioDevices(bool announceStatus)
@@ -1227,9 +2248,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _uiRefreshTimer.Stop();
         _uiRefreshTimer.Tick -= OnUiTimerTick;
 
+        PreviewAudioStrip.UserModified -= MarkDirty;
+        ProgramAudioStrip.UserModified -= MarkDirty;
+
         _switcherEngine.SwitcherStateUpdated -= OnSwitcherStateUpdated;
         _switcherEngine.MediaAlert -= OnMediaAlert;
         _switcherEngine.SourceSignalLost -= OnSourceSignalLost;
+        _switcherEngine.OutputFaulted -= OnOutputFaulted;
         _audioEngine.AudioAlert -= OnAudioEngineAlert;
 
         _switcherEngine.DetachOutputWindow();

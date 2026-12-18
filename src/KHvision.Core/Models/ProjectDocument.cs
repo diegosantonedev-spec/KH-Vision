@@ -1,0 +1,76 @@
+using KHvision.Core.Enums;
+
+namespace KHvision.Core.Models;
+
+/// <summary>
+/// Documento radice serializzabile in formato JSON (.khv.json) per salvare e ricaricare una regia KHvision.
+/// Contiene preferenze output, stato mixer audio e sorgenti utente (mai SAFE SLATE / TEST BARS).
+/// </summary>
+public sealed class ProjectDocument
+{
+    public int SchemaVersion { get; set; } = 1;
+    public string ProjectName { get; set; } = "Nuovo Progetto";
+    public DateTime SavedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public ProjectOutputPreferences OutputPreferences { get; set; } = new();
+    public ProjectAudioPreferences AudioPreferences { get; set; } = new();
+    public List<ProjectSourceEntry> Sources { get; set; } = [];
+}
+
+/// <summary>
+/// Preferenze di uscita video (monitor preferito e durata transizione FADE).
+/// </summary>
+public sealed class ProjectOutputPreferences
+{
+    public string? PreferredMonitorName { get; set; }
+    public int PreferredMonitorWidth { get; set; }
+    public int PreferredMonitorHeight { get; set; }
+    public int PreferredMonitorX { get; set; }
+    public int PreferredMonitorY { get; set; }
+    public int TransitionDurationMs { get; set; } = 500;
+}
+
+/// <summary>
+/// Preferenze dispositivi e livelli del mixer audio WASAPI (PGM Master e PVW Cue).
+/// </summary>
+public sealed class ProjectAudioPreferences
+{
+    public string? MasterDeviceId { get; set; }
+    public string? MasterDeviceName { get; set; }
+    public string? CueDeviceId { get; set; }
+    public string? CueDeviceName { get; set; }
+    public double PgmVolume { get; set; } = 0.75;
+    public bool PgmMuted { get; set; }
+    public bool PgmAfv { get; set; } = true;
+    public double PvwVolume { get; set; } = 0.75;
+    public bool PvwMuted { get; set; }
+    public bool PvwAfv { get; set; } = true;
+}
+
+/// <summary>
+/// Singola sorgente utente salvata in un file progetto .khv.json.
+/// </summary>
+public sealed class ProjectSourceEntry
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public ProjectSourceKind Kind { get; set; }
+
+    // Media / Immagini
+    public string? AbsolutePath { get; set; }
+    public string? RelativePath { get; set; }
+    public bool AutoStartOnLive { get; set; } = true;
+    public MediaEndAction EndAction { get; set; } = MediaEndAction.HoldLastFrame;
+
+    // WindowCapture (WGC)
+    public string? WindowProcessName { get; set; }
+    public string? WindowTitle { get; set; }
+    public bool CaptureCursor { get; set; }
+
+    // Camera / Capture Card HDMI (Media Foundation)
+    public string? CameraDeviceId { get; set; }
+    public string? CameraDisplayName { get; set; }
+    public string? PreferredFormatId { get; set; }
+    public string? AudioCaptureDeviceId { get; set; }
+    public bool FlipHorizontal { get; set; }
+}

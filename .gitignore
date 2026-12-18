@@ -7,7 +7,11 @@ out/
 *.userosscache
 *.sln.docstates
 *.cache
+# Logs & local test projects
+logs/
 *.log
+*.khv.json
+*.khv.json.tmp
 
 # Visual Studio / Rider / VS Code
 .vs/

@@ -16,6 +16,7 @@ public sealed class WasapiAudioEngine : IAudioEngine
 {
     private const int IdlePumpFrames = 960; // 20ms a 48kHz
 
+    private readonly IAppLogger _logger;
     private readonly object _stateLock = new();
     private readonly MMDeviceEnumerator _deviceEnumerator = new();
 
@@ -55,8 +56,10 @@ public sealed class WasapiAudioEngine : IAudioEngine
     private volatile bool _running;
     private bool _disposed;
 
-    public WasapiAudioEngine()
+    public WasapiAudioEngine(IAppLogger? logger = null)
     {
+        _logger = logger ?? NullAppLogger.Instance;
+
         // Feed indipendenti per PVW e PGM così le fasi del generatore sinusoidale restano continue su entrambi i bus
         var pvwFeeds = CreateSystemFeeds();
         var pgmFeeds = CreateSystemFeeds();
@@ -76,8 +79,16 @@ public sealed class WasapiAudioEngine : IAudioEngine
         _masterOutput = new WasapiOutputChannel("PGM Master", _programBusProvider);
         _cueOutput = new WasapiOutputChannel("PVW Cue", _previewBusProvider);
 
-        _masterOutput.DeviceFaulted += msg => AudioAlert?.Invoke(msg);
-        _cueOutput.DeviceFaulted += msg => AudioAlert?.Invoke(msg);
+        _masterOutput.DeviceFaulted += msg =>
+        {
+            _logger.Warn("WASAPI", msg);
+            AudioAlert?.Invoke(msg);
+        };
+        _cueOutput.DeviceFaulted += msg =>
+        {
+            _logger.Warn("WASAPI", msg);
+            AudioAlert?.Invoke(msg);
+        };
 
         RefreshDevices();
     }
@@ -183,6 +194,7 @@ public sealed class WasapiAudioEngine : IAudioEngine
         }
         catch (Exception ex)
         {
+            _logger.Error("WASAPI", "Errore enumerazione dispositivi di uscita WASAPI", ex);
             AudioAlert?.Invoke($"Audio: errore enumerazione dispositivi WASAPI ({ex.Message})");
         }
 
@@ -247,6 +259,7 @@ public sealed class WasapiAudioEngine : IAudioEngine
         }
         catch (Exception ex)
         {
+            _logger.Error("WASAPI", "Errore enumerazione dispositivi di ingresso WASAPI", ex);
             AudioAlert?.Invoke($"Audio: errore enumerazione ingressi WASAPI ({ex.Message})");
         }
 
@@ -279,12 +292,14 @@ public sealed class WasapiAudioEngine : IAudioEngine
         {
             if (!string.IsNullOrEmpty(error))
             {
+                _logger.Warn("WASAPI", error);
                 AudioAlert?.Invoke(error);
             }
 
             return false;
         }
 
+        _logger.Info("WASAPI", $"PGM Master attivo su '{target.Name}' ({target.SampleRate}Hz)");
         return true;
     }
 
@@ -314,12 +329,14 @@ public sealed class WasapiAudioEngine : IAudioEngine
         {
             if (!string.IsNullOrEmpty(error))
             {
+                _logger.Warn("WASAPI", error);
                 AudioAlert?.Invoke(error);
             }
 
             return false;
         }
 
+        _logger.Info("WASAPI", $"PVW Cue attivo su '{target.Name}' ({target.SampleRate}Hz)");
         return true;
     }
 

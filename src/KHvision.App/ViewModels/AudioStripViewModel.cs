@@ -11,6 +11,7 @@ namespace KHvision.App.ViewModels;
 public sealed partial class AudioStripViewModel : ObservableObject
 {
     private readonly IAudioEngine _audioEngine;
+    private bool _suppressModifiedEvent;
 
     [ObservableProperty]
     private double _volumePercent;
@@ -43,6 +44,8 @@ public sealed partial class AudioStripViewModel : ObservableObject
         _audioFollowsVideo = initial.AudioFollowsVideo;
     }
 
+    public event Action? UserModified;
+
     public AudioBusType Bus { get; }
     public string Title { get; }
     public string Subtitle { get; }
@@ -68,20 +71,47 @@ public sealed partial class AudioStripViewModel : ObservableObject
         }
     }
 
+    public void ApplyState(double volumeNormalized, bool isMuted, bool audioFollowsVideo)
+    {
+        _suppressModifiedEvent = true;
+        try
+        {
+            VolumePercent = Math.Round(Math.Clamp(volumeNormalized, 0.0, 1.0) * 100.0);
+            IsMuted = isMuted;
+            AudioFollowsVideo = audioFollowsVideo;
+        }
+        finally
+        {
+            _suppressModifiedEvent = false;
+        }
+    }
+
     partial void OnVolumePercentChanged(double value)
     {
         _audioEngine.SetVolume(Bus, Math.Clamp(value / 100.0, 0.0, 1.0));
         OnPropertyChanged(nameof(VolumeDbText));
+        if (!_suppressModifiedEvent)
+        {
+            UserModified?.Invoke();
+        }
     }
 
     partial void OnIsMutedChanged(bool value)
     {
         _audioEngine.SetMute(Bus, value);
         OnPropertyChanged(nameof(VolumeDbText));
+        if (!_suppressModifiedEvent)
+        {
+            UserModified?.Invoke();
+        }
     }
 
     partial void OnAudioFollowsVideoChanged(bool value)
     {
         _audioEngine.SetAudioFollowsVideo(Bus, value);
+        if (!_suppressModifiedEvent)
+        {
+            UserModified?.Invoke();
+        }
     }
 }

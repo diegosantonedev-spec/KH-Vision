@@ -29,8 +29,19 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private const int PreviewHeight = 360;
     private const double TargetFps = 60.0;
     private const double TargetFrameSeconds = 1.0 / TargetFps;
+    private const int DxgiErrorDeviceRemoved = unchecked((int)0x887A0005);
+    private const int DxgiErrorDeviceHung = unchecked((int)0x887A0006);
+    private const int DxgiErrorDeviceReset = unchecked((int)0x887A0007);
+    private const int DxgiStatusOccluded = 0x087A0001;
+    private const int BaseCompositorTextureCount = 10; // 2 system + 2 canvas RT + 2 preview RT + 4 staging
 
     private readonly IAudioEngine? _audioEngine;
+    private readonly IAppLogger _logger;
+    private readonly Stopwatch _uptimeWatch = Stopwatch.StartNew();
+    private readonly Process _currentProcess = Process.GetCurrentProcess();
+    private readonly object _diagLock = new();
+    private long _lastDiagnosticsTick;
+    private DiagnosticsSnapshot? _cachedDiagnostics;
 
     private readonly object _stateLock = new();
     private readonly object _outputCmdLock = new();
@@ -96,6 +107,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private int _pendingWidth;
     private int _pendingHeight;
     private readonly ManualResetEventSlim _detachCompletedEvent = new(true);
+    private readonly ManualResetEventSlim _disposalsDrainedEvent = new(true);
 
     // Stato switcher protetto da _stateLock
     private InputSource? _safeSlateSource;
@@ -120,11 +132,16 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private volatile bool _running;
     private bool _disposed;
 
-    public D3D11VideoCompositor(IAudioEngine? audioEngine = null)
+    public D3D11VideoCompositor(IAudioEngine? audioEngine = null, IAppLogger? logger = null)
     {
         _audioEngine = audioEngine;
+        _logger = logger ?? NullAppLogger.Instance;
         _deviceManager = new D3D11DeviceManager();
         var device = _deviceManager.Device;
+
+        _logger.Info(
+            "Compositor",
+            $"Device D3D11 inizializzato: {_deviceManager.GpuAdapterName} (Hardware={_deviceManager.IsHardwareAccelerated})");
 
         (_vertexShader, _composeShader, _presentShader) = CompositorShaders.CompileAll(device);
 
@@ -231,6 +248,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     public event Action<AudioSwitcherSyncState>? SwitcherStateUpdated;
     public event Action<string>? MediaAlert;
     public event Action<string, string>? SourceSignalLost;
+    public event Action<string>? OutputFaulted;
 
     public void Initialize(InputSource initialPreview, InputSource initialProgram)
     {
@@ -284,7 +302,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         _renderThread = null;
     }
 
-    public SourceOperationResult AddImageSource(string filePath, int slotNumber)
+    public SourceOperationResult AddImageSource(
+        string filePath,
+        int slotNumber,
+        string? customName = null,
+        string? preferredSourceId = null)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
         {
@@ -295,12 +317,9 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         {
             var (tex, srv, width, height, thumbnail) = ImageTextureLoader.LoadFromFile(_deviceManager.Device, filePath);
 
-            string id = $"img-{Guid.NewGuid():N}";
-            string name = Path.GetFileNameWithoutExtension(filePath).ToUpperInvariant();
-            if (name.Length > 26)
-            {
-                name = name[..26];
-            }
+            string id = ResolveUniqueSourceId("img", preferredSourceId);
+            string name = NormalizeSourceName(
+                string.IsNullOrWhiteSpace(customName) ? Path.GetFileNameWithoutExtension(filePath) : customName);
 
             var source = new InputSource
             {
@@ -324,10 +343,12 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             }
 
             _audioEngine?.RegisterSourceFeed(id, new SilenceSourceFeed(id));
+            _logger.Info("Compositor", $"Immagine caricata [{id}]: '{name}' ({width}x{height})");
             return new SourceOperationResult(true, source, null);
         }
         catch (Exception ex)
         {
+            _logger.Error("Compositor", $"Errore caricamento immagine '{filePath}'", ex);
             return new SourceOperationResult(false, null, $"Errore caricamento immagine: {ex.Message}");
         }
     }
@@ -347,14 +368,16 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         int slotNumber,
         CameraFormatOption? format = null,
         string? audioCaptureDeviceId = null,
-        bool flipHorizontal = false)
+        bool flipHorizontal = false,
+        string? customName = null,
+        string? preferredSourceId = null)
     {
         if (device is null || string.IsNullOrWhiteSpace(device.DeviceId))
         {
             return new SourceOperationResult(false, null, "Nessuna telecamera valida selezionata.");
         }
 
-        string id = $"cam-{Guid.NewGuid():N}";
+        string id = ResolveUniqueSourceId("cam", preferredSourceId);
         bool hasCustomAudio = !string.IsNullOrWhiteSpace(audioCaptureDeviceId) &&
                               audioCaptureDeviceId != AudioCaptureDeviceInfo.NoneDeviceId;
 
@@ -368,7 +391,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 captureAudioFeed = new WasapiCaptureAudioFeed(
                     id,
                     audioCaptureDeviceId!,
-                    msg => MediaAlert?.Invoke(msg));
+                    msg =>
+                    {
+                        _logger.Warn("CameraAudio", msg);
+                        MediaAlert?.Invoke(msg);
+                    });
             }
 
             camera = await MediaFoundationCameraSource.CreateAsync(
@@ -380,11 +407,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 captureAudioFeed,
                 OnLiveSourceSignalLost);
 
-            string name = device.DisplayName.Trim().ToUpperInvariant();
-            if (name.Length > 26)
-            {
-                name = name[..26];
-            }
+            string name = NormalizeSourceName(string.IsNullOrWhiteSpace(customName) ? device.DisplayName : customName);
 
             string audioLabel = hasCustomAudio ? "CAM+A" : "CAM";
             var source = new InputSource
@@ -400,11 +423,13 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 SourceWidth = camera.TextureWidth,
                 SourceHeight = camera.TextureHeight,
                 DeviceId = device.DeviceId,
+                CameraDisplayName = device.DisplayName,
                 PreferredFormatId = (format ?? device.RecommendedFormat)?.FormatId,
                 AudioCaptureDeviceId = hasCustomAudio ? audioCaptureDeviceId : null,
                 FlipHorizontal = flipHorizontal,
                 ActualResolutionLabel = camera.ActualResolutionLabel,
-                IsSignalLost = false
+                IsSignalLost = false,
+                IsOfflinePlaceholder = false
             };
 
             var entry = new DynamicSourceEntry(
@@ -432,6 +457,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 _audioEngine?.RegisterSourceFeed(id, new SilenceSourceFeed(id));
             }
 
+            _logger.Info("Camera", $"Telecamera attiva [{id}]: '{device.DisplayName}' ({camera.ActualResolutionLabel}, audio={hasCustomAudio})");
             return new SourceOperationResult(true, source, null);
         }
         catch (UnauthorizedAccessException ex)
@@ -442,6 +468,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 captureAudioFeed?.Dispose();
             }
 
+            _logger.Warn("Camera", $"Accesso negato alla telecamera '{device.DisplayName}': {ex.Message}");
             return new SourceOperationResult(false, null, ex.Message);
         }
         catch (Exception ex)
@@ -452,27 +479,124 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 captureAudioFeed?.Dispose();
             }
 
+            _logger.Error("Camera", $"Errore apertura telecamera '{device.DisplayName}'", ex);
             return new SourceOperationResult(false, null, $"Errore apertura telecamera '{device.DisplayName}': {ex.Message}");
         }
     }
 
+    public SourceOperationResult AddOfflineCameraPlaceholder(
+        string deviceId,
+        string displayName,
+        int slotNumber,
+        string? preferredFormatId = null,
+        string? audioCaptureDeviceId = null,
+        bool flipHorizontal = false,
+        string? customName = null,
+        string? preferredSourceId = null)
+    {
+        string id = ResolveUniqueSourceId("cam", preferredSourceId);
+        string safeDisplay = string.IsNullOrWhiteSpace(displayName) ? "TELECAMERA OFFLINE" : displayName.Trim();
+        string name = NormalizeSourceName(string.IsNullOrWhiteSpace(customName) ? safeDisplay : customName);
+
+        bool hasCustomAudio = !string.IsNullOrWhiteSpace(audioCaptureDeviceId) &&
+                              audioCaptureDeviceId != AudioCaptureDeviceInfo.NoneDeviceId;
+
+        var source = new InputSource
+        {
+            Id = id,
+            SlotNumber = slotNumber,
+            Name = name,
+            ShortTag = "CAM",
+            TechnicalSpec = "OFFLINE · CAM",
+            Kind = SourceKind.Camera,
+            HasAudio = hasCustomAudio,
+            IsSystemSource = false,
+            SourceWidth = CanvasWidth,
+            SourceHeight = CanvasHeight,
+            DeviceId = deviceId,
+            CameraDisplayName = safeDisplay,
+            PreferredFormatId = preferredFormatId,
+            AudioCaptureDeviceId = hasCustomAudio ? audioCaptureDeviceId : null,
+            FlipHorizontal = flipHorizontal,
+            ActualResolutionLabel = "OFFLINE",
+            IsSignalLost = true,
+            IsOfflinePlaceholder = true
+        };
+
+        var entry = DynamicSourceEntry.CreateOfflinePlaceholder(
+            source,
+            _safeSlateSrv,
+            flipHorizontal: flipHorizontal,
+            captureCursor: false);
+
+        lock (_sourcesLock)
+        {
+            _dynamicSources[id] = entry;
+        }
+
+        _audioEngine?.RegisterSourceFeed(id, new SilenceSourceFeed(id));
+        _logger.Warn("Camera", $"Placeholder telecamera OFFLINE caricato [{id}]: '{safeDisplay}'");
+        return new SourceOperationResult(true, source, null);
+    }
+
     public void SetCameraFlipHorizontal(string sourceId, bool flipHorizontal)
     {
-        MediaFoundationCameraSource? cam = GetCameraSource(sourceId);
-        if (cam is not null)
+        lock (_sourcesLock)
         {
-            cam.FlipHorizontal = flipHorizontal;
+            if (_dynamicSources.TryGetValue(sourceId, out var entry))
+            {
+                if (entry.Camera is not null)
+                {
+                    entry.Camera.FlipHorizontal = flipHorizontal;
+                }
+                else if (entry.IsOfflinePlaceholder)
+                {
+                    entry.PlaceholderFlipHorizontal = flipHorizontal;
+                }
+            }
         }
     }
 
     public bool GetCameraFlipHorizontal(string sourceId)
     {
-        return GetCameraSource(sourceId)?.FlipHorizontal ?? false;
+        lock (_sourcesLock)
+        {
+            if (_dynamicSources.TryGetValue(sourceId, out var entry))
+            {
+                if (entry.Camera is not null)
+                {
+                    return entry.Camera.FlipHorizontal;
+                }
+
+                if (entry.IsOfflinePlaceholder)
+                {
+                    return entry.PlaceholderFlipHorizontal;
+                }
+            }
+        }
+
+        return false;
     }
 
     public string? GetCameraActualResolutionLabel(string sourceId)
     {
-        return GetCameraSource(sourceId)?.ActualResolutionLabel;
+        lock (_sourcesLock)
+        {
+            if (_dynamicSources.TryGetValue(sourceId, out var entry))
+            {
+                if (entry.Camera is not null)
+                {
+                    return entry.Camera.ActualResolutionLabel;
+                }
+
+                if (entry.IsOfflinePlaceholder)
+                {
+                    return "OFFLINE";
+                }
+            }
+        }
+
+        return null;
     }
 
     public async Task<SourceOperationResult> ReconnectCameraSourceAsync(string sourceId)
@@ -483,21 +607,152 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             _dynamicSources.TryGetValue(sourceId, out entry);
         }
 
-        if (entry?.Camera is null)
+        if (entry is null || entry.Source.Kind != SourceKind.Camera)
         {
             return new SourceOperationResult(false, null, "Sorgente telecamera non trovata.");
         }
 
-        var (success, error) = await entry.Camera.ReconnectAsync();
-        return success
-            ? new SourceOperationResult(true, entry.Source, null)
-            : new SourceOperationResult(false, entry.Source, error ?? "Riconnessione telecamera non riuscita.");
+        if (entry.Camera is not null)
+        {
+            var (success, error) = await entry.Camera.ReconnectAsync();
+            if (success)
+            {
+                _logger.Info("Camera", $"Telecamera riconnessa [{sourceId}]: '{entry.Source.Name}'");
+            }
+            else
+            {
+                _logger.Warn("Camera", $"Riconnessione telecamera fallita [{sourceId}]: {error}");
+            }
+
+            return success
+                ? new SourceOperationResult(true, entry.Source, null)
+                : new SourceOperationResult(false, entry.Source, error ?? "Riconnessione telecamera non riuscita.");
+        }
+
+        // Riconnessione da placeholder OFFLINE (es. progetto aperto con camera scollegata e poi ricollegata)
+        IReadOnlyList<CameraDeviceInfo> cameras = await CameraDeviceEnumerator.EnumerateCamerasAsync();
+        CameraDeviceInfo? match = null;
+
+        if (!string.IsNullOrWhiteSpace(entry.Source.DeviceId))
+        {
+            match = cameras.FirstOrDefault(c => string.Equals(c.DeviceId, entry.Source.DeviceId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (match is null && !string.IsNullOrWhiteSpace(entry.Source.CameraDisplayName))
+        {
+            match = cameras.FirstOrDefault(c => string.Equals(c.DisplayName, entry.Source.CameraDisplayName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (match is null)
+        {
+            return new SourceOperationResult(
+                false,
+                entry.Source,
+                $"Telecamera '{entry.Source.CameraDisplayName ?? entry.Source.Name}' non ancora collegata.");
+        }
+
+        CameraFormatOption? preferredFormat = !string.IsNullOrWhiteSpace(entry.Source.PreferredFormatId)
+            ? match.SupportedFormats.FirstOrDefault(f => string.Equals(f.FormatId, entry.Source.PreferredFormatId, StringComparison.OrdinalIgnoreCase))
+            : null;
+
+        bool flipH = entry.PlaceholderFlipHorizontal;
+        string? audioDevId = entry.Source.AudioCaptureDeviceId;
+        bool hasCustomAudio = !string.IsNullOrWhiteSpace(audioDevId) &&
+                              audioDevId != AudioCaptureDeviceInfo.NoneDeviceId;
+
+        WasapiCaptureAudioFeed? captureAudioFeed = null;
+        MediaFoundationCameraSource? camera = null;
+        try
+        {
+            if (hasCustomAudio)
+            {
+                captureAudioFeed = new WasapiCaptureAudioFeed(
+                    sourceId,
+                    audioDevId!,
+                    msg =>
+                    {
+                        _logger.Warn("CameraAudio", msg);
+                        MediaAlert?.Invoke(msg);
+                    });
+            }
+
+            camera = await MediaFoundationCameraSource.CreateAsync(
+                sourceId,
+                match,
+                preferredFormat ?? match.RecommendedFormat,
+                _deviceManager.Device,
+                flipH,
+                captureAudioFeed,
+                OnLiveSourceSignalLost);
+
+            string audioLabel = hasCustomAudio ? "CAM+A" : "CAM";
+            var updatedSource = entry.Source with
+            {
+                TechnicalSpec = $"{camera.ActualResolutionLabel} · {audioLabel}",
+                SourceWidth = camera.TextureWidth,
+                SourceHeight = camera.TextureHeight,
+                DeviceId = match.DeviceId,
+                CameraDisplayName = match.DisplayName,
+                PreferredFormatId = (preferredFormat ?? match.RecommendedFormat)?.FormatId,
+                FlipHorizontal = flipH,
+                ActualResolutionLabel = camera.ActualResolutionLabel,
+                IsSignalLost = false,
+                IsOfflinePlaceholder = false
+            };
+
+            var newEntry = new DynamicSourceEntry(
+                updatedSource,
+                texture: null,
+                srv: camera.ShaderResourceView,
+                media: null,
+                wgcCapture: null,
+                camera: camera,
+                camera.TextureWidth,
+                camera.TextureHeight,
+                thumbnailBgra: null);
+
+            lock (_sourcesLock)
+            {
+                if (!_dynamicSources.ContainsKey(sourceId))
+                {
+                    camera.Dispose();
+                    return new SourceOperationResult(false, null, "Sorgente rimossa durante la riconnessione.");
+                }
+
+                _dynamicSources[sourceId] = newEntry;
+            }
+
+            if (captureAudioFeed is not null)
+            {
+                _audioEngine?.RegisterSourceFeed(sourceId, captureAudioFeed);
+            }
+            else
+            {
+                _audioEngine?.RegisterSourceFeed(sourceId, new SilenceSourceFeed(sourceId));
+            }
+
+            _logger.Info("Camera", $"Placeholder telecamera riconnesso [{sourceId}]: '{match.DisplayName}' ({camera.ActualResolutionLabel})");
+            return new SourceOperationResult(true, updatedSource, null);
+        }
+        catch (Exception ex)
+        {
+            camera?.Dispose();
+            if (camera is null)
+            {
+                captureAudioFeed?.Dispose();
+            }
+
+            _logger.Error("Camera", $"Riconnessione placeholder telecamera fallita [{sourceId}]", ex);
+            return new SourceOperationResult(false, entry.Source, $"Riconnessione telecamera fallita: {ex.Message}");
+        }
     }
 
     public SourceOperationResult AddWindowCaptureSource(
         WindowCaptureTarget target,
         int slotNumber,
-        bool captureCursor = false)
+        bool captureCursor = false,
+        string? customName = null,
+        string? preferredSourceId = null)
     {
         if (target is null || target.Handle == nint.Zero)
         {
@@ -507,7 +762,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         WgcWindowCaptureSource? wgc = null;
         try
         {
-            string id = $"app-{Guid.NewGuid():N}";
+            string id = ResolveUniqueSourceId("app", preferredSourceId);
             wgc = new WgcWindowCaptureSource(
                 id,
                 target,
@@ -515,14 +770,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 captureCursor,
                 OnLiveSourceSignalLost);
 
-            string baseName = string.IsNullOrWhiteSpace(target.ProcessName)
+            string defaultName = string.IsNullOrWhiteSpace(target.ProcessName)
                 ? target.Title
                 : $"{target.ProcessName} · {target.Title}";
-            string name = baseName.Trim().ToUpperInvariant();
-            if (name.Length > 26)
-            {
-                name = name[..26];
-            }
+            string name = NormalizeSourceName(string.IsNullOrWhiteSpace(customName) ? defaultName : customName);
 
             var source = new InputSource
             {
@@ -537,8 +788,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 SourceWidth = wgc.TextureWidth,
                 SourceHeight = wgc.TextureHeight,
                 WindowHandle = target.Handle,
+                WindowProcessName = target.ProcessName,
+                WindowTitle = target.Title,
                 CaptureCursor = captureCursor,
-                IsSignalLost = false
+                IsSignalLost = false,
+                IsOfflinePlaceholder = false
             };
 
             var entry = new DynamicSourceEntry(
@@ -559,24 +813,201 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
             // Audio silenzioso dedicato per non sporcare la catena WASAPI
             _audioEngine?.RegisterSourceFeed(id, new SilenceSourceFeed(id));
+            _logger.Info("WGC", $"Cattura finestra attiva [{id}]: '{target.ProcessName}' — '{target.Title}' ({wgc.TextureWidth}x{wgc.TextureHeight})");
             return new SourceOperationResult(true, source, null);
         }
         catch (Exception ex)
         {
             wgc?.Dispose();
+            _logger.Error("WGC", $"Errore cattura finestra '{target.ProcessName} - {target.Title}'", ex);
             return new SourceOperationResult(false, null, $"Errore cattura finestra WGC: {ex.Message}");
+        }
+    }
+
+    public SourceOperationResult AddOfflineWindowCapturePlaceholder(
+        string processName,
+        string windowTitle,
+        int slotNumber,
+        bool captureCursor = false,
+        string? customName = null,
+        string? preferredSourceId = null)
+    {
+        string id = ResolveUniqueSourceId("app", preferredSourceId);
+        string safeProc = processName?.Trim() ?? string.Empty;
+        string safeTitle = windowTitle?.Trim() ?? string.Empty;
+        string defaultName = string.IsNullOrWhiteSpace(safeProc)
+            ? (string.IsNullOrWhiteSpace(safeTitle) ? "FINESTRA OFFLINE" : safeTitle)
+            : (string.IsNullOrWhiteSpace(safeTitle) ? safeProc : $"{safeProc} · {safeTitle}");
+        string name = NormalizeSourceName(string.IsNullOrWhiteSpace(customName) ? defaultName : customName);
+
+        var source = new InputSource
+        {
+            Id = id,
+            SlotNumber = slotNumber,
+            Name = name,
+            ShortTag = "APP",
+            TechnicalSpec = "OFFLINE · WGC",
+            Kind = SourceKind.AppCapture,
+            HasAudio = false,
+            IsSystemSource = false,
+            SourceWidth = CanvasWidth,
+            SourceHeight = CanvasHeight,
+            WindowHandle = null,
+            WindowProcessName = safeProc,
+            WindowTitle = safeTitle,
+            CaptureCursor = captureCursor,
+            IsSignalLost = true,
+            IsOfflinePlaceholder = true
+        };
+
+        var entry = DynamicSourceEntry.CreateOfflinePlaceholder(
+            source,
+            _safeSlateSrv,
+            flipHorizontal: false,
+            captureCursor: captureCursor);
+
+        lock (_sourcesLock)
+        {
+            _dynamicSources[id] = entry;
+        }
+
+        _audioEngine?.RegisterSourceFeed(id, new SilenceSourceFeed(id));
+        _logger.Warn("WGC", $"Placeholder finestra OFFLINE caricato [{id}]: '{safeProc}' — '{safeTitle}'");
+        return new SourceOperationResult(true, source, null);
+    }
+
+    public Task<SourceOperationResult> ReconnectWindowCaptureSourceAsync(string sourceId)
+    {
+        DynamicSourceEntry? entry;
+        lock (_sourcesLock)
+        {
+            _dynamicSources.TryGetValue(sourceId, out entry);
+        }
+
+        if (entry is null || entry.Source.Kind != SourceKind.AppCapture)
+        {
+            return Task.FromResult(new SourceOperationResult(false, null, "Sorgente cattura finestra non trovata."));
+        }
+
+        var windows = Win32WindowEnumerator.EnumerateCapturableWindows();
+        string targetProc = entry.Source.WindowProcessName ?? string.Empty;
+        string targetTitle = entry.Source.WindowTitle ?? string.Empty;
+
+        WindowCaptureTarget? match = FindBestMatchingWindow(windows, targetProc, targetTitle);
+        if (match is null)
+        {
+            return Task.FromResult(new SourceOperationResult(
+                false,
+                entry.Source,
+                $"Finestra '{entry.Source.Name}' non trovata tra le finestre aperte."));
+        }
+
+        bool captureCursor = entry.WgcCapture?.CaptureCursor ?? entry.PlaceholderCaptureCursor;
+        WgcWindowCaptureSource? newWgc = null;
+        try
+        {
+            newWgc = new WgcWindowCaptureSource(
+                sourceId,
+                match,
+                _deviceManager.Device,
+                captureCursor,
+                OnLiveSourceSignalLost);
+
+            var updatedSource = entry.Source with
+            {
+                TechnicalSpec = $"{newWgc.TextureWidth}x{newWgc.TextureHeight} · WGC",
+                SourceWidth = newWgc.TextureWidth,
+                SourceHeight = newWgc.TextureHeight,
+                WindowHandle = match.Handle,
+                WindowProcessName = match.ProcessName,
+                WindowTitle = match.Title,
+                CaptureCursor = captureCursor,
+                IsSignalLost = false,
+                IsOfflinePlaceholder = false
+            };
+
+            var newEntry = new DynamicSourceEntry(
+                updatedSource,
+                texture: null,
+                srv: newWgc.ShaderResourceView,
+                media: null,
+                wgcCapture: newWgc,
+                camera: null,
+                newWgc.TextureWidth,
+                newWgc.TextureHeight,
+                thumbnailBgra: null);
+
+            DynamicSourceEntry? oldEntry = null;
+            lock (_sourcesLock)
+            {
+                if (!_dynamicSources.TryGetValue(sourceId, out oldEntry))
+                {
+                    newWgc.Dispose();
+                    return Task.FromResult(new SourceOperationResult(false, null, "Sorgente rimossa durante la riconnessione."));
+                }
+
+                _dynamicSources[sourceId] = newEntry;
+                if (oldEntry.WgcCapture is not null)
+                {
+                    if (_running)
+                    {
+                        _pendingDisposals.Enqueue(oldEntry);
+                    }
+                    else
+                    {
+                        oldEntry.Dispose();
+                    }
+                }
+            }
+
+            _logger.Info("WGC", $"Cattura finestra riconnessa [{sourceId}]: '{match.ProcessName}' — '{match.Title}'");
+            return Task.FromResult(new SourceOperationResult(true, updatedSource, null));
+        }
+        catch (Exception ex)
+        {
+            newWgc?.Dispose();
+            _logger.Error("WGC", $"Errore riconnessione finestra [{sourceId}]", ex);
+            return Task.FromResult(new SourceOperationResult(false, entry.Source, $"Riconnessione finestra fallita: {ex.Message}"));
         }
     }
 
     public void SetWindowCaptureCursor(string sourceId, bool captureCursor)
     {
-        WgcWindowCaptureSource? wgc = GetWgcSource(sourceId);
-        wgc?.SetCaptureCursor(captureCursor);
+        lock (_sourcesLock)
+        {
+            if (_dynamicSources.TryGetValue(sourceId, out var entry))
+            {
+                if (entry.WgcCapture is not null)
+                {
+                    entry.WgcCapture.SetCaptureCursor(captureCursor);
+                }
+                else if (entry.IsOfflinePlaceholder)
+                {
+                    entry.PlaceholderCaptureCursor = captureCursor;
+                }
+            }
+        }
     }
 
     public bool GetWindowCaptureCursor(string sourceId)
     {
-        return GetWgcSource(sourceId)?.CaptureCursor ?? false;
+        lock (_sourcesLock)
+        {
+            if (_dynamicSources.TryGetValue(sourceId, out var entry))
+            {
+                if (entry.WgcCapture is not null)
+                {
+                    return entry.WgcCapture.CaptureCursor;
+                }
+
+                if (entry.IsOfflinePlaceholder)
+                {
+                    return entry.PlaceholderCaptureCursor;
+                }
+            }
+        }
+
+        return false;
     }
 
     public bool IsSourceSignalLost(string sourceId)
@@ -585,6 +1016,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         {
             if (_dynamicSources.TryGetValue(sourceId, out var entry))
             {
+                if (entry.IsOfflinePlaceholder)
+                {
+                    return true;
+                }
+
                 if (entry.WgcCapture is not null)
                 {
                     return entry.WgcCapture.IsSignalLost;
@@ -600,7 +1036,13 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         return false;
     }
 
-    public SourceOperationResult AddVideoSource(string filePath, int slotNumber)
+    public SourceOperationResult AddVideoSource(
+        string filePath,
+        int slotNumber,
+        bool autoStartOnLive = true,
+        MediaEndAction endAction = MediaEndAction.HoldLastFrame,
+        string? customName = null,
+        string? preferredSourceId = null)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
         {
@@ -609,25 +1051,27 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
         if (!FFmpegBootstrap.EnsureInitialized(out string? ffmpegErr))
         {
+            _logger.Warn("FFmpeg", ffmpegErr ?? FFmpegBootstrap.MissingDllMessage);
             return new SourceOperationResult(false, null, ffmpegErr ?? FFmpegBootstrap.MissingDllMessage);
         }
 
         FFmpegMediaSource? media = null;
         try
         {
-            string id = $"vid-{Guid.NewGuid():N}";
+            string id = ResolveUniqueSourceId("vid", preferredSourceId);
             media = new FFmpegMediaSource(
                 id,
                 filePath,
                 _deviceManager.Device,
                 OnMediaEndFadeToSafeSlate,
-                OnMediaRuntimeError);
-
-            string name = Path.GetFileNameWithoutExtension(filePath).ToUpperInvariant();
-            if (name.Length > 26)
+                OnMediaRuntimeError)
             {
-                name = name[..26];
-            }
+                AutoStartOnLive = autoStartOnLive,
+                EndAction = endAction
+            };
+
+            string name = NormalizeSourceName(
+                string.IsNullOrWhiteSpace(customName) ? Path.GetFileNameWithoutExtension(filePath) : customName);
 
             string audioLabel = media.HasAudio ? "A/V" : "VIDEO";
             var source = new InputSource
@@ -641,8 +1085,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 HasAudio = media.HasAudio,
                 IsSystemSource = false,
                 FilePath = filePath,
-                AutoStartOnLive = true,
-                EndAction = MediaEndAction.HoldLastFrame,
+                AutoStartOnLive = autoStartOnLive,
+                EndAction = endAction,
                 SourceWidth = media.OriginalWidth,
                 SourceHeight = media.OriginalHeight
             };
@@ -664,12 +1108,129 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             }
 
             _audioEngine?.RegisterSourceFeed(id, media.AudioFeed);
+            _logger.Info("FFmpeg", $"Video caricato [{id}]: '{name}' ({media.OriginalWidth}x{media.OriginalHeight}, audio={media.HasAudio})");
             return new SourceOperationResult(true, source, null);
         }
         catch (Exception ex)
         {
             media?.Dispose();
+            _logger.Error("FFmpeg", $"Errore caricamento video '{filePath}'", ex);
             return new SourceOperationResult(false, null, $"Errore caricamento video: {ex.Message}");
+        }
+    }
+
+    public void ClearUserSources()
+    {
+        // 1. Riporta immediatamente PVW e PGM su SAFE SLATE annullando eventuali transizioni attive
+        lock (_stateLock)
+        {
+            var safe = _safeSlateSource;
+            if (safe is not null)
+            {
+                _programSource = safe;
+                _previewSource = safe;
+            }
+
+            _outgoingProgramSource = null;
+            _transitionProgress = 1.0;
+            _isTransitioning = false;
+        }
+
+        List<DynamicSourceEntry> toDispose;
+        lock (_sourcesLock)
+        {
+            if (_dynamicSources.Count == 0 && _pendingDisposals.Count == 0)
+            {
+                return;
+            }
+
+            toDispose = [.. _dynamicSources.Values];
+            _dynamicSources.Clear();
+
+            foreach (var entry in toDispose)
+            {
+                _audioEngine?.UnregisterSourceFeed(entry.Source.Id);
+            }
+
+            if (_running)
+            {
+                _disposalsDrainedEvent.Reset();
+                foreach (var entry in toDispose)
+                {
+                    _pendingDisposals.Enqueue(entry);
+                }
+            }
+        }
+
+        if (_running)
+        {
+            // Attende il drenaggio deterministico sul thread compositor D3D11 (zero COM/texture leak)
+            _disposalsDrainedEvent.Wait(1500);
+        }
+        else
+        {
+            foreach (var entry in toDispose)
+            {
+                entry.Dispose();
+            }
+        }
+
+        _logger.Info("Compositor", $"Sorgenti utente ripulite ({toDispose.Count} sorgenti rilasciate in modo deterministico)");
+    }
+
+    public DiagnosticsSnapshot GetDiagnosticsSnapshot()
+    {
+        long now = Stopwatch.GetTimestamp();
+        lock (_diagLock)
+        {
+            if (_cachedDiagnostics is not null &&
+                (now - _lastDiagnosticsTick) < Stopwatch.Frequency * 2L)
+            {
+                return _cachedDiagnostics;
+            }
+
+            double workingSetMb = 0.0;
+            int handleCount = 0;
+            try
+            {
+                _currentProcess.Refresh();
+                workingSetMb = _currentProcess.WorkingSet64 / (1024.0 * 1024.0);
+                handleCount = _currentProcess.HandleCount;
+            }
+            catch
+            {
+                // Ignora eventuali restrizioni OS sul processo
+            }
+
+            double managedMb = GC.GetTotalMemory(forceFullCollection: false) / (1024.0 * 1024.0);
+
+            int dynamicTextures = 0;
+            lock (_sourcesLock)
+            {
+                foreach (var entry in _dynamicSources.Values)
+                {
+                    if (!entry.IsOfflinePlaceholder)
+                    {
+                        dynamicTextures++;
+                    }
+                }
+            }
+
+            EngineTelemetry telemetry = Telemetry;
+            int swapChainTextures = telemetry.IsOutputActive ? 1 : 0;
+            int totalTextures = BaseCompositorTextureCount + swapChainTextures + dynamicTextures;
+
+            _cachedDiagnostics = new DiagnosticsSnapshot(
+                Uptime: _uptimeWatch.Elapsed,
+                ManagedMemoryMb: managedMb,
+                WorkingSetMb: workingSetMb,
+                ProcessHandleCount: handleCount,
+                ActiveD3DTextures: totalTextures,
+                DroppedFrames: telemetry.DroppedFrames,
+                LogFilePath: _logger.CurrentLogFilePath);
+            _lastDiagnosticsTick = now;
+
+            return _cachedDiagnostics;
         }
     }
 
@@ -728,6 +1289,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             }
         }
 
+        _logger.Info("Compositor", $"Sorgente rimossa [{sourceId}]: '{removed.Source.Name}'");
         return true;
     }
 
@@ -1035,6 +1597,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             }
         }
 
+        _logger.Warn("Media", $"Errore runtime media '{label}' [{sourceId}]: {errorMessage}");
         MediaAlert?.Invoke($"Errore media '{label}': {errorMessage}");
     }
 
@@ -1107,23 +1670,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             ? $"{reason} — Program riportato in sicurezza su SAFE SLATE"
             : reason;
 
+        _logger.Warn("Signal", $"Segnale perso [{sourceId}]: {message}");
         SourceSignalLost?.Invoke(sourceId, message);
-    }
-
-    private MediaFoundationCameraSource? GetCameraSource(string sourceId)
-    {
-        lock (_sourcesLock)
-        {
-            return _dynamicSources.TryGetValue(sourceId, out var entry) ? entry.Camera : null;
-        }
-    }
-
-    private WgcWindowCaptureSource? GetWgcSource(string sourceId)
-    {
-        lock (_sourcesLock)
-        {
-            return _dynamicSources.TryGetValue(sourceId, out var entry) ? entry.WgcCapture : null;
-        }
     }
 
     private FFmpegMediaSource? GetMediaSource(string sourceId)
@@ -1178,7 +1726,19 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                     FadeToBlackAmount: snapshot.FadeToBlackAmount));
 
                 long gpuStart = Stopwatch.GetTimestamp();
-                RenderFrameOnGpu(snapshot, readbackPreviews: (frameCounter & 1) == 0);
+                try
+                {
+                    RenderFrameOnGpu(snapshot, readbackPreviews: (frameCounter & 1) == 0);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error("Compositor", "Errore durante RenderFrameOnGpu — recupero sicuro del frame", ex);
+                    if (_outputSwapChain is not null)
+                    {
+                        ReleaseOutputSwapChain();
+                        OutputFaulted?.Invoke($"Errore GPU durante compositing output: {ex.Message}");
+                    }
+                }
                 long gpuEnd = Stopwatch.GetTimestamp();
 
                 bool outputActive = PresentOutputIfAttached();
@@ -1236,6 +1796,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         {
             ReleaseOutputSwapChain();
             ProcessPendingSourceDisposals();
+            _disposalsDrainedEvent.Set();
             _detachCompletedEvent.Set();
             NativeTime.TimeEndPeriod(1);
         }
@@ -1243,6 +1804,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     private void ProcessPendingSourceDisposals()
     {
+        bool disposedAny = false;
         while (true)
         {
             DynamicSourceEntry? entry;
@@ -1250,14 +1812,30 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             {
                 if (_pendingDisposals.Count == 0)
                 {
-                    return;
+                    break;
                 }
 
                 entry = _pendingDisposals.Dequeue();
             }
 
-            entry.Dispose();
+            try
+            {
+                entry.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn("Compositor", $"Errore rilascio risorsa sorgente '{entry.Source.Id}': {ex.Message}");
+            }
+
+            disposedAny = true;
         }
+
+        if (disposedAny)
+        {
+            _deviceManager.Context.Flush();
+        }
+
+        _disposalsDrainedEvent.Set();
     }
 
     private static void WaitUntilTick(long targetTick, double freq)
@@ -1499,7 +2077,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             _dynamicSources.TryGetValue(sourceId, out entry);
         }
 
-        if (entry is null)
+        if (entry is null || entry.IsOfflinePlaceholder)
         {
             return new ResolvedSourceTexture(_safeSlateSrv, CanvasWidth, CanvasHeight, FlipHorizontal: false);
         }
@@ -1661,17 +2239,37 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         try
         {
             var hr = _outputSwapChain.Present(1, PresentFlags.None);
+            if (hr.Code == DxgiStatusOccluded)
+            {
+                // Finestra momentaneamente occlusa (es. UAC / blocco schermo): non rilasciare SwapChain
+                return false;
+            }
+
             if (hr.Failure)
             {
+                string reason = FormatDxgiError("Present", hr.Code);
+                _logger.Error("DXGI", reason);
                 ReleaseOutputSwapChain();
+                OutputFaulted?.Invoke(reason);
                 return false;
             }
 
             return true;
         }
-        catch
+        catch (SharpGen.Runtime.SharpGenException ex)
         {
+            string reason = FormatDxgiError("Present", ex.ResultCode.Code);
+            _logger.Error("DXGI", reason, ex);
             ReleaseOutputSwapChain();
+            OutputFaulted?.Invoke(reason);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            string reason = $"Errore Present SwapChain: {ex.Message}";
+            _logger.Error("DXGI", reason, ex);
+            ReleaseOutputSwapChain();
+            OutputFaulted?.Invoke(reason);
             return false;
         }
     }
@@ -1749,10 +2347,21 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             _currentOutputHwnd = hwnd;
             _outputWidth = Math.Max(1, width);
             _outputHeight = Math.Max(1, height);
+            _logger.Info("DXGI", $"Output SwapChain agganciata: {_outputWidth}x{_outputHeight} (HWND=0x{hwnd:X})");
         }
-        catch
+        catch (SharpGen.Runtime.SharpGenException ex)
         {
+            string reason = FormatDxgiError("CreateSwapChainForHwnd", ex.ResultCode.Code);
+            _logger.Error("DXGI", reason, ex);
             ReleaseOutputSwapChain();
+            OutputFaulted?.Invoke(reason);
+        }
+        catch (Exception ex)
+        {
+            string reason = $"Errore creazione SwapChain output: {ex.Message}";
+            _logger.Error("DXGI", reason, ex);
+            ReleaseOutputSwapChain();
+            OutputFaulted?.Invoke(reason);
         }
     }
 
@@ -1788,11 +2397,133 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
             _outputWidth = safeW;
             _outputHeight = safeH;
+            _logger.Info("DXGI", $"Output SwapChain ridimensionata: {safeW}x{safeH}");
         }
-        catch
+        catch (SharpGen.Runtime.SharpGenException ex)
         {
+            string reason = FormatDxgiError("ResizeBuffers", ex.ResultCode.Code);
+            _logger.Error("DXGI", reason, ex);
             ReleaseOutputSwapChain();
+            OutputFaulted?.Invoke(reason);
         }
+        catch (Exception ex)
+        {
+            string reason = $"Errore ResizeBuffers SwapChain: {ex.Message}";
+            _logger.Error("DXGI", reason, ex);
+            ReleaseOutputSwapChain();
+            OutputFaulted?.Invoke(reason);
+        }
+    }
+
+    private string FormatDxgiError(string operation, int hresult)
+    {
+        if (hresult == DxgiErrorDeviceRemoved)
+        {
+            int removedCode = 0;
+            try
+            {
+                removedCode = _deviceManager.Device.DeviceRemovedReason.Code;
+            }
+            catch
+            {
+                // Ignora
+            }
+
+            return $"DXGI_ERROR_DEVICE_REMOVED durante {operation} (Reason=0x{removedCode:X8})";
+        }
+
+        if (hresult == DxgiErrorDeviceReset)
+        {
+            return $"DXGI_ERROR_DEVICE_RESET durante {operation} — uscita output parcheggiata in sicurezza";
+        }
+
+        if (hresult == DxgiErrorDeviceHung)
+        {
+            return $"DXGI_ERROR_DEVICE_HUNG durante {operation} — uscita output parcheggiata in sicurezza";
+        }
+
+        return $"Errore DXGI durante {operation} (HRESULT=0x{hresult:X8})";
+    }
+
+    private string ResolveUniqueSourceId(string prefix, string? preferredSourceId)
+    {
+        if (!string.IsNullOrWhiteSpace(preferredSourceId) &&
+            preferredSourceId != SystemSourceProvider.SafeSlateId &&
+            preferredSourceId != SystemSourceProvider.TestBarsId)
+        {
+            lock (_sourcesLock)
+            {
+                if (!_dynamicSources.ContainsKey(preferredSourceId))
+                {
+                    return preferredSourceId;
+                }
+            }
+        }
+
+        return $"{prefix}-{Guid.NewGuid():N}";
+    }
+
+    private static string NormalizeSourceName(string rawName)
+    {
+        string trimmed = string.IsNullOrWhiteSpace(rawName) ? "SORGENTE" : rawName.Trim().ToUpperInvariant();
+        return trimmed.Length > 26 ? trimmed[..26] : trimmed;
+    }
+
+    private static WindowCaptureTarget? FindBestMatchingWindow(
+        IReadOnlyList<WindowCaptureTarget> windows,
+        string processName,
+        string windowTitle)
+    {
+        if (windows.Count == 0)
+        {
+            return null;
+        }
+
+        // 1. Match esatto processo + titolo
+        if (!string.IsNullOrWhiteSpace(processName) && !string.IsNullOrWhiteSpace(windowTitle))
+        {
+            var exact = windows.FirstOrDefault(w =>
+                string.Equals(w.ProcessName, processName, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(w.Title, windowTitle, StringComparison.OrdinalIgnoreCase));
+            if (exact is not null)
+            {
+                return exact;
+            }
+
+            // 2. Match processo + titolo parziale
+            var partial = windows.FirstOrDefault(w =>
+                string.Equals(w.ProcessName, processName, StringComparison.OrdinalIgnoreCase) &&
+                (w.Title.Contains(windowTitle, StringComparison.OrdinalIgnoreCase) ||
+                 windowTitle.Contains(w.Title, StringComparison.OrdinalIgnoreCase)));
+            if (partial is not null)
+            {
+                return partial;
+            }
+        }
+
+        // 3. Match per solo titolo esatto
+        if (!string.IsNullOrWhiteSpace(windowTitle))
+        {
+            var byTitle = windows.FirstOrDefault(w =>
+                string.Equals(w.Title, windowTitle, StringComparison.OrdinalIgnoreCase));
+            if (byTitle is not null)
+            {
+                return byTitle;
+            }
+        }
+
+        // 4. Match per solo processo
+        if (!string.IsNullOrWhiteSpace(processName))
+        {
+            var byProc = windows.FirstOrDefault(w =>
+                string.Equals(w.ProcessName, processName, StringComparison.OrdinalIgnoreCase));
+            if (byProc is not null)
+            {
+                return byProc;
+            }
+        }
+
+        return null;
     }
 
     private void ReleaseOutputSwapChain()
@@ -1978,8 +2709,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         _composeShader.Dispose();
         _vertexShader.Dispose();
 
+        _disposalsDrainedEvent.Dispose();
         _detachCompletedEvent.Dispose();
+        _currentProcess.Dispose();
         _deviceManager.Dispose();
+        _logger.Info("Compositor", "Compositor D3D11 chiuso e risorse GPU rilasciate");
     }
 
     private enum OutputCommandKind
@@ -2017,7 +2751,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         MediaFoundationCameraSource? camera,
         int sourceWidth,
         int sourceHeight,
-        byte[]? thumbnailBgra) : IDisposable
+        byte[]? thumbnailBgra,
+        bool isOfflinePlaceholder = false) : IDisposable
     {
         public InputSource Source { get; } = source;
         public ID3D11ShaderResourceView Srv { get; } = srv;
@@ -2027,9 +2762,41 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         public int SourceWidth { get; } = sourceWidth;
         public int SourceHeight { get; } = sourceHeight;
         public byte[]? ThumbnailBgra { get; } = thumbnailBgra;
+        public bool IsOfflinePlaceholder { get; } = isOfflinePlaceholder;
+        public bool PlaceholderFlipHorizontal { get; set; }
+        public bool PlaceholderCaptureCursor { get; set; }
+
+        public static DynamicSourceEntry CreateOfflinePlaceholder(
+            InputSource source,
+            ID3D11ShaderResourceView sharedFallbackSrv,
+            bool flipHorizontal,
+            bool captureCursor)
+        {
+            return new DynamicSourceEntry(
+                source,
+                texture: null,
+                srv: sharedFallbackSrv,
+                media: null,
+                wgcCapture: null,
+                camera: null,
+                CanvasWidth,
+                CanvasHeight,
+                thumbnailBgra: null,
+                isOfflinePlaceholder: true)
+            {
+                PlaceholderFlipHorizontal = flipHorizontal,
+                PlaceholderCaptureCursor = captureCursor
+            };
+        }
 
         public void Dispose()
         {
+            if (IsOfflinePlaceholder)
+            {
+                // Non possiede alcuna risorsa GPU propria (condivide solo _safeSlateSrv)
+                return;
+            }
+
             if (Media is not null)
             {
                 Media.Dispose();

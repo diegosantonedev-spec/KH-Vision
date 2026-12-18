@@ -48,6 +48,11 @@ public interface IVideoSwitcherEngine : IDisposable
     /// </summary>
     event Action<string, string>? SourceSignalLost;
 
+    /// <summary>
+    /// Notifica un errore DXGI/SwapChain sull'uscita fullscreen (es. monitor HDMI scollegato o device reset).
+    /// </summary>
+    event Action<string>? OutputFaulted;
+
     void Initialize(InputSource initialPreview, InputSource initialProgram);
     void Start();
     void Stop();
@@ -60,23 +65,67 @@ public interface IVideoSwitcherEngine : IDisposable
     // Gestione sorgenti dinamiche a runtime
     IReadOnlyList<WindowCaptureTarget> GetCapturableWindows();
     Task<IReadOnlyList<CameraDeviceInfo>> GetCameraDevicesAsync(CancellationToken ct = default);
-    SourceOperationResult AddImageSource(string filePath, int slotNumber);
-    SourceOperationResult AddVideoSource(string filePath, int slotNumber);
-    SourceOperationResult AddWindowCaptureSource(WindowCaptureTarget target, int slotNumber, bool captureCursor = false);
+    SourceOperationResult AddImageSource(
+        string filePath,
+        int slotNumber,
+        string? customName = null,
+        string? preferredSourceId = null);
+    SourceOperationResult AddVideoSource(
+        string filePath,
+        int slotNumber,
+        bool autoStartOnLive = true,
+        MediaEndAction endAction = MediaEndAction.HoldLastFrame,
+        string? customName = null,
+        string? preferredSourceId = null);
+    SourceOperationResult AddWindowCaptureSource(
+        WindowCaptureTarget target,
+        int slotNumber,
+        bool captureCursor = false,
+        string? customName = null,
+        string? preferredSourceId = null);
+    SourceOperationResult AddOfflineWindowCapturePlaceholder(
+        string processName,
+        string windowTitle,
+        int slotNumber,
+        bool captureCursor = false,
+        string? customName = null,
+        string? preferredSourceId = null);
     Task<SourceOperationResult> AddCameraSourceAsync(
         CameraDeviceInfo device,
         int slotNumber,
         CameraFormatOption? format = null,
         string? audioCaptureDeviceId = null,
-        bool flipHorizontal = false);
+        bool flipHorizontal = false,
+        string? customName = null,
+        string? preferredSourceId = null);
+    SourceOperationResult AddOfflineCameraPlaceholder(
+        string deviceId,
+        string displayName,
+        int slotNumber,
+        string? preferredFormatId = null,
+        string? audioCaptureDeviceId = null,
+        bool flipHorizontal = false,
+        string? customName = null,
+        string? preferredSourceId = null);
     void SetWindowCaptureCursor(string sourceId, bool captureCursor);
     bool GetWindowCaptureCursor(string sourceId);
     void SetCameraFlipHorizontal(string sourceId, bool flipHorizontal);
     bool GetCameraFlipHorizontal(string sourceId);
     string? GetCameraActualResolutionLabel(string sourceId);
     Task<SourceOperationResult> ReconnectCameraSourceAsync(string sourceId);
+    Task<SourceOperationResult> ReconnectWindowCaptureSourceAsync(string sourceId);
     bool IsSourceSignalLost(string sourceId);
     bool RemoveSource(string sourceId);
+
+    /// <summary>
+    /// Riporta PVW e PGM su SAFE SLATE e rilascia immediatamente tutte le sorgenti utente (texture D3D11, FFmpeg, WGC, Camera, Audio).
+    /// </summary>
+    void ClearUserSources();
+
+    /// <summary>
+    /// Restituisce metriche leggere di stabilità (RAM, handle OS, texture D3D11, frame drop, log).
+    /// </summary>
+    DiagnosticsSnapshot GetDiagnosticsSnapshot();
 
     /// <summary>
     /// Recupera la miniatura BGRA32 (320x180) generata per una sorgente utente.

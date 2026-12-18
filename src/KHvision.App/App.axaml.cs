@@ -1,15 +1,20 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using KHvision.App.ViewModels;
 using KHvision.App.Views;
 using KHvision.Engine.Audio;
+using KHvision.Engine.Diagnostics;
+using KHvision.Engine.Projects;
 using KHvision.Engine.Video;
 
 namespace KHvision.App;
 
 public partial class App : Application
 {
+    private RotatingFileLogger? _logger;
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -19,21 +24,60 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            _logger = new RotatingFileLogger();
+            RegisterGlobalExceptionHandlers(_logger);
+
+            string version = Assembly.GetExecutingAssembly()
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+                ?.InformationalVersion ?? "unknown";
+            _logger.Info("App", $"Avvio KHvision v{version} | OS={Environment.OSVersion} | .NET={Environment.Version}");
+
             var sourceProvider = new SystemSourceProvider();
-            var audioEngine = new WasapiAudioEngine();
-            var switcherEngine = new D3D11VideoCompositor(audioEngine);
+            var audioEngine = new WasapiAudioEngine(_logger);
+            var switcherEngine = new D3D11VideoCompositor(audioEngine, _logger);
+            var projectService = new JsonProjectService(_logger);
 
             var mainViewModel = new MainWindowViewModel(
                 sourceProvider,
                 switcherEngine,
-                audioEngine);
+                audioEngine,
+                projectService,
+                _logger);
 
             desktop.MainWindow = new MainWindow
             {
                 DataContext = mainViewModel
             };
+
+            desktop.Exit += (_, _) =>
+            {
+                _logger?.Info("App", "Chiusura pulita KHvision completata");
+                _logger?.Dispose();
+                _logger = null;
+            };
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void RegisterGlobalExceptionHandlers(RotatingFileLogger logger)
+    {
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception ex)
+            {
+                logger.Error("Unhandled", $"Eccezione non gestita (IsTerminating={args.IsTerminating})", ex);
+            }
+            else
+            {
+                logger.Error("Unhandled", $"Eccezione non gestita: {args.ExceptionObject} (IsTerminating={args.IsTerminating})");
+            }
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            logger.Error("UnhandledTask", "Eccezione asincrona non osservata intercettata", args.Exception);
+            args.SetObserved();
+        };
     }
 }

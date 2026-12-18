@@ -1,0 +1,205 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:KHvision.App.Views"
+        x:Class="KHvision.App.Views.MissingMediaDialog"
+        Title="KHvision — Verifica Integrità Media"
+        Width="780"
+        Height="490"
+        MinWidth="660"
+        MinHeight="380"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgMainBrush}">
+
+  <Grid RowDefinitions="38,Auto,Auto,*,48">
+
+    <!-- Header Dark Matte -->
+    <Border Grid.Row="0"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="12,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Border Width="7" Height="7" CornerRadius="1" Background="{StaticResource WarningAmberBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="FILE MEDIA MANCANTI — RELINK RAPIDO"
+                     FontSize="12"
+                     FontWeight="Bold"
+                     LetterSpacing="0.7"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <Border Grid.Column="1"
+                Background="{StaticResource WarningAmberBgBrush}"
+                BorderBrush="{StaticResource WarningAmberBrush}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="7,2"
+                VerticalAlignment="Center">
+          <TextBlock x:Name="SummaryBadgeText"
+                     Text="0 mancanti"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="9.5"
+                     FontWeight="Bold"
+                     Foreground="{StaticResource WarningAmberBrush}" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- Descrizione operativa -->
+    <TextBlock Grid.Row="1"
+               Margin="12,10,12,8"
+               Text="Uno o più file media del progetto sono stati spostati o rimossi. Ricollega il file dalla nuova posizione (verranno cercati automaticamente anche gli altri file nella stessa cartella) oppure salta gli elementi non necessari."
+               FontSize="11.5"
+               Foreground="{StaticResource TextSecondaryBrush}"
+               TextWrapping="Wrap" />
+
+    <!-- Banner suggerimento relink in blocco (visibile solo quando si trovano altri file nella cartella selezionata) -->
+    <Border x:Name="BulkRelinkBanner"
+            Grid.Row="2"
+            IsVisible="False"
+            Margin="12,0,12,8"
+            Background="{StaticResource PreviewGreenBgBrush}"
+            BorderBrush="{StaticResource PreviewGreenBrush}"
+            BorderThickness="1"
+            CornerRadius="2"
+            Padding="10,7">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="BulkRelinkText"
+                   Grid.Column="0"
+                   FontSize="11.5"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource PreviewGreenBrush}"
+                   TextWrapping="Wrap"
+                   VerticalAlignment="Center" />
+        <Button x:Name="BulkRelinkButton"
+                Grid.Column="1"
+                Classes="bc-btn-confirm"
+                Height="26"
+                Margin="12,0,0,0"
+                FontSize="11"
+                Content="Ricollega tutti"
+                Click="OnBulkRelinkClick" />
+      </Grid>
+    </Border>
+
+    <!-- Elenco file mancanti -->
+    <Border Grid.Row="3"
+            Margin="12,0,12,10"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="2">
+      <ScrollViewer VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl x:Name="MissingItemsControl" Margin="6">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="views:MissingMediaRowViewModel">
+              <Border Background="{StaticResource BgMainBrush}"
+                      BorderBrush="{StaticResource BorderSubtleBrush}"
+                      BorderThickness="1"
+                      CornerRadius="2"
+                      Padding="10,7"
+                      Margin="0,0,0,5">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+                  <!-- Badge tipo -->
+                  <Border Grid.Column="0"
+                          Background="{StaticResource BgSurfaceBrush}"
+                          BorderBrush="{StaticResource BorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="2"
+                          Padding="6,2"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding KindTag}"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="9.5"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimaryBrush}" />
+                  </Border>
+
+                  <!-- Nome sorgente + percorso -->
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding SourceName}"
+                               FontSize="11.5"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding DisplayPath}"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="10"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding DisplayPath}" />
+                  </StackPanel>
+
+                  <!-- Stato -->
+                  <Border Grid.Column="2"
+                          Classes="bc-relink-status"
+                          Classes.is-relinked="{Binding IsRelinked}"
+                          Classes.is-skipped="{Binding IsSkipped}"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding StatusLabel}"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="9.5"
+                               FontWeight="Bold" />
+                  </Border>
+
+                  <!-- Azioni Ricollega / Salta -->
+                  <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Classes="bc-btn"
+                            Height="25"
+                            Padding="9,0"
+                            FontSize="10.5"
+                            Content="Ricollega..."
+                            Tag="{Binding}"
+                            Click="OnRelinkRowClick" />
+                    <Button Classes="bc-btn"
+                            Height="25"
+                            Padding="8,0"
+                            FontSize="10.5"
+                            Content="Salta"
+                            Tag="{Binding}"
+                            Click="OnSkipRowClick" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+
+    <!-- Footer -->
+    <Border Grid.Row="4"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="12,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="FooterHintText"
+                   Grid.Column="0"
+                   FontSize="10.5"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   VerticalAlignment="Center" />
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="bc-btn"
+                  Height="28"
+                  MinWidth="90"
+                  FontSize="11.5"
+                  Content="Annulla"
+                  IsCancel="True"
+                  Click="OnCancelClick" />
+          <Button Classes="bc-btn-confirm"
+                  Height="28"
+                  MinWidth="136"
+                  FontSize="11.5"
+                  Content="Carica Progetto"
+                  IsDefault="True"
+                  Click="OnConfirmClick" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+  </Grid>
+</Window>

@@ -5,7 +5,7 @@
         xmlns:controls="using:KHvision.App.Controls"
         x:Class="KHvision.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="KHvision — Broadcast Control"
+        Title="{Binding WindowTitle}"
         Width="1360"
         Height="752"
         MinWidth="1180"
@@ -25,8 +25,8 @@
             Padding="12,0">
       <Grid ColumnDefinitions="Auto,*,Auto">
 
-        <!-- Brand minimale + versione -->
-        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+        <!-- Brand minimale + versione + Comandi Progetto (.khv.json) -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="7">
           <Border Width="8" Height="8" CornerRadius="1" Background="{StaticResource ProgramRedBrush}" VerticalAlignment="Center" />
           <TextBlock Text="KHvision"
                      FontSize="15"
@@ -45,7 +45,46 @@
                        FontSize="10"
                        Foreground="{StaticResource TextSecondaryBrush}" />
           </Border>
+
+          <Border Width="1" Height="20" Background="{StaticResource BorderBrush}" Margin="4,0" />
+
+          <Button Classes="bc-topbar-btn"
+                  Content="NUOVO"
+                  ToolTip.Tip="Nuovo progetto pulito (Ctrl+N)"
+                  Command="{Binding RequestNewProjectCommand}" />
+          <Button Classes="bc-topbar-btn"
+                  Content="APRI"
+                  ToolTip.Tip="Apri progetto .khv.json (Ctrl+O)"
+                  Command="{Binding RequestOpenProjectCommand}" />
+          <Button Classes="bc-topbar-btn"
+                  Classes.is-dirty="{Binding IsDirty}"
+                  Content="SALVA"
+                  ToolTip.Tip="Salva progetto corrente (Ctrl+S)"
+                  Command="{Binding RequestSaveProjectCommand}" />
+          <Button Classes="bc-topbar-btn"
+                  Content="SALVA COME"
+                  ToolTip.Tip="Salva progetto con nuovo nome (Ctrl+Shift+S)"
+                  Command="{Binding RequestSaveProjectAsCommand}" />
         </StackPanel>
+
+        <!-- Nome progetto attivo (+ asterisco se modificato) -->
+        <Border Grid.Column="1"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Center"
+                Margin="12,0"
+                Background="{StaticResource BgMainBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="8,2">
+          <TextBlock Text="{Binding ProjectTitleBadge}"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="10.5"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     TextTrimming="CharacterEllipsis"
+                     MaxWidth="240"
+                     ToolTip.Tip="{Binding CurrentProjectPath}" />
+        </Border>
 
         <!-- Controlli Monitor Output + OUTPUT LIVE -->
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
@@ -57,7 +96,7 @@
                      VerticalAlignment="Center" />
 
           <ComboBox Classes="bc-combo"
-                    Width="270"
+                    Width="235"
                     ItemsSource="{Binding AvailableMonitors}"
                     SelectedItem="{Binding SelectedMonitor}">
             <ComboBox.ItemTemplate>
@@ -455,7 +494,7 @@
                   Classes="deck-panel"
                   Padding="8,0"
                   IsVisible="{Binding HasActiveWindowCaptureBar}">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto">
               <!-- Bus badge (PGM rosso / PVW verde) -->
               <Border Grid.Column="0"
                       Classes="bc-transport-bus is-active"
@@ -515,7 +554,18 @@
                             ToolTip.Tip="Mostra o nascondi il puntatore del mouse nella cattura finestra"
                             IsEnabled="{Binding CanToggleWindowCaptureCursor}"
                             IsChecked="{Binding WindowCaptureCursorEnabled, Mode=TwoWay}"
+                            Margin="0,0,6,0"
                             VerticalAlignment="Center" />
+
+              <!-- Pulsante RICONNETTI per finestre chiuse / placeholder offline -->
+              <Button Grid.Column="5"
+                      Classes="bc-reconnect-btn"
+                      Classes.is-lost="{Binding IsWindowCaptureSignalLost}"
+                      Content="{Binding WindowCaptureReconnectLabel}"
+                      ToolTip.Tip="Cerca la finestra aperta e riconnette la cattura WGC in-place"
+                      IsEnabled="{Binding CanReconnectWindowCapture}"
+                      Command="{Binding ReconnectActiveWindowCaptureCommand}"
+                      VerticalAlignment="Center" />
             </Grid>
           </Border>
 
@@ -1023,7 +1073,7 @@
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="0,1,0,0"
             Padding="10,0">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <Border Width="6" Height="6" CornerRadius="1" Background="{StaticResource PreviewGreenBrush}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding TelemetryStatusText}"
@@ -1034,9 +1084,10 @@
         </StackPanel>
 
         <TextBlock Grid.Column="1"
+                   Classes="bc-status-msg"
+                   Classes.is-warning="{Binding IsStatusWarning}"
                    Text="{Binding StatusMessage}"
                    FontSize="10.5"
-                   Foreground="{StaticResource TextSecondaryBrush}"
                    TextTrimming="CharacterEllipsis"
                    Margin="18,0"
                    VerticalAlignment="Center" />
@@ -1046,10 +1097,18 @@
                    FontFamily="{StaticResource MonoFont}"
                    FontSize="10.5"
                    Foreground="{StaticResource TextSecondaryBrush}"
-                   Margin="0,0,14,0"
+                   Margin="0,0,12,0"
                    VerticalAlignment="Center" />
 
-        <TextBlock Grid.Column="3"
+        <Button Grid.Column="3"
+                Classes="bc-status-btn"
+                Content="LOG / DIAG"
+                ToolTip.Tip="Apri pannello diagnostica (RAM, Handle OS, Texture D3D11, cartella logs)"
+                Margin="0,0,12,0"
+                VerticalAlignment="Center"
+                Command="{Binding RequestOpenDiagnosticsCommand}" />
+
+        <TextBlock Grid.Column="4"
                    Text="{Binding ClockText}"
                    FontFamily="{StaticResource MonoFont}"
                    FontSize="10.5"

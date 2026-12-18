@@ -22,9 +22,13 @@ public sealed record InputSource
     public int SourceWidth { get; init; } = 1920;
     public int SourceHeight { get; init; } = 1080;
     public nint? WindowHandle { get; init; }
+    public string? WindowProcessName { get; init; }
+    public string? WindowTitle { get; init; }
     public bool CaptureCursor { get; init; }
     public bool IsSignalLost { get; init; }
+    public bool IsOfflinePlaceholder { get; init; }
     public string? DeviceId { get; init; }
+    public string? CameraDisplayName { get; init; }
     public string? PreferredFormatId { get; init; }
     public string? AudioCaptureDeviceId { get; init; }
     public bool FlipHorizontal { get; init; }

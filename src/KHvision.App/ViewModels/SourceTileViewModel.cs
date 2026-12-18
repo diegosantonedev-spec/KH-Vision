@@ -56,7 +56,16 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
         }
     }
 
-    public InputSource Source { get; }
+    public InputSource Source { get; private set; }
+
+    public void UpdateSource(InputSource updated)
+    {
+        Source = updated;
+        IsSignalLost = updated.IsSignalLost;
+        OnPropertyChanged(nameof(Source));
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(SlotIndexLabel));
+    }
 
     public string SlotIndexLabel => Source.SlotNumber.ToString("D2", CultureInfo.InvariantCulture);
     public string Name => Source.Name;
