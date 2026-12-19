@@ -19,6 +19,7 @@
   <ItemGroup>
     <AvaloniaResource Include="..\..\assets\branding\windows_app_icon.png" Link="Assets\branding\windows_app_icon.png" />
     <AvaloniaResource Include="..\..\assets\branding\logo_white_trimmed.png" Link="Assets\branding\logo_white_trimmed.png" />
+    <AvaloniaResource Include="..\..\assets\media\safe_slate.jpg" Link="Assets\media\safe_slate.jpg" />
   </ItemGroup>
 
   <ItemGroup>

@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\..\assets\branding\logo_white_trimmed.png" LogicalName="KHvision.Engine.Assets.logo_white_trimmed.png" />
+    <EmbeddedResource Include="..\..\assets\media\safe_slate.jpg" LogicalName="KHvision.Engine.Assets.safe_slate.jpg" />
   </ItemGroup>
 
   <ItemGroup>

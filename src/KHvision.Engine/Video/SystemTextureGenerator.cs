@@ -16,11 +16,19 @@ public static class SystemTextureGenerator
     public const int Width = 1920;
     public const int Height = 1080;
     private const string OfficialLogoResourceName = "KHvision.Engine.Assets.logo_white_trimmed.png";
+    private const string SafeSlateResourceName = "KHvision.Engine.Assets.safe_slate.jpg";
 
     public static (ID3D11Texture2D Texture, ID3D11ShaderResourceView Srv) CreateSafeSlateTexture(ID3D11Device device)
     {
-        byte[] pixels = GenerateSafeSlatePixels();
-        return UploadImmutableBgraTexture(device, pixels, Width, Height);
+        if (TryLoadEmbeddedImageAsBgra(SafeSlateResourceName, out byte[] bgraPixels, out int imgW, out int imgH))
+        {
+            return UploadImmutableBgraTexture(device, bgraPixels, imgW, imgH);
+        }
+
+        // Fallback minimale se la risorsa immagine mancasse
+        byte[] fallback = new byte[Width * Height * 4];
+        FillRect(fallback, 0, 0, Width, Height, 0x0B, 0x0C, 0x0E);
+        return UploadImmutableBgraTexture(device, fallback, Width, Height);
     }
 
     public static (ID3D11Texture2D Texture, ID3D11ShaderResourceView Srv) CreateTestBarsTexture(ID3D11Device device)
@@ -93,164 +101,46 @@ public static class SystemTextureGenerator
         }
     }
 
-    private static byte[] GenerateSafeSlatePixels()
+    private static bool TryLoadEmbeddedImageAsBgra(string resourceName, out byte[] bgraPixels, out int width, out int height)
     {
-        byte[] buffer = new byte[Width * Height * 4];
+        bgraPixels = [];
+        width = 0;
+        height = 0;
 
-        // Sfondo antracite profondo #0B0C0E con vignettatura radiale appena percettibile (pronto per proiettori e LED wall)
-        double halfW = Width * 0.5;
-        double halfH = Height * 0.5;
-        for (int y = 0; y < Height; y++)
+        try
         {
-            double ny = (y - halfH) / halfH;
-            double ny2 = ny * ny;
-            int rowOff = y * Width * 4;
-
-            for (int x = 0; x < Width; x++)
+            using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName);
+            if (stream is null)
             {
-                double nx = (x - halfW) / halfW;
-                double distSq = Math.Min(1.6, nx * nx + ny2);
-                // Centro leggermente sollevato (#111317) -> bordo #090A0C, centro medio #0B0C0E
-                double lift = Math.Max(0.0, 1.0 - distSq * 0.62);
-                byte r = (byte)Math.Clamp((int)Math.Round(9.0 + lift * 7.5), 0, 255);
-                byte g = (byte)Math.Clamp((int)Math.Round(10.0 + lift * 8.0), 0, 255);
-                byte b = (byte)Math.Clamp((int)Math.Round(12.0 + lift * 9.5), 0, 255);
-
-                int idx = rowOff + x * 4;
-                buffer[idx] = b;
-                buffer[idx + 1] = g;
-                buffer[idx + 2] = r;
-                buffer[idx + 3] = 255;
-            }
-        }
-
-        // Logo ufficiale KH Vision centrato (~28% della larghezza 1080p, opaco ed elegante, zero scritte di debug)
-        if (TryLoadOfficialWhiteLogoRgba(out byte[] logoRgba, out int logoW, out int logoH))
-        {
-            int targetW = (int)Math.Round(Width * 0.28); // ~538px
-            int targetH = Math.Max(1, (int)Math.Round(targetW * (logoH / (double)logoW)));
-            int dstX = (Width - targetW) / 2;
-            int dstY = (Height - targetH) / 2;
-
-            BlitRgbaAreaDownsampledToBgra(
-                logoRgba,
-                logoW,
-                logoH,
-                buffer,
-                Width,
-                Height,
-                dstX,
-                dstY,
-                targetW,
-                targetH,
-                opacity: 0.90);
-        }
-        else
-        {
-            // Fallback sobrio se la risorsa embedded non fosse disponibile
-            DrawCenteredText(buffer, "KH VISION", Width / 2, 504, pixelScale: 10, letterSpacing: 20, 0xE6, 0xE8, 0xEC);
-        }
-
-        return buffer;
-    }
-
-    /// <summary>
-    /// Campionamento area-averaging di alta qualità (zero aliasing/scaling grezzo) da RGBA32 straight
-    /// verso buffer BGRA32 opaco, preservando i bordi anti-aliased del logo bianco.
-    /// </summary>
-    private static void BlitRgbaAreaDownsampledToBgra(
-        byte[] srcRgba,
-        int srcW,
-        int srcH,
-        byte[] dstBgra,
-        int dstW,
-        int dstH,
-        int dstX,
-        int dstY,
-        int targetW,
-        int targetH,
-        double opacity)
-    {
-        double scaleX = srcW / (double)targetW;
-        double scaleY = srcH / (double)targetH;
-
-        for (int dy = 0; dy < targetH; dy++)
-        {
-            int py = dstY + dy;
-            if ((uint)py >= (uint)dstH)
-            {
-                continue;
+                return false;
             }
 
-            double sy0 = dy * scaleY;
-            double sy1 = (dy + 1) * scaleY;
-            int iy0 = Math.Clamp((int)Math.Floor(sy0), 0, srcH - 1);
-            int iy1 = Math.Clamp((int)Math.Ceiling(sy1) - 1, iy0, srcH - 1);
-
-            for (int dx = 0; dx < targetW; dx++)
+            ImageResult decoded = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
+            if (decoded.Width <= 0 || decoded.Height <= 0 || decoded.Data is null || decoded.Data.Length < decoded.Width * decoded.Height * 4)
             {
-                int px = dstX + dx;
-                if ((uint)px >= (uint)dstW)
-                {
-                    continue;
-                }
-
-                double sx0 = dx * scaleX;
-                double sx1 = (dx + 1) * scaleX;
-                int ix0 = Math.Clamp((int)Math.Floor(sx0), 0, srcW - 1);
-                int ix1 = Math.Clamp((int)Math.Ceiling(sx1) - 1, ix0, srcW - 1);
-
-                double sumR = 0.0;
-                double sumG = 0.0;
-                double sumB = 0.0;
-                double sumA = 0.0;
-                double totalW = 0.0;
-
-                for (int sy = iy0; sy <= iy1; sy++)
-                {
-                    double wy = Math.Min(sy1, sy + 1.0) - Math.Max(sy0, sy);
-                    if (wy <= 0.0)
-                    {
-                        continue;
-                    }
-
-                    int sRow = sy * srcW * 4;
-                    for (int sx = ix0; sx <= ix1; sx++)
-                    {
-                        double wx = Math.Min(sx1, sx + 1.0) - Math.Max(sx0, sx);
-                        if (wx <= 0.0)
-                        {
-                            continue;
-                        }
-
-                        double w = wx * wy;
-                        int si = sRow + sx * 4;
-                        double a = srcRgba[si + 3] / 255.0;
-                        sumR += srcRgba[si] * a * w;
-                        sumG += srcRgba[si + 1] * a * w;
-                        sumB += srcRgba[si + 2] * a * w;
-                        sumA += a * w;
-                        totalW += w;
-                    }
-                }
-
-                if (totalW <= 0.0 || sumA <= 0.0001)
-                {
-                    continue;
-                }
-
-                double alpha = Math.Clamp((sumA / totalW) * opacity, 0.0, 1.0);
-                double srcR = Math.Clamp(sumR / sumA, 0.0, 255.0);
-                double srcG = Math.Clamp(sumG / sumA, 0.0, 255.0);
-                double srcB = Math.Clamp(sumB / sumA, 0.0, 255.0);
-
-                int di = (py * dstW + px) * 4;
-                double invA = 1.0 - alpha;
-                dstBgra[di] = (byte)Math.Clamp((int)Math.Round(srcB * alpha + dstBgra[di] * invA), 0, 255);
-                dstBgra[di + 1] = (byte)Math.Clamp((int)Math.Round(srcG * alpha + dstBgra[di + 1] * invA), 0, 255);
-                dstBgra[di + 2] = (byte)Math.Clamp((int)Math.Round(srcR * alpha + dstBgra[di + 2] * invA), 0, 255);
-                dstBgra[di + 3] = 255;
+                return false;
             }
+
+            int byteCount = decoded.Width * decoded.Height * 4;
+            byte[] bgra = new byte[byteCount];
+            byte[] rgba = decoded.Data;
+
+            for (int i = 0; i < byteCount; i += 4)
+            {
+                bgra[i] = rgba[i + 2];     // B
+                bgra[i + 1] = rgba[i + 1]; // G
+                bgra[i + 2] = rgba[i];     // R
+                bgra[i + 3] = rgba[i + 3]; // A
+            }
+
+            bgraPixels = bgra;
+            width = decoded.Width;
+            height = decoded.Height;
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 

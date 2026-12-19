@@ -134,59 +134,21 @@ public sealed class BroadcastVideoSurface : Control
 
     private void DrawSafeSlateThumbnail(DrawingContext context, Rect frame, InputSource source)
     {
-        context.FillRectangle(SlateBgBrush, frame);
-
-        Bitmap? logo = BrandingAssets.LogoWhiteBitmap;
-        if (logo is not null && logo.PixelSize.Width > 0 && logo.PixelSize.Height > 0)
+        Bitmap? slate = BrandingAssets.SafeSlateBitmap;
+        if (slate is not null && slate.PixelSize.Width > 0 && slate.PixelSize.Height > 0)
         {
-            double targetW = frame.Width * 0.44;
-            double targetH = targetW * (logo.PixelSize.Height / (double)logo.PixelSize.Width);
-            if (targetH > frame.Height * 0.42)
-            {
-                targetH = frame.Height * 0.42;
-                targetW = targetH * (logo.PixelSize.Width / (double)logo.PixelSize.Height);
-            }
-
-            var dst = new Rect(
-                frame.Center.X - targetW * 0.5,
-                frame.Center.Y - targetH * 0.5,
-                targetW,
-                targetH);
-            var src = new Rect(0, 0, logo.PixelSize.Width, logo.PixelSize.Height);
-
-            using (context.PushOpacity(0.90))
-            {
-                context.DrawImage(logo, src, dst);
-            }
-
+            var src = new Rect(0, 0, slate.PixelSize.Width, slate.PixelSize.Height);
+            context.DrawImage(slate, src, frame);
             return;
         }
 
-        double lineW = frame.Width * 0.22;
-        double centerX = frame.Center.X;
-        double centerY = frame.Center.Y;
-        var rulePen = new Pen(SlateAccentBrush, 1.0);
-
-        DrawCenteredText(
-            context,
-            "KH VISION",
-            centerX,
-            centerY - frame.Height * 0.09,
-            Math.Clamp(frame.Height * 0.14, 9, 18),
-            UiBoldTypeface,
-            TextPrimaryBrush);
-
-        context.DrawLine(
-            rulePen,
-            new Point(centerX - lineW * 0.5, centerY + frame.Height * 0.04),
-            new Point(centerX + lineW * 0.5, centerY + frame.Height * 0.04));
-
+        context.FillRectangle(SlateBgBrush, frame);
         DrawCenteredText(
             context,
             source.ShortTag,
-            centerX,
-            centerY + frame.Height * 0.16,
-            Math.Clamp(frame.Height * 0.10, 8, 12),
+            frame.Center.X,
+            frame.Center.Y,
+            Math.Clamp(frame.Height * 0.14, 9, 16),
             MonoTypeface,
             TextMutedBrush);
     }
