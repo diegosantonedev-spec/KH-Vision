@@ -125,6 +125,9 @@ public interface IVideoSwitcherEngine : IDisposable
     Task<SourceOperationResult> ReconnectCameraSourceAsync(string sourceId);
     Task<SourceOperationResult> ReconnectWindowCaptureSourceAsync(string sourceId);
     bool IsSourceSignalLost(string sourceId);
+    bool RenameSource(string sourceId, string newName);
+    void UpdateSourceSlotNumber(string sourceId, int slotNumber);
+    void SetSourceInputGainDb(string sourceId, double gainDb);
     bool RemoveSource(string sourceId);
 
     /// <summary>

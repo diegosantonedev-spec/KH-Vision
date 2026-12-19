@@ -8,5 +8,6 @@ public enum ProjectSourceKind
     Image = 0,
     Video = 1,
     WindowCapture = 2,
-    Camera = 3
+    Camera = 3,
+    Audio = 4
 }

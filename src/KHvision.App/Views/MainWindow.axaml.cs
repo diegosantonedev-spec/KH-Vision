@@ -27,6 +27,11 @@ public partial class MainWindow : Window
         Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.m4v", "*.avi"]
     };
 
+    private static readonly FilePickerFileType AudioFileFilter = new("Audio / Musica (MP3, WAV, AAC, FLAC)")
+    {
+        Patterns = ["*.mp3", "*.wav", "*.aac", "*.m4a", "*.flac", "*.ogg", "*.wma"]
+    };
+
     private static readonly FilePickerFileType ProjectFileFilter = new("Progetto KHvision (*.khv.json)")
     {
         Patterns = ["*.khv.json"]
@@ -72,8 +77,11 @@ public partial class MainWindow : Window
             _boundViewModel.OutputLiveStateChanged -= OnOutputLiveStateChanged;
             _boundViewModel.AddImageFileRequested -= OnAddImageFileRequested;
             _boundViewModel.AddVideoFileRequested -= OnAddVideoFileRequested;
+            _boundViewModel.AddAudioFilesRequested -= OnAddAudioFilesRequested;
             _boundViewModel.AddWindowCaptureRequested -= OnAddWindowCaptureRequested;
             _boundViewModel.AddCameraRequested -= OnAddCameraRequested;
+            _boundViewModel.RenameSourceRequested -= OnRenameSourceRequested;
+            _boundViewModel.KhTimerPresetImportConflictRequested -= OnKhTimerPresetImportConflictRequested;
             _boundViewModel.NewProjectRequested -= OnNewProjectRequested;
             _boundViewModel.OpenProjectRequested -= OnOpenProjectRequested;
             _boundViewModel.SaveProjectRequested -= OnSaveProjectRequested;
@@ -92,8 +100,11 @@ public partial class MainWindow : Window
             _boundViewModel.OutputLiveStateChanged += OnOutputLiveStateChanged;
             _boundViewModel.AddImageFileRequested += OnAddImageFileRequested;
             _boundViewModel.AddVideoFileRequested += OnAddVideoFileRequested;
+            _boundViewModel.AddAudioFilesRequested += OnAddAudioFilesRequested;
             _boundViewModel.AddWindowCaptureRequested += OnAddWindowCaptureRequested;
             _boundViewModel.AddCameraRequested += OnAddCameraRequested;
+            _boundViewModel.RenameSourceRequested += OnRenameSourceRequested;
+            _boundViewModel.KhTimerPresetImportConflictRequested += OnKhTimerPresetImportConflictRequested;
             _boundViewModel.NewProjectRequested += OnNewProjectRequested;
             _boundViewModel.OpenProjectRequested += OnOpenProjectRequested;
             _boundViewModel.SaveProjectRequested += OnSaveProjectRequested;
@@ -618,6 +629,83 @@ public partial class MainWindow : Window
         {
             _boundViewModel.ImportVideoFromFile(path);
         }
+    }
+
+    private async void OnAddAudioFilesRequested()
+    {
+        if (_boundViewModel is null || StorageProvider is null)
+        {
+            return;
+        }
+
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Seleziona file audio (MP3 / WAV / AAC / FLAC)",
+            AllowMultiple = true,
+            FileTypeFilter = [AudioFileFilter]
+        });
+
+        var localPaths = files
+            .Select(f => f.TryGetLocalPath())
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Cast<string>()
+            .ToList();
+
+        if (localPaths.Count > 0)
+        {
+            _boundViewModel.ImportAudioFiles(localPaths);
+        }
+    }
+
+    private async void OnRenameSourceRequested(string sourceId, string currentName)
+    {
+        if (_boundViewModel is null)
+        {
+            return;
+        }
+
+        var dialog = new RenameSourceDialog(currentName);
+        string? newName = await dialog.ShowDialog<string?>(this);
+        if (!string.IsNullOrWhiteSpace(newName))
+        {
+            _boundViewModel.ApplyRenameSource(sourceId, newName);
+        }
+    }
+
+    private async void OnKhTimerPresetImportConflictRequested(
+        IReadOnlyList<DskPresetItem> candidates,
+        int newCount,
+        int duplicateCount)
+    {
+        if (_boundViewModel is null)
+        {
+            return;
+        }
+
+        var dialog = new KhTimerImportModeDialog(newCount, duplicateCount);
+        KhTimerPresetImportMode choice = await dialog.ShowDialog<KhTimerPresetImportMode>(this);
+
+        if (choice == KhTimerPresetImportMode.AddNewOnly)
+        {
+            _boundViewModel.ApplyKhTimerPresetImport(candidates, replaceExisting: false);
+        }
+        else if (choice == KhTimerPresetImportMode.ReplaceExisting)
+        {
+            _boundViewModel.ApplyKhTimerPresetImport(candidates, replaceExisting: true);
+        }
+    }
+
+    private void OnContextualSourceNameDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (_boundViewModel is not null && _boundViewModel.CanRenameActiveContextualSource)
+        {
+            _boundViewModel.RequestRenameContextualSourceCommand.Execute(null);
+        }
+    }
+
+    private void OnContextualGainDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        _boundViewModel?.ResetContextualSourceGainCommand.Execute(null);
     }
 
     private async void OnAddWindowCaptureRequested()

@@ -21,6 +21,7 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
 
     private readonly AudioBusType _busType;
     private readonly ConcurrentDictionary<string, IAudioSourceFeed> _feeds;
+    private readonly ConcurrentDictionary<string, float> _sourceInputGains = new(StringComparer.Ordinal);
     private readonly IAudioSourceFeed _silenceFeed;
     private readonly MasterSafetyLimiter? _safetyLimiter;
     private readonly AudioBusMeter _meter;
@@ -31,19 +32,27 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
     private bool _isMuted;
     private bool _audioFollowsVideo = true;
     private bool _isTestToneEnabled;
+    private bool _bgmFollowsFtb = true;
     private AudioSwitcherSyncState _switcherState;
     private string? _lockedSourceId;
+    private FFmpegAudioOnlySource[] _bgmTracksSnapshot = [];
 
     // Stato DSP continuo del thread audio (solo dal callback Read())
     private float _currentBusGain = AudioGainCurve.NormalizedToLinearGain(0.75);
     private float _currentFtbGain = 1.0f;
+    private float _currentBgmMuteGain = 1.0f;
+    private float _currentBgmFtbGain = 1.0f;
+    private float _currentPrimaryInputGain = 1.0f;
+    private float _currentOutgoingInputGain = 1.0f;
     private float _currentCrossfadeMix = 1.0f;
     private string? _lastPrimarySourceId;
+    private string? _lastOutgoingSourceId;
     private float _cutFadeInGain = 1.0f;
 
     // Scratch buffer preallocati (zero allocazioni a regime nel callback audio)
     private float[] _scratchA = new float[8192];
     private float[] _scratchB = new float[8192];
+    private float[] _scratchBgm = new float[8192];
 
     public BroadcastBusSampleProvider(
         AudioBusType busType,
@@ -70,6 +79,43 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
     public void UnregisterFeed(string sourceId)
     {
         _feeds.TryRemove(sourceId, out _);
+        _sourceInputGains.TryRemove(sourceId, out _);
+    }
+
+    public void SetSourceInputGainDb(string sourceId, double gainDb)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId))
+        {
+            return;
+        }
+
+        double clamped = Math.Clamp(gainDb, -24.0, 12.0);
+        float linear = (float)AudioGainCurve.DbToLinear(clamped);
+        _sourceInputGains[sourceId] = linear;
+    }
+
+    public void SetBgmTracksSnapshot(FFmpegAudioOnlySource[] snapshot)
+    {
+        Volatile.Write(ref _bgmTracksSnapshot, snapshot);
+    }
+
+    public void SetBgmFollowsFtb(bool enabled)
+    {
+        lock (_paramLock)
+        {
+            _bgmFollowsFtb = enabled;
+        }
+    }
+
+    /// <summary>
+    /// Attende il completamento di un eventuale callback Read() in corso prima di liberare una traccia BGM rimossa.
+    /// </summary>
+    public void WaitAudioCallbackBarrier()
+    {
+        lock (_readLock)
+        {
+            // Barriera deterministica: garantisce che nessun thread audio stia più usando lo snapshot precedente.
+        }
     }
 
     public void UpdateBusControls(double normalizedVolume, bool isMuted, bool audioFollowsVideo)
@@ -135,19 +181,24 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
             int newSize = Math.Max(count, _scratchA.Length * 2);
             _scratchA = new float[newSize];
             _scratchB = new float[newSize];
+            _scratchBgm = new float[newSize];
         }
 
         float targetBusGain;
+        bool isMuted;
         bool afv;
         bool toneEnabled;
+        bool bgmFollowsFtb;
         AudioSwitcherSyncState sw;
         string? lockedId;
 
         lock (_paramLock)
         {
+            isMuted = _isMuted;
             targetBusGain = _isMuted ? 0.0f : _targetLinearGain;
             afv = _audioFollowsVideo;
             toneEnabled = _isTestToneEnabled;
+            bgmFollowsFtb = _bgmFollowsFtb;
             sw = _switcherState;
             lockedId = _lockedSourceId;
         }
@@ -156,9 +207,14 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
         string? outgoingId = null;
         float targetMix = 1.0f;
         float targetFtbGain = 1.0f;
+        float targetBgmFtbGain = 1.0f;
+        float targetBgmMuteGain = isMuted ? 0.0f : 1.0f;
 
         if (_busType == AudioBusType.Program)
         {
+            float videoFtbGain = (float)Math.Clamp(1.0 - sw.FadeToBlackAmount, 0.0, 1.0);
+            targetBgmFtbGain = bgmFollowsFtb ? videoFtbGain : 1.0f;
+
             if (afv)
             {
                 primaryId = sw.ProgramSourceId;
@@ -169,7 +225,7 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
                 }
 
                 // Quando FTB è attivo sul Program con AFV ON, sfuma l'audio a silenzio puro in sincronia col nero
-                targetFtbGain = (float)Math.Clamp(1.0 - sw.FadeToBlackAmount, 0.0, 1.0);
+                targetFtbGain = videoFtbGain;
             }
             else
             {
@@ -182,16 +238,26 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
             // Bus PVW (Cue): ascolta sempre la sorgente in Preview (o sorgente bloccata se AFV OFF)
             primaryId = afv ? sw.PreviewSourceId : (lockedId ?? sw.PreviewSourceId);
             targetFtbGain = 1.0f;
+            targetBgmFtbGain = 1.0f;
         }
+
+        float targetPrimaryInputGain = ResolveSourceInputGain(primaryId);
+        float targetOutgoingInputGain = 1.0f;
 
         // Rileva CUT istantaneo (cambio sorgente senza crossfade) per applicare micro-rampa 10ms anti-click
         if (outgoingId is null && !string.Equals(primaryId, _lastPrimarySourceId, StringComparison.Ordinal))
         {
             _cutFadeInGain = 0.0f;
+            _currentPrimaryInputGain = targetPrimaryInputGain;
             _lastPrimarySourceId = primaryId;
         }
         else if (outgoingId is not null)
         {
+            if (!string.Equals(primaryId, _lastPrimarySourceId, StringComparison.Ordinal))
+            {
+                _currentPrimaryInputGain = targetPrimaryInputGain;
+            }
+
             _lastPrimarySourceId = primaryId;
             _cutFadeInGain = 1.0f;
         }
@@ -202,12 +268,20 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
         bool isCrossfading = outgoingId is not null && !string.Equals(outgoingId, primaryId, StringComparison.Ordinal);
         if (isCrossfading)
         {
+            targetOutgoingInputGain = ResolveSourceInputGain(outgoingId);
+            if (!string.Equals(outgoingId, _lastOutgoingSourceId, StringComparison.Ordinal))
+            {
+                _currentOutgoingInputGain = targetOutgoingInputGain;
+                _lastOutgoingSourceId = outgoingId;
+            }
+
             IAudioSourceFeed outgoingFeed = ResolveFeed(outgoingId);
             outgoingFeed.ReadSamples(_scratchB, 0, count, EngineSampleRate, toneEnabled);
         }
         else
         {
             _currentCrossfadeMix = 1.0f;
+            _lastOutgoingSourceId = null;
         }
 
         int frames = count / 2;
@@ -216,9 +290,13 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
 
         for (int i = 0; i < frames; i++)
         {
-            _currentBusGain = StepToward(_currentBusGain, targetBusGain, gainStep * Math.Max(1.0f, targetBusGain));
+            _currentBusGain = StepToward(_currentBusGain, targetBusGain, gainStep * MathF.Max(1.0f, targetBusGain));
             _currentFtbGain = StepToward(_currentFtbGain, targetFtbGain, gainStep);
             _cutFadeInGain = StepToward(_cutFadeInGain, 1.0f, gainStep);
+            _currentPrimaryInputGain = StepToward(
+                _currentPrimaryInputGain,
+                targetPrimaryInputGain,
+                gainStep * MathF.Max(1.0f, targetPrimaryInputGain));
 
             int sIdx = i * 2;
             float left;
@@ -226,23 +304,82 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
 
             if (isCrossfading)
             {
+                _currentOutgoingInputGain = StepToward(
+                    _currentOutgoingInputGain,
+                    targetOutgoingInputGain,
+                    gainStep * MathF.Max(1.0f, targetOutgoingInputGain));
                 _currentCrossfadeMix = StepToward(_currentCrossfadeMix, targetMix, mixStep);
-                float inGain = _currentCrossfadeMix;
-                float outGain = 1.0f - inGain;
+                float inGain = _currentCrossfadeMix * _currentPrimaryInputGain;
+                float outGain = (1.0f - _currentCrossfadeMix) * _currentOutgoingInputGain;
 
                 left = _scratchB[sIdx] * outGain + _scratchA[sIdx] * inGain;
                 right = _scratchB[sIdx + 1] * outGain + _scratchA[sIdx + 1] * inGain;
             }
             else
             {
-                left = _scratchA[sIdx] * _cutFadeInGain;
-                right = _scratchA[sIdx + 1] * _cutFadeInGain;
+                float primGain = _cutFadeInGain * _currentPrimaryInputGain;
+                left = _scratchA[sIdx] * primGain;
+                right = _scratchA[sIdx + 1] * primGain;
             }
 
             float totalGain = _currentBusGain * _currentFtbGain;
             int outIdx = offset + sIdx;
             buffer[outIdx] = left * totalGain;
             buffer[outIdx + 1] = right * totalGain;
+        }
+
+        // Bus Dedicato BGM / Audio Player: sommato PRIMA del MasterSafetyLimiter e PRIMA del VU Meter
+        FFmpegAudioOnlySource[] bgmTracks = Volatile.Read(ref _bgmTracksSnapshot);
+        if (bgmTracks.Length > 0)
+        {
+            bool isProgramBus = _busType == AudioBusType.Program;
+            bool anyBgmSignal = false;
+
+            for (int t = 0; t < bgmTracks.Length; t++)
+            {
+                var track = bgmTracks[t];
+                if (track.ReadProcessedSamples(isProgramBus, _scratchBgm, 0, count, EngineSampleRate))
+                {
+                    if (!anyBgmSignal)
+                    {
+                        anyBgmSignal = true;
+                        // Copia la prima traccia attiva in _scratchA (riuso zero-allocazioni) per somma pulita
+                        Array.Copy(_scratchBgm, 0, _scratchA, 0, count);
+                    }
+                    else
+                    {
+                        for (int s = 0; s < count; s++)
+                        {
+                            _scratchA[s] += _scratchBgm[s];
+                        }
+                    }
+                }
+            }
+
+            if (anyBgmSignal)
+            {
+                for (int i = 0; i < frames; i++)
+                {
+                    _currentBgmMuteGain = StepToward(_currentBgmMuteGain, targetBgmMuteGain, gainStep);
+                    _currentBgmFtbGain = StepToward(_currentBgmFtbGain, targetBgmFtbGain, gainStep);
+                    float bgmBusGain = _currentBgmMuteGain * _currentBgmFtbGain;
+
+                    int sIdx = i * 2;
+                    int outIdx = offset + sIdx;
+                    buffer[outIdx] += _scratchA[sIdx] * bgmBusGain;
+                    buffer[outIdx + 1] += _scratchA[sIdx + 1] * bgmBusGain;
+                }
+            }
+            else
+            {
+                _currentBgmMuteGain = targetBgmMuteGain;
+                _currentBgmFtbGain = targetBgmFtbGain;
+            }
+        }
+        else
+        {
+            _currentBgmMuteGain = targetBgmMuteGain;
+            _currentBgmFtbGain = targetBgmFtbGain;
         }
 
         // Applica Safety Limiter (-1.0 dBFS) esclusivamente sul bus PGM Master
@@ -262,6 +399,16 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
         }
 
         return _silenceFeed;
+    }
+
+    private float ResolveSourceInputGain(string? sourceId)
+    {
+        if (!string.IsNullOrEmpty(sourceId) && _sourceInputGains.TryGetValue(sourceId, out float gain))
+        {
+            return gain;
+        }
+
+        return 1.0f;
     }
 
     private static float StepToward(float current, float target, float maxDelta)

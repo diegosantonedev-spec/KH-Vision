@@ -59,3 +59,42 @@ public sealed record DskState(
         Logo: DskLogoConfig.Default,
         ShowKhTimerOnProgram: false);
 }
+
+/// <summary>
+/// Preset riutilizzabile del Downstream Keyer (scaletta oratori, cantici, avvisi sala o loghi) salvato nel progetto .khv.json.
+/// </summary>
+public sealed class DskPresetItem
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Label { get; set; } = string.Empty;
+    public DskOverlayKind Kind { get; set; } = DskOverlayKind.LowerThird;
+    public string Title { get; set; } = string.Empty;
+    public string Subtitle { get; set; } = string.Empty;
+    public DskLowerThirdPosition Position { get; set; } = DskLowerThirdPosition.BottomLeft;
+    public string AccentColorHex { get; set; } = "#E6E8EC";
+    public string? LogoPath { get; set; }
+    public string? LogoRelativePath { get; set; }
+    public bool LogoUseOfficialBrand { get; set; }
+    public DskLogoCorner LogoCorner { get; set; } = DskLogoCorner.TopRight;
+    public double LogoScalePercent { get; set; } = 14.0;
+    public double LogoOpacity { get; set; } = 0.90;
+    public bool IsImportedFromKhTimer { get; set; }
+
+    public DskPresetItem Clone() => new()
+    {
+        Id = Id,
+        Label = Label,
+        Kind = Kind,
+        Title = Title,
+        Subtitle = Subtitle,
+        Position = Position,
+        AccentColorHex = AccentColorHex,
+        LogoPath = LogoPath,
+        LogoRelativePath = LogoRelativePath,
+        LogoUseOfficialBrand = LogoUseOfficialBrand,
+        LogoCorner = LogoCorner,
+        LogoScalePercent = LogoScalePercent,
+        LogoOpacity = LogoOpacity,
+        IsImportedFromKhTimer = IsImportedFromKhTimer
+    };
+}

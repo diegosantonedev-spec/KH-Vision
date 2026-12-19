@@ -1171,6 +1171,136 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         return false;
     }
 
+    public bool RenameSource(string sourceId, string newName)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId) ||
+            string.IsNullOrWhiteSpace(newName) ||
+            sourceId is SystemSourceProvider.SafeSlateId or SystemSourceProvider.TestBarsId)
+        {
+            return false;
+        }
+
+        string normalized = NormalizeSourceName(newName);
+        InputSource? updated = null;
+
+        lock (_sourcesLock)
+        {
+            if (!_dynamicSources.TryGetValue(sourceId, out var entry) || entry.Source.IsSystemSource)
+            {
+                return false;
+            }
+
+            updated = entry.Source with { Name = normalized };
+            entry.Source = updated;
+        }
+
+        lock (_stateLock)
+        {
+            if (_previewSource?.Id == sourceId)
+            {
+                _previewSource = updated;
+            }
+
+            if (_programSource?.Id == sourceId)
+            {
+                _programSource = updated;
+            }
+
+            if (_outgoingProgramSource?.Id == sourceId)
+            {
+                _outgoingProgramSource = updated;
+            }
+        }
+
+        _logger.Info("Compositor", $"Sorgente rinominata [{sourceId}] -> '{normalized}'");
+        return true;
+    }
+
+    public void UpdateSourceSlotNumber(string sourceId, int slotNumber)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId) || slotNumber <= 0)
+        {
+            return;
+        }
+
+        InputSource? updated = null;
+        lock (_sourcesLock)
+        {
+            if (_dynamicSources.TryGetValue(sourceId, out var entry))
+            {
+                updated = entry.Source with { SlotNumber = slotNumber };
+                entry.Source = updated;
+            }
+        }
+
+        if (updated is null)
+        {
+            return;
+        }
+
+        lock (_stateLock)
+        {
+            if (_previewSource?.Id == sourceId)
+            {
+                _previewSource = updated;
+            }
+
+            if (_programSource?.Id == sourceId)
+            {
+                _programSource = updated;
+            }
+
+            if (_outgoingProgramSource?.Id == sourceId)
+            {
+                _outgoingProgramSource = updated;
+            }
+        }
+    }
+
+    public void SetSourceInputGainDb(string sourceId, double gainDb)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId))
+        {
+            return;
+        }
+
+        double clamped = Math.Clamp(gainDb, -24.0, 12.0);
+        _audioEngine?.SetSourceInputGainDb(sourceId, clamped);
+
+        InputSource? updated = null;
+        lock (_sourcesLock)
+        {
+            if (_dynamicSources.TryGetValue(sourceId, out var entry))
+            {
+                updated = entry.Source with { InputGainDb = clamped };
+                entry.Source = updated;
+            }
+        }
+
+        if (updated is null)
+        {
+            return;
+        }
+
+        lock (_stateLock)
+        {
+            if (_previewSource?.Id == sourceId)
+            {
+                _previewSource = updated;
+            }
+
+            if (_programSource?.Id == sourceId)
+            {
+                _programSource = updated;
+            }
+
+            if (_outgoingProgramSource?.Id == sourceId)
+            {
+                _outgoingProgramSource = updated;
+            }
+        }
+    }
+
     public SourceOperationResult AddVideoSource(
         string filePath,
         int slotNumber,
@@ -2951,7 +3081,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         byte[]? thumbnailBgra,
         bool isOfflinePlaceholder = false) : IDisposable
     {
-        public InputSource Source { get; } = source;
+        public InputSource Source { get; set; } = source;
         public ID3D11ShaderResourceView Srv { get; } = srv;
         public FFmpegMediaSource? Media { get; } = media;
         public WgcWindowCaptureSource? WgcCapture { get; } = wgcCapture;

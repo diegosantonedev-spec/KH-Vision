@@ -17,6 +17,8 @@ public sealed class ProjectDocument
     public ProjectDskPreferences? DskPreferences { get; set; }
     public ProjectKhTimerPreferences? KhTimerPreferences { get; set; }
     public List<ProjectSourceEntry> Sources { get; set; } = [];
+    public List<ProjectBgmTrackEntry> BgmTracks { get; set; } = [];
+    public List<DskPresetItem> DskPresets { get; set; } = [];
 }
 
 /// <summary>
@@ -47,6 +49,7 @@ public sealed class ProjectAudioPreferences
     public double PvwVolume { get; set; } = 0.75;
     public bool PvwMuted { get; set; }
     public bool PvwAfv { get; set; } = true;
+    public bool BgmFollowsFtb { get; set; } = true;
 }
 
 /// <summary>
@@ -75,6 +78,22 @@ public sealed class ProjectSourceEntry
     public string? PreferredFormatId { get; set; }
     public string? AudioCaptureDeviceId { get; set; }
     public bool FlipHorizontal { get; set; }
+
+    // Calibrazione live Gain / Trim dB (-24.0 .. +12.0 dB, default 0.0)
+    public double InputGainDb { get; set; }
+}
+
+/// <summary>
+/// Singola traccia solo-audio (BGM / Cantici) salvata nel file progetto .khv.json.
+/// </summary>
+public sealed class ProjectBgmTrackEntry
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string? AbsolutePath { get; set; }
+    public string? RelativePath { get; set; }
+    public double VolumeDb { get; set; }
+    public bool Loop { get; set; }
 }
 
 /// <summary>

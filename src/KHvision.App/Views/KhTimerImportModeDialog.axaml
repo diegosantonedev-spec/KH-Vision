@@ -1,0 +1,79 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="KHvision.App.Views.KhTimerImportModeDialog"
+        Title="KHvision — Importa Preset DSK da KH Timer"
+        Icon="avares://KHvision.App/Assets/branding/windows_app_icon.png"
+        Width="470"
+        Height="186"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgMainBrush}">
+
+  <Grid RowDefinitions="34,*,48">
+    <!-- Header Dark Matte -->
+    <Border Grid.Row="0"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="12,0">
+      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Image Source="avares://KHvision.App/Assets/branding/logo_white_trimmed.png"
+               Height="14"
+               Stretch="Uniform"
+               VerticalAlignment="Center" />
+        <Border Width="1" Height="13" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
+        <Border Width="7" Height="7" CornerRadius="1" Background="{StaticResource WarningAmberBrush}" VerticalAlignment="Center" />
+        <TextBlock Text="PRESET DSK GIÀ PRESENTI"
+                   FontSize="11"
+                   FontWeight="Bold"
+                   LetterSpacing="0.7"
+                   Foreground="{StaticResource TextPrimaryBrush}"
+                   VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+
+    <!-- Messaggio -->
+    <StackPanel Grid.Row="1" Margin="14,12,14,10" Spacing="6" VerticalAlignment="Center">
+      <TextBlock x:Name="SummaryTextBlock"
+                 FontSize="11.5"
+                 FontWeight="SemiBold"
+                 Foreground="{StaticResource TextPrimaryBrush}"
+                 TextWrapping="Wrap" />
+      <TextBlock Text="Puoi aggiungere solo le eventuali nuove parti del programma senza toccare i preset già modificati, oppure aggiornare/sostituire quelli esistenti."
+                 FontSize="11"
+                 Foreground="{StaticResource TextSecondaryBrush}"
+                 TextWrapping="Wrap" />
+    </StackPanel>
+
+    <!-- Footer -->
+    <Border Grid.Row="2"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="12,0">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" VerticalAlignment="Center">
+        <Button Classes="bc-btn"
+                Height="26"
+                MinWidth="76"
+                FontSize="11"
+                Content="Annulla"
+                IsCancel="True"
+                Click="OnCancelClick" />
+        <Button Classes="bc-btn"
+                Height="26"
+                Padding="10,0"
+                FontSize="11"
+                Content="Sostituisci esistenti"
+                Click="OnReplaceClick" />
+        <Button x:Name="AddOnlyNewButton"
+                Classes="bc-btn-confirm"
+                Height="26"
+                Padding="10,0"
+                FontSize="11"
+                Content="Solo nuovi"
+                IsDefault="True"
+                Click="OnAddNewOnlyClick" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

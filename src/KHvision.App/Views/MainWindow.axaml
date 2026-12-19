@@ -463,7 +463,7 @@
                   Padding="8,0"
                   IsVisible="{Binding ShowMediaTransportBar}"
                   IsEnabled="{Binding HasActiveMediaTransport}">
-            <Grid ColumnDefinitions="Auto,120,Auto,*,Auto,Auto,Auto">
+            <Grid ColumnDefinitions="Auto,104,Auto,Auto,*,Auto,Auto,Auto,Auto">
 
               <!-- Bus badge (PGM rosso / PVW verde) -->
               <Border Grid.Column="0"
@@ -479,7 +479,7 @@
                            Foreground="{StaticResource TextPrimaryBrush}" />
               </Border>
 
-              <!-- Nome sorgente video controllata -->
+              <!-- Nome sorgente video controllata (doppio clic per rinominare) -->
               <TextBlock Grid.Column="1"
                          Text="{Binding TransportSourceName}"
                          FontFamily="{StaticResource MonoFont}"
@@ -488,21 +488,36 @@
                          Foreground="{StaticResource TextPrimaryBrush}"
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center"
-                         Margin="0,0,8,0" />
+                         Margin="0,0,4,0"
+                         ToolTip.Tip="Doppio clic per rinominare la sorgente"
+                         DoubleTapped="OnContextualSourceNameDoubleTapped" />
+
+              <!-- Pulsante discreto matita per rinomina -->
+              <Button Grid.Column="2"
+                      Classes="bc-deck-action"
+                      Content="✎"
+                      MinWidth="22"
+                      Padding="4,0"
+                      Margin="0,0,6,0"
+                      IsVisible="{Binding HasActiveMediaTransport}"
+                      IsEnabled="{Binding CanRenameActiveContextualSource}"
+                      ToolTip.Tip="Rinomina sorgente"
+                      Command="{Binding RequestRenameContextualSourceCommand}"
+                      VerticalAlignment="Center" />
 
               <!-- Comandi PLAY/PAUSE e STOP -->
-              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,8,0">
+              <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,6,0">
                 <Button Classes="bc-btn"
                         Height="22"
-                        MinWidth="52"
-                        Padding="6,0"
+                        MinWidth="48"
+                        Padding="5,0"
                         FontFamily="{StaticResource MonoFont}"
                         FontSize="9.5"
                         Content="{Binding TransportPlayPauseLabel}"
                         Command="{Binding ToggleMediaPlayPauseCommand}" />
                 <Button Classes="bc-btn"
                         Height="22"
-                        Padding="6,0"
+                        Padding="5,0"
                         FontFamily="{StaticResource MonoFont}"
                         FontSize="9.5"
                         Content="STOP"
@@ -512,43 +527,76 @@
 
               <!-- Slider Seek orizzontale sottile -->
               <Slider x:Name="MediaSeekSlider"
-                      Grid.Column="3"
+                      Grid.Column="4"
                       Classes="bc-seek"
                       Minimum="0"
                       Maximum="{Binding TransportDurationSeconds}"
                       Value="{Binding TransportPositionSeconds, Mode=TwoWay}"
-                      Margin="0,0,10,0" />
+                      Margin="0,0,8,0" />
 
               <!-- Timecode monospace: ELAPSED / DURATION + -REMAINING (ambra ultimi 15s) -->
-              <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,10,0">
+              <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,8,0">
                 <TextBlock Text="{Binding TransportElapsedDurationText}"
                            FontFamily="{StaticResource MonoFont}"
-                           FontSize="10"
+                           FontSize="9.5"
                            Foreground="{StaticResource TextPrimaryBrush}"
                            VerticalAlignment="Center" />
                 <TextBlock Classes="bc-remaining"
                            Classes.ending-soon="{Binding IsTransportEndingSoon}"
                            Text="{Binding TransportRemainingText}"
                            FontFamily="{StaticResource MonoFont}"
-                           FontSize="10"
+                           FontSize="9.5"
                            VerticalAlignment="Center" />
               </StackPanel>
 
+              <!-- Controllo GAIN / TRIM live (-24 .. +12 dB) se il video ha audio -->
+              <StackPanel Grid.Column="6"
+                          Orientation="Horizontal"
+                          Spacing="4"
+                          VerticalAlignment="Center"
+                          Margin="0,0,8,0"
+                          IsVisible="{Binding HasContextualSourceAudio}">
+                <Border Width="1" Height="16" Background="{StaticResource BorderBrush}" Margin="0,0,2,0" />
+                <TextBlock Text="GAIN"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="8.5"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <Slider Classes="bc-seek"
+                        Width="66"
+                        Minimum="-24"
+                        Maximum="12"
+                        TickFrequency="0.5"
+                        IsSnapToTickEnabled="True"
+                        Value="{Binding ContextualSourceGainDb, Mode=TwoWay}"
+                        ToolTip.Tip="Calibrazione Gain / Trim live (-24 .. +12 dB) — doppio clic per 0 dB"
+                        DoubleTapped="OnContextualGainDoubleTapped" />
+                <Button Classes="bc-deck-action"
+                        Classes.is-nonzero="{Binding IsContextualGainNonZero}"
+                        MinWidth="46"
+                        Padding="4,0"
+                        FontSize="9"
+                        Content="{Binding ContextualSourceGainText}"
+                        ToolTip.Tip="Click per reset rapido a 0.0 dB"
+                        Command="{Binding ResetContextualSourceGainCommand}" />
+              </StackPanel>
+
               <!-- Toggle AUTO-PLAY -->
-              <ToggleButton Grid.Column="5"
+              <ToggleButton Grid.Column="7"
                             Classes="bc-transport-toggle"
-                            Content="AUTO-PLAY"
-                            ToolTip.Tip="Avvia automaticamente da 00:00 all'ingresso in Program (PGM)"
+                            Content="AUTO"
+                            ToolTip.Tip="AUTO-PLAY: avvia automaticamente da 00:00 all'ingresso in Program (PGM)"
                             IsChecked="{Binding TransportAutoStartOnLive, Mode=TwoWay}"
-                            Margin="0,0,6,0" />
+                            Margin="0,0,5,0" />
 
               <!-- Selettore EOF: HOLD / LOOP / SAFE -->
-              <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+              <StackPanel Grid.Column="8" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                 <Button Classes="bc-seg"
                         Classes.selected="{Binding IsEndActionHold}"
                         Height="22"
-                        Padding="5,0"
-                        FontSize="9"
+                        Padding="4,0"
+                        FontSize="8.5"
                         Content="HOLD"
                         ToolTip.Tip="Fine video: trattieni ultimo fotogramma"
                         Command="{Binding SetMediaEndActionCommand}"
@@ -556,8 +604,8 @@
                 <Button Classes="bc-seg"
                         Classes.selected="{Binding IsEndActionLoop}"
                         Height="22"
-                        Padding="5,0"
-                        FontSize="9"
+                        Padding="4,0"
+                        FontSize="8.5"
                         Content="LOOP"
                         ToolTip.Tip="Fine video: ripeti in loop da 00:00"
                         Command="{Binding SetMediaEndActionCommand}"
@@ -565,8 +613,8 @@
                 <Button Classes="bc-seg"
                         Classes.selected="{Binding IsEndActionSafe}"
                         Height="22"
-                        Padding="5,0"
-                        FontSize="9"
+                        Padding="4,0"
+                        FontSize="8.5"
                         Content="SAFE"
                         ToolTip.Tip="Fine video: dissolvenza automatica verso SAFE SLATE"
                         Command="{Binding SetMediaEndActionCommand}"
@@ -581,7 +629,7 @@
                   Classes="deck-panel"
                   Padding="8,0"
                   IsVisible="{Binding HasActiveWindowCaptureBar}">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto">
               <!-- Bus badge (PGM rosso / PVW verde) -->
               <Border Grid.Column="0"
                       Classes="bc-transport-bus is-active"
@@ -620,10 +668,23 @@
                          Foreground="{StaticResource TextPrimaryBrush}"
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center"
-                         Margin="0,0,10,0" />
+                         Margin="0,0,6,0"
+                         ToolTip.Tip="Doppio clic per rinominare la sorgente"
+                         DoubleTapped="OnContextualSourceNameDoubleTapped" />
+
+              <Button Grid.Column="3"
+                      Classes="bc-deck-action"
+                      Content="✎"
+                      MinWidth="22"
+                      Padding="4,0"
+                      Margin="0,0,8,0"
+                      IsEnabled="{Binding CanRenameActiveContextualSource}"
+                      ToolTip.Tip="Rinomina sorgente"
+                      Command="{Binding RequestRenameContextualSourceCommand}"
+                      VerticalAlignment="Center" />
 
               <!-- Stato LIVE / FINESTRA CHIUSA -->
-              <Border Grid.Column="3"
+              <Border Grid.Column="4"
                       Classes="bc-wgc-status"
                       Classes.is-lost="{Binding IsWindowCaptureSignalLost}"
                       Margin="0,0,8,0"
@@ -635,7 +696,7 @@
               </Border>
 
               <!-- Toggle rapido CURSORE OFF / ON a caldo -->
-              <ToggleButton Grid.Column="4"
+              <ToggleButton Grid.Column="5"
                             Classes="bc-transport-toggle"
                             Content="{Binding WindowCaptureCursorLabel}"
                             ToolTip.Tip="Mostra o nascondi il puntatore del mouse nella cattura finestra"
@@ -645,7 +706,7 @@
                             VerticalAlignment="Center" />
 
               <!-- Pulsante RICONNETTI per finestre chiuse / placeholder offline -->
-              <Button Grid.Column="5"
+              <Button Grid.Column="6"
                       Classes="bc-reconnect-btn"
                       Classes.is-lost="{Binding IsWindowCaptureSignalLost}"
                       Content="{Binding WindowCaptureReconnectLabel}"
@@ -661,7 +722,7 @@
                   Classes="deck-panel"
                   Padding="8,0"
                   IsVisible="{Binding HasActiveCameraBar}">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto">
               <!-- Bus badge (PGM rosso / PVW verde) -->
               <Border Grid.Column="0"
                       Classes="bc-transport-bus is-active"
@@ -700,40 +761,86 @@
                          Foreground="{StaticResource TextPrimaryBrush}"
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center"
-                         Margin="0,0,10,0" />
+                         Margin="0,0,6,0"
+                         ToolTip.Tip="Doppio clic per rinominare la sorgente"
+                         DoubleTapped="OnContextualSourceNameDoubleTapped" />
+
+              <Button Grid.Column="3"
+                      Classes="bc-deck-action"
+                      Content="✎"
+                      MinWidth="22"
+                      Padding="4,0"
+                      Margin="0,0,8,0"
+                      IsEnabled="{Binding CanRenameActiveContextualSource}"
+                      ToolTip.Tip="Rinomina sorgente"
+                      Command="{Binding RequestRenameContextualSourceCommand}"
+                      VerticalAlignment="Center" />
 
               <!-- Risoluzione / FPS effettivi -->
-              <TextBlock Grid.Column="3"
+              <TextBlock Grid.Column="4"
                          Text="{Binding CameraBarResolutionText}"
                          FontFamily="{StaticResource MonoFont}"
-                         FontSize="10"
+                         FontSize="9.5"
                          Foreground="{StaticResource TextSecondaryBrush}"
                          VerticalAlignment="Center"
-                         Margin="0,0,10,0" />
+                         Margin="0,0,8,0" />
+
+              <!-- Controllo GAIN / TRIM live (-24 .. +12 dB) se la camera ha audio associato -->
+              <StackPanel Grid.Column="5"
+                          Orientation="Horizontal"
+                          Spacing="4"
+                          VerticalAlignment="Center"
+                          Margin="0,0,8,0"
+                          IsVisible="{Binding HasContextualSourceAudio}">
+                <Border Width="1" Height="16" Background="{StaticResource BorderBrush}" Margin="0,0,2,0" />
+                <TextBlock Text="GAIN"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="8.5"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <Slider Classes="bc-seek"
+                        Width="66"
+                        Minimum="-24"
+                        Maximum="12"
+                        TickFrequency="0.5"
+                        IsSnapToTickEnabled="True"
+                        Value="{Binding ContextualSourceGainDb, Mode=TwoWay}"
+                        ToolTip.Tip="Calibrazione Gain / Trim live (-24 .. +12 dB) — doppio clic per 0 dB"
+                        DoubleTapped="OnContextualGainDoubleTapped" />
+                <Button Classes="bc-deck-action"
+                        Classes.is-nonzero="{Binding IsContextualGainNonZero}"
+                        MinWidth="46"
+                        Padding="4,0"
+                        FontSize="9"
+                        Content="{Binding ContextualSourceGainText}"
+                        ToolTip.Tip="Click per reset rapido a 0.0 dB"
+                        Command="{Binding ResetContextualSourceGainCommand}" />
+              </StackPanel>
 
               <!-- Stato LIVE / SEGNALE PERSO -->
-              <Border Grid.Column="4"
+              <Border Grid.Column="6"
                       Classes="bc-wgc-status"
                       Classes.is-lost="{Binding IsCameraBarSignalLost}"
-                      Margin="0,0,8,0"
+                      Margin="0,0,6,0"
                       VerticalAlignment="Center">
                 <TextBlock Text="{Binding CameraBarStatusText}"
                            FontFamily="{StaticResource MonoFont}"
-                           FontSize="9.5"
+                           FontSize="9"
                            FontWeight="Bold" />
               </Border>
 
               <!-- Toggle rapido SPECCHIA (Flip H GPU a costo zero) -->
-              <ToggleButton Grid.Column="5"
+              <ToggleButton Grid.Column="7"
                             Classes="bc-transport-toggle"
                             Content="SPECCHIA"
                             ToolTip.Tip="Specchia orizzontalmente il video in GPU (Flip H)"
                             IsChecked="{Binding CameraBarFlipHorizontal, Mode=TwoWay}"
-                            Margin="0,0,6,0"
+                            Margin="0,0,5,0"
                             VerticalAlignment="Center" />
 
               <!-- Pulsante RICONNETTI (evidenziato in ambra quando offline) -->
-              <Button Grid.Column="6"
+              <Button Grid.Column="8"
                       Classes="bc-reconnect-btn"
                       Classes.is-lost="{Binding IsCameraBarSignalLost}"
                       Content="{Binding CameraReconnectLabel}"
@@ -744,7 +851,71 @@
             </Grid>
           </Border>
 
-          <!-- DECK SORGENTI INPUT | DSK OVERLAY -->
+          <!-- BARRA CONTESTUALE COMPATTA IMMAGINE (stesso slot fisso 34px) -->
+          <Border Grid.Row="0"
+                  Classes="deck-panel"
+                  Padding="8,0"
+                  IsVisible="{Binding HasActiveImageBar}">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+              <Border Grid.Column="0"
+                      Classes="bc-transport-bus is-active"
+                      Classes.is-pgm="{Binding IsImageBarProgramBus}"
+                      Margin="0,0,6,0"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{Binding ImageBarBusTag}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+              </Border>
+
+              <Border Grid.Column="1"
+                      Background="{StaticResource BgMainBrush}"
+                      BorderBrush="#3B82F6"
+                      BorderThickness="1"
+                      CornerRadius="2"
+                      Padding="5,1"
+                      Margin="0,0,8,0"
+                      VerticalAlignment="Center">
+                <TextBlock Text="IMG"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9"
+                           FontWeight="Bold"
+                           Foreground="#93C5FD" />
+              </Border>
+
+              <TextBlock Grid.Column="2"
+                         Text="{Binding ImageBarName}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="10.5"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center"
+                         Margin="0,0,8,0"
+                         ToolTip.Tip="Doppio clic per rinominare la sorgente"
+                         DoubleTapped="OnContextualSourceNameDoubleTapped" />
+
+              <TextBlock Grid.Column="3"
+                         Text="{Binding ImageBarResolutionText}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="10"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         VerticalAlignment="Center"
+                         Margin="0,0,10,0" />
+
+              <Button Grid.Column="4"
+                      Classes="bc-deck-action"
+                      Content="✎ Rinomina"
+                      Padding="8,0"
+                      IsEnabled="{Binding CanRenameActiveContextualSource}"
+                      ToolTip.Tip="Rinomina immagine nel Deck"
+                      Command="{Binding RequestRenameContextualSourceCommand}"
+                      VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <!-- DECK SORGENTI INPUT | AUDIO / BGM | DSK OVERLAY -->
           <Border Grid.Row="2" Classes="deck-panel">
             <Grid RowDefinitions="30,*">
               <Border Grid.Row="0"
@@ -759,6 +930,19 @@
                             Content="SORGENTI"
                             Command="{Binding SelectSourcesTabCommand}" />
                     <Button Classes="bc-deck-tab"
+                            Classes.selected="{Binding IsBgmTabSelected}"
+                            Command="{Binding SelectBgmTabCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <Border Width="6"
+                                Height="6"
+                                CornerRadius="1"
+                                IsVisible="{Binding IsAnyBgmPlaying}"
+                                Background="{StaticResource PreviewGreenBrush}"
+                                VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding BgmTabLabel}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="bc-deck-tab"
                             Classes.selected="{Binding IsDskTabSelected}"
                             Command="{Binding SelectDskTabCommand}">
                       <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
@@ -771,37 +955,76 @@
                         <TextBlock Text="DSK OVERLAY" VerticalAlignment="Center" />
                       </StackPanel>
                     </Button>
-                    <TextBlock Text="Click per instradare in PREVIEW"
-                               IsVisible="{Binding IsSourcesTabSelected}"
-                               FontSize="10"
-                               Foreground="{StaticResource TextSecondaryBrush}"
-                               Margin="8,0,0,0"
-                               VerticalAlignment="Center" />
                   </StackPanel>
 
-                  <Button Grid.Column="2"
-                          Classes="bc-btn"
-                          Height="22"
-                          Padding="8,0"
-                          FontSize="10.5"
-                          Content="+ Aggiungi Sorgente"
-                          IsVisible="{Binding IsSourcesTabSelected}"
-                          IsEnabled="{Binding IsNotSafeLocked}">
-                    <Button.Flyout>
-                      <MenuFlyout Placement="BottomEdgeAlignedRight">
-                        <MenuItem Header="Immagine (PNG / JPG / BMP)"
-                                  Command="{Binding RequestAddImageCommand}" />
-                        <MenuItem Header="Video / Media (MP4 / MOV / MKV)"
-                                  Command="{Binding RequestAddVideoCommand}" />
-                        <Separator />
-                        <MenuItem Header="Cattura Finestra / App (WGC)"
-                                  Command="{Binding RequestAddWindowCaptureCommand}" />
-                        <MenuItem Header="Telecamera / HDMI (USB / Capture Card)"
-                                  Command="{Binding RequestAddCameraCommand}" />
-                      </MenuFlyout>
-                    </Button.Flyout>
-                  </Button>
+                  <!-- Controlli Header Tab SORGENTI (Riordino ◄/► + Rinomina ✎ + Aggiungi Sorgente) -->
+                  <StackPanel Grid.Column="2"
+                              Orientation="Horizontal"
+                              Spacing="4"
+                              VerticalAlignment="Center"
+                              IsVisible="{Binding IsSourcesTabSelected}">
+                    <Button Classes="bc-deck-action"
+                            Content="◄"
+                            ToolTip.Tip="Sposta la sorgente in PREVIEW a sinistra (SAFE SLATE e TEST BARS restano fissi)"
+                            IsEnabled="{Binding CanMovePreviewSourceLeft}"
+                            Command="{Binding MovePreviewSourceLeftCommand}" />
+                    <Button Classes="bc-deck-action"
+                            Content="►"
+                            ToolTip.Tip="Sposta la sorgente in PREVIEW a destra"
+                            IsEnabled="{Binding CanMovePreviewSourceRight}"
+                            Command="{Binding MovePreviewSourceRightCommand}" />
+                    <Button Classes="bc-deck-action"
+                            Content="✎"
+                            ToolTip.Tip="Rinomina la sorgente utente in PREVIEW"
+                            IsEnabled="{Binding CanRenamePreviewSource}"
+                            Command="{Binding RequestRenamePreviewSourceCommand}" />
 
+                    <Border Width="1" Height="16" Background="{StaticResource BorderBrush}" Margin="3,0" />
+
+                    <Button Classes="bc-btn"
+                            Height="22"
+                            Padding="8,0"
+                            FontSize="10.5"
+                            Content="+ Aggiungi Sorgente"
+                            IsEnabled="{Binding IsNotSafeLocked}">
+                      <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                          <MenuItem Header="Immagine (PNG / JPG / BMP)"
+                                    Command="{Binding RequestAddImageCommand}" />
+                          <MenuItem Header="Video / Media (MP4 / MOV / MKV)"
+                                    Command="{Binding RequestAddVideoCommand}" />
+                          <MenuItem Header="Audio / Musica (MP3 / WAV / FLAC)"
+                                    Command="{Binding RequestAddAudioCommand}" />
+                          <Separator />
+                          <MenuItem Header="Cattura Finestra / App (WGC)"
+                                    Command="{Binding RequestAddWindowCaptureCommand}" />
+                          <MenuItem Header="Telecamera / HDMI (USB / Capture Card)"
+                                    Command="{Binding RequestAddCameraCommand}" />
+                        </MenuFlyout>
+                      </Button.Flyout>
+                    </Button>
+                  </StackPanel>
+
+                  <!-- Controlli Header Tab AUDIO / BGM (Segui FTB + Aggiungi Audio) -->
+                  <StackPanel Grid.Column="2"
+                              Orientation="Horizontal"
+                              Spacing="6"
+                              VerticalAlignment="Center"
+                              IsVisible="{Binding IsBgmTabSelected}">
+                    <ToggleButton Classes="bc-transport-toggle"
+                                  Content="Segui FTB"
+                                  ToolTip.Tip="Quando attivo (default), FTB sfuma anche la musica di sottofondo insieme al video"
+                                  IsChecked="{Binding BgmFollowsFtb, Mode=TwoWay}" />
+                    <Button Classes="bc-btn"
+                            Height="22"
+                            Padding="8,0"
+                            FontSize="10.5"
+                            Content="+ Aggiungi Audio"
+                            IsEnabled="{Binding IsNotSafeLocked}"
+                            Command="{Binding RequestAddAudioCommand}" />
+                  </StackPanel>
+
+                  <!-- Badge Header Tab DSK OVERLAY -->
                   <Border Grid.Column="2"
                           IsVisible="{Binding IsDskTabSelected}"
                           Background="{StaticResource BgSurfaceBrush}"
@@ -971,6 +1194,20 @@
                           </Grid>
                         </Button>
 
+                        <!-- Micro-indicatore Gain/Trim != 0 dB -->
+                        <Border Classes="bc-tile-gain-badge"
+                                IsVisible="{Binding HasNonZeroInputGain}"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                Margin="6,6,0,0"
+                                IsHitTestVisible="False">
+                          <TextBlock Text="{Binding InputGainBadgeText}"
+                                     FontFamily="{StaticResource MonoFont}"
+                                     FontSize="8"
+                                     FontWeight="Bold"
+                                     Foreground="{StaticResource WarningAmberBrush}" />
+                        </Border>
+
                         <!-- Pulsante discreto rimozione (solo sorgenti utente e solo se SAFE LOCK è spento) -->
                         <Button Classes="bc-tile-remove"
                                 IsVisible="{Binding CanRemoveNow}"
@@ -986,11 +1223,163 @@
                 </ItemsControl>
               </ScrollViewer>
 
-              <!-- TAB 2: PANNELLO COMPATTO DSK / OVERLAY GPU -->
+              <!-- TAB 2: PANNELLO AUDIO / BGM (MUSICA DI SOTTOFONDO & CANTICI) -->
+              <Grid Grid.Row="1"
+                    IsVisible="{Binding IsBgmTabSelected}"
+                    Margin="8,6">
+                <!-- Empty state pulito -->
+                <StackPanel IsVisible="{Binding HasNoBgmTracks}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="8">
+                  <TextBlock Text="Nessuna traccia solo-audio caricata (MP3 / WAV / AAC / FLAC)"
+                             FontSize="11.5"
+                             Foreground="{StaticResource TextSecondaryBrush}"
+                             HorizontalAlignment="Center" />
+                  <TextBlock Text="La musica in questo bus suona in sala mentre sul proiettore resta SAFE SLATE, un'immagine o una telecamera."
+                             FontSize="10.5"
+                             Foreground="{StaticResource TextSecondaryBrush}"
+                             Opacity="0.8"
+                             HorizontalAlignment="Center" />
+                  <Button Classes="bc-btn"
+                          Height="26"
+                          Padding="12,0"
+                          FontSize="11"
+                          Content="+ Aggiungi Audio / Musica"
+                          HorizontalAlignment="Center"
+                          IsEnabled="{Binding IsNotSafeLocked}"
+                          Command="{Binding RequestAddAudioCommand}" />
+                </StackPanel>
+
+                <!-- Elenco tracce audio importate -->
+                <ScrollViewer IsVisible="{Binding HasBgmTracks}"
+                              HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                  <ItemsControl ItemsSource="{Binding BgmTracks}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:BgmTrackViewModel">
+                        <Border Background="{StaticResource BgMainBrush}"
+                                BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="2"
+                                Padding="8,5"
+                                Margin="0,0,0,5">
+                          <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                            <!-- Stato ON AIR / CUE / FADE / STOP -->
+                            <Border Grid.Column="0"
+                                    Classes="bc-bgm-status"
+                                    Classes.is-onair="{Binding IsOnAir}"
+                                    Classes.is-cue="{Binding IsCuePlaying}"
+                                    Classes.is-fading="{Binding IsFading}"
+                                    VerticalAlignment="Center">
+                              <TextBlock Text="{Binding StatusTag}"
+                                         FontFamily="{StaticResource MonoFont}"
+                                         FontSize="8.5"
+                                         FontWeight="Bold"
+                                         HorizontalAlignment="Center" />
+                            </Border>
+
+                            <!-- Nome traccia -->
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding Name}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding FilePath}"
+                                       VerticalAlignment="Center" />
+
+                            <!-- Controlli PLAY / FADE 1.5s / STOP -->
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                              <Button Classes="bc-btn"
+                                      Height="22"
+                                      MinWidth="46"
+                                      Padding="5,0"
+                                      FontFamily="{StaticResource MonoFont}"
+                                      FontSize="9"
+                                      Content="{Binding PlayPauseLabel}"
+                                      Command="{Binding TogglePlayPauseCommand}" />
+                              <Button Classes="bc-btn"
+                                      Height="22"
+                                      MinWidth="68"
+                                      Padding="6,0"
+                                      FontFamily="{StaticResource MonoFont}"
+                                      FontSize="9"
+                                      Content="{Binding FadeButtonLabel}"
+                                      ToolTip.Tip="Dissolvenza audio morbida 1.5s (Fade In / Fade Out)"
+                                      Command="{Binding ToggleFadeCommand}" />
+                              <Button Classes="bc-btn"
+                                      Height="22"
+                                      Padding="6,0"
+                                      FontFamily="{StaticResource MonoFont}"
+                                      FontSize="9"
+                                      Content="STOP"
+                                      ToolTip.Tip="Ferma e riporta a 00:00"
+                                      Command="{Binding StopCommand}" />
+                            </StackPanel>
+
+                            <!-- LOOP + CUE (PFL cuffie) -->
+                            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                              <ToggleButton Classes="bc-transport-toggle"
+                                            Content="LOOP"
+                                            ToolTip.Tip="Ripeti la traccia automaticamente in loop"
+                                            IsChecked="{Binding Loop, Mode=TwoWay}" />
+                              <ToggleButton Classes="bc-bgm-cue"
+                                            Content="CUE"
+                                            ToolTip.Tip="Preascolto PFL/CUE: invia la traccia solo alle cuffie (CUE OUT) e non in sala (PGM)"
+                                            IsChecked="{Binding IsCueEnabled, Mode=TwoWay}" />
+                            </StackPanel>
+
+                            <!-- Volume dedicato in dB (-60 .. +6 dB) -->
+                            <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                              <Slider Classes="bc-seek"
+                                      Width="76"
+                                      Minimum="-60"
+                                      Maximum="6"
+                                      TickFrequency="0.5"
+                                      IsSnapToTickEnabled="True"
+                                      Value="{Binding VolumeDb, Mode=TwoWay}"
+                                      ToolTip.Tip="Volume traccia BGM (-60 .. +6 dB)" />
+                              <Button Classes="bc-deck-action"
+                                      MinWidth="48"
+                                      Padding="4,0"
+                                      FontSize="9"
+                                      Content="{Binding VolumeDbLabel}"
+                                      ToolTip.Tip="Click per ripristinare 0.0 dB"
+                                      Command="{Binding ResetVolumeCommand}" />
+                            </StackPanel>
+
+                            <!-- Timecode monospace ELAPSED / -REMAINING -->
+                            <TextBlock Grid.Column="5"
+                                       Text="{Binding TimecodeText}"
+                                       FontFamily="{StaticResource MonoFont}"
+                                       FontSize="9.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       MinWidth="90"
+                                       TextAlignment="Right"
+                                       VerticalAlignment="Center" />
+
+                            <!-- Rimozione × (bloccata in SAFE LOCK) -->
+                            <Button Grid.Column="6"
+                                    Classes="bc-tile-remove"
+                                    IsEnabled="{Binding CanRemoveNow}"
+                                    Content="×"
+                                    ToolTip.Tip="Rimuovi traccia audio (bloccato in SAFE LOCK)"
+                                    Command="{Binding RemoveCommand}"
+                                    VerticalAlignment="Center" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+
+              <!-- TAB 3: PANNELLO COMPATTO DSK / OVERLAY GPU + SCALETTA PRESET -->
               <Grid Grid.Row="1"
                     IsVisible="{Binding IsDskTabSelected}"
-                    ColumnDefinitions="196,10,*"
-                    Margin="10,8">
+                    ColumnDefinitions="156,8,*,8,246"
+                    Margin="8,6">
 
                 <!-- Colonna Sinistra: Tipo Overlay + Durata Fade + DSK ON AIR -->
                 <Border Grid.Column="0"
@@ -1298,6 +1687,117 @@
                       </Grid>
                     </Grid>
 
+                  </Grid>
+                </Border>
+
+                <!-- Colonna Destra (Col 4): Scaletta Preset DSK + Importa da KH Timer -->
+                <Border Grid.Column="4"
+                        Background="{StaticResource BgMainBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="2"
+                        Padding="7,6">
+                  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="5">
+                    <!-- Header Preset + pulsante Importa da KH Timer -->
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                      <TextBlock Grid.Column="0"
+                                 Text="PRESET DSK"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 LetterSpacing="0.7"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 VerticalAlignment="Center" />
+                      <Button Grid.Column="1"
+                              Classes="bc-btn"
+                              Height="21"
+                              Padding="6,0"
+                              FontFamily="{StaticResource MonoFont}"
+                              FontSize="8.5"
+                              Content="Importa KH Timer"
+                              IsEnabled="{Binding CanImportKhTimerPresets}"
+                              ToolTip.Tip="Importa automaticamente le parti del programma da KH Timer (/api/program) come preset Lower Third"
+                              Command="{Binding ImportDskPresetsFromKhTimerCommand}" />
+                    </Grid>
+
+                    <!-- Lista scorrevole Preset DSK -->
+                    <Grid Grid.Row="1">
+                      <ListBox Classes="bc-preset-list"
+                               ItemsSource="{Binding DskPresets}"
+                               SelectedItem="{Binding SelectedDskPreset, Mode=TwoWay}">
+                        <ListBox.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DskPresetViewModel">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                              <Border Grid.Column="0"
+                                      Background="{StaticResource BgMainBrush}"
+                                      BorderBrush="{StaticResource BorderBrush}"
+                                      BorderThickness="1"
+                                      CornerRadius="2"
+                                      Padding="4,1"
+                                      VerticalAlignment="Center">
+                                <TextBlock Text="{Binding KindTag}"
+                                           FontFamily="{StaticResource MonoFont}"
+                                           FontSize="8"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                              </Border>
+                              <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding DisplayTitle}"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding DisplaySubtitle}"
+                                           IsVisible="{Binding HasSubtitle}"
+                                           FontSize="9"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
+                            </Grid>
+                          </DataTemplate>
+                        </ListBox.ItemTemplate>
+                      </ListBox>
+
+                      <TextBlock IsVisible="{Binding HasNoDskPresets}"
+                                 Text="Nessun preset salvato.&#x0a;Salva l'editor o importa da KH Timer."
+                                 FontSize="9.5"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 Opacity="0.75"
+                                 TextAlignment="Center"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 IsHitTestVisible="False" />
+                    </Grid>
+
+                    <!-- Azioni Preset: + Salva | Aggiorna | Elimina (protette in SAFE LOCK) -->
+                    <Grid Grid.Row="2" ColumnDefinitions="*,4,Auto,4,Auto">
+                      <Button Grid.Column="0"
+                              Classes="bc-btn"
+                              Height="22"
+                              Padding="5,0"
+                              FontSize="9.5"
+                              Content="+ Salva Preset"
+                              IsEnabled="{Binding CanModifyDskPresets}"
+                              ToolTip.Tip="Salva il contenuto corrente dell'editor come nuovo preset DSK"
+                              Command="{Binding SaveNewDskPresetCommand}" />
+                      <Button Grid.Column="2"
+                              Classes="bc-btn"
+                              Height="22"
+                              Padding="6,0"
+                              FontSize="9.5"
+                              Content="Aggiorna"
+                              IsEnabled="{Binding CanUpdateOrDeleteDskPreset}"
+                              ToolTip.Tip="Sovrascrive il preset selezionato con i dati correnti dell'editor"
+                              Command="{Binding UpdateSelectedDskPresetCommand}" />
+                      <Button Grid.Column="4"
+                              Classes="bc-btn"
+                              Height="22"
+                              Padding="6,0"
+                              FontSize="9.5"
+                              Content="Elimina"
+                              IsEnabled="{Binding CanUpdateOrDeleteDskPreset}"
+                              ToolTip.Tip="Elimina il preset selezionato"
+                              Command="{Binding DeleteSelectedDskPresetCommand}" />
+                    </Grid>
                   </Grid>
                 </Border>
               </Grid>

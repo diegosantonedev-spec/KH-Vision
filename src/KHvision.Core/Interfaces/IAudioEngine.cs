@@ -55,6 +55,49 @@ public interface IAudioEngine : IDisposable
     void UnregisterSourceFeed(string sourceId);
 
     /// <summary>
+    /// Imposta il guadagno/trim in dB (-24.0 .. +12.0 dB) per una singola sorgente video/camera (rampa click-free 10ms).
+    /// </summary>
+    void SetSourceInputGainDb(string sourceId, double gainDb);
+
+    /// <summary>
+    /// Restituisce il guadagno/trim corrente in dB per la sorgente specificata (default 0.0 dB).
+    /// </summary>
+    double GetSourceInputGainDb(string sourceId);
+
+    // =========================================================================
+    // BUS DEDICATO BGM / AUDIO PLAYER (MP3 / WAV / AAC / FLAC)
+    // =========================================================================
+
+    /// <summary>
+    /// Se true (default), la musica di sottofondo sfuma insieme all'oscuramento FTB del bus PGM.
+    /// </summary>
+    bool BgmFollowsFtb { get; set; }
+
+    bool AddBgmTrack(
+        string filePath,
+        out BgmTrackInfo? track,
+        out string? errorMessage,
+        string? customName = null,
+        string? preferredId = null,
+        double volumeDb = 0.0,
+        bool loop = false);
+
+    bool RemoveBgmTrack(string trackId);
+    void ClearBgmTracks();
+    IReadOnlyList<BgmTrackInfo> GetBgmTracks();
+    BgmTrackTransportState? GetBgmTrackState(string trackId);
+
+    void BgmPlay(string trackId);
+    void BgmPause(string trackId);
+    void BgmStop(string trackId);
+    void BgmSeek(string trackId, TimeSpan position);
+    void BgmFadeIn(string trackId, int durationMs = 1500);
+    void BgmFadeOut(string trackId, int durationMs = 1500);
+    void BgmSetLoop(string trackId, bool loop);
+    void BgmSetVolumeDb(string trackId, double volumeDb);
+    void BgmSetCue(string trackId, bool enabled);
+
+    /// <summary>
     /// Converte posizione fader normalizzata [0.0..1.0] in guadagno dB secondo la curva logaritmica broadcast.
     /// </summary>
     double NormalizedToGainDb(double normalized);

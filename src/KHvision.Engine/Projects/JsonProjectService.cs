@@ -98,6 +98,8 @@ public sealed class JsonProjectService : IProjectService
             doc.OutputPreferences ??= new ProjectOutputPreferences();
             doc.AudioPreferences ??= new ProjectAudioPreferences();
             doc.Sources ??= [];
+            doc.BgmTracks ??= [];
+            doc.DskPresets ??= [];
 
             if (string.IsNullOrWhiteSpace(doc.ProjectName))
             {

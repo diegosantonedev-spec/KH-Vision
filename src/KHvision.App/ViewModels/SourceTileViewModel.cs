@@ -68,11 +68,31 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(Source));
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(SlotIndexLabel));
+        OnPropertyChanged(nameof(HasNonZeroInputGain));
+        OnPropertyChanged(nameof(InputGainBadgeText));
     }
 
     public string SlotIndexLabel => Source.SlotNumber.ToString("D2", CultureInfo.InvariantCulture);
     public string Name => Source.Name;
     public string ShortTag => Source.ShortTag;
+    public bool HasNonZeroInputGain => Math.Abs(Source.InputGainDb) >= 0.05;
+    public string InputGainBadgeText
+    {
+        get
+        {
+            double db = Math.Round(Source.InputGainDb, 1);
+            if (Math.Abs(db) < 0.05)
+            {
+                return string.Empty;
+            }
+
+            string sign = db > 0 ? "+" : string.Empty;
+            bool isWhole = Math.Abs(db - Math.Round(db)) < 0.05;
+            return isWhole
+                ? string.Format(CultureInfo.InvariantCulture, "{0}{1:0}dB", sign, db)
+                : string.Format(CultureInfo.InvariantCulture, "{0}{1:0.0}dB", sign, db);
+        }
+    }
 
     public bool IsSystemSource => Source.IsSystemSource;
     public bool IsRemovable => Source.IsRemovable;

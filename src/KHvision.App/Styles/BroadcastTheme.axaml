@@ -860,8 +860,124 @@
   </Style>
 
   <!-- Disabled visual clarity for SAFE LOCK -->
-  <Style Selector="Button.bc-topbar-btn:disabled, Button.bc-btn:disabled, ToggleButton.bc-live-toggle:disabled, ToggleButton.bc-tone-btn:disabled, ComboBox.bc-combo:disabled, ComboBox.bc-audio-combo:disabled">
+  <Style Selector="Button.bc-topbar-btn:disabled, Button.bc-btn:disabled, Button.bc-deck-action:disabled, Button.bc-tile-remove:disabled, ToggleButton.bc-live-toggle:disabled, ToggleButton.bc-tone-btn:disabled, ComboBox.bc-combo:disabled, ComboBox.bc-audio-combo:disabled">
     <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <!-- Compact Deck & Contextual Bar Action Button (◄, ►, ✎, 0dB) -->
+  <Style Selector="Button.bc-deck-action">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="MinWidth" Value="24" />
+    <Setter Property="Padding" Value="6,0" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-deck-action:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="BorderBrush" Value="#4B5263" />
+  </Style>
+  <Style Selector="Button.bc-deck-action.is-nonzero">
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+
+  <!-- Discreet Source Tile Input Gain Badge (+3dB / -4dB) -->
+  <Style Selector="Border.bc-tile-gain-badge">
+    <Setter Property="Background" Value="#D9111214" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="4,1" />
+  </Style>
+
+  <!-- BGM Track Status Badge (STOP / ON AIR / CUE / FADE) -->
+  <Style Selector="Border.bc-bgm-status">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="5,1" />
+    <Setter Property="MinWidth" Value="52" />
+  </Style>
+  <Style Selector="Border.bc-bgm-status TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="Border.bc-bgm-status.is-onair">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+  <Style Selector="Border.bc-bgm-status.is-onair TextBlock">
+    <Setter Property="Foreground" Value="#FCA5A5" />
+  </Style>
+  <Style Selector="Border.bc-bgm-status.is-cue">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-bgm-status.is-cue TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-bgm-status.is-fading">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-bgm-status.is-fading TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+
+  <!-- BGM PFL / CUE Toggle Button -->
+  <Style Selector="ToggleButton.bc-bgm-cue">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="6,0" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="9.5" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ToggleButton.bc-bgm-cue:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+
+  <!-- DSK Preset ListBox -->
+  <Style Selector="ListBox.bc-preset-list">
+    <Setter Property="Background" Value="{StaticResource BgPanelBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="2" />
+  </Style>
+  <Style Selector="ListBox.bc-preset-list ListBoxItem">
+    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ListBox.bc-preset-list ListBoxItem:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+  </Style>
+  <Style Selector="ListBox.bc-preset-list ListBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+  </Style>
+  <Style Selector="ListBox.bc-preset-list ListBoxItem:selected">
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
   </Style>
 
   <!-- Vertical Broadcast Audio Fader Slider -->

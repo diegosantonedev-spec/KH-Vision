@@ -18,6 +18,9 @@ public sealed class WasapiAudioEngine : IAudioEngine
 
     private readonly IAppLogger _logger;
     private readonly object _stateLock = new();
+    private readonly object _bgmLock = new();
+    private readonly Dictionary<string, double> _sourceInputGainsDb = new(StringComparer.Ordinal);
+    private readonly List<FFmpegAudioOnlySource> _bgmTracks = [];
     private readonly MMDeviceEnumerator _deviceEnumerator = new();
 
     private readonly AudioBusMeter _previewMeter = new();
@@ -52,6 +55,7 @@ public sealed class WasapiAudioEngine : IAudioEngine
     };
 
     private bool _isTestToneEnabled; // Tassativamente false all'avvio per sicurezza operatore
+    private bool _bgmFollowsFtb = true; // Default ON: FTB sfuma anche la musica di sottofondo
     private Thread? _idleMeterPumpThread;
     private volatile bool _running;
     private bool _disposed;
@@ -446,8 +450,262 @@ public sealed class WasapiAudioEngine : IAudioEngine
             return;
         }
 
+        lock (_stateLock)
+        {
+            _sourceInputGainsDb.Remove(sourceId);
+        }
+
         _programBusProvider.UnregisterFeed(sourceId);
         _previewBusProvider.UnregisterFeed(sourceId);
+    }
+
+    public void SetSourceInputGainDb(string sourceId, double gainDb)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId))
+        {
+            return;
+        }
+
+        double clamped = Math.Clamp(gainDb, -24.0, 12.0);
+        lock (_stateLock)
+        {
+            _sourceInputGainsDb[sourceId] = clamped;
+        }
+
+        _programBusProvider.SetSourceInputGainDb(sourceId, clamped);
+        _previewBusProvider.SetSourceInputGainDb(sourceId, clamped);
+    }
+
+    public double GetSourceInputGainDb(string sourceId)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId))
+        {
+            return 0.0;
+        }
+
+        lock (_stateLock)
+        {
+            return _sourceInputGainsDb.TryGetValue(sourceId, out double db) ? db : 0.0;
+        }
+    }
+
+    // =========================================================================
+    // BUS DEDICATO BGM / AUDIO PLAYER (MP3 / WAV / AAC / FLAC)
+    // =========================================================================
+
+    public bool BgmFollowsFtb
+    {
+        get { lock (_stateLock) return _bgmFollowsFtb; }
+        set
+        {
+            lock (_stateLock)
+            {
+                _bgmFollowsFtb = value;
+            }
+
+            _programBusProvider.SetBgmFollowsFtb(value);
+        }
+    }
+
+    public bool AddBgmTrack(
+        string filePath,
+        out BgmTrackInfo? track,
+        out string? errorMessage,
+        string? customName = null,
+        string? preferredId = null,
+        double volumeDb = 0.0,
+        bool loop = false)
+    {
+        track = null;
+        errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            errorMessage = "File audio non trovato.";
+            return false;
+        }
+
+        string trackId;
+        lock (_bgmLock)
+        {
+            trackId = !string.IsNullOrWhiteSpace(preferredId) && _bgmTracks.All(t => !string.Equals(t.TrackId, preferredId, StringComparison.Ordinal))
+                ? preferredId.Trim()
+                : $"bgm-{Guid.NewGuid():N}"[..12];
+        }
+
+        string displayName = string.IsNullOrWhiteSpace(customName)
+            ? Path.GetFileNameWithoutExtension(filePath)
+            : customName.Trim();
+
+        FFmpegAudioOnlySource? src = null;
+        try
+        {
+            src = new FFmpegAudioOnlySource(
+                trackId,
+                displayName,
+                filePath,
+                initialVolumeDb: volumeDb,
+                initialLoop: loop,
+                onError: (_, msg) =>
+                {
+                    _logger.Warn("BGM", msg);
+                    AudioAlert?.Invoke(msg);
+                });
+
+            FFmpegAudioOnlySource[] snapshot;
+            lock (_bgmLock)
+            {
+                if (_disposed)
+                {
+                    src.Dispose();
+                    errorMessage = "Motore audio già chiuso.";
+                    return false;
+                }
+
+                _bgmTracks.Add(src);
+                snapshot = _bgmTracks.ToArray();
+            }
+
+            PublishBgmSnapshot(snapshot);
+            track = src.ToTrackInfo();
+            _logger.Info("BGM", $"Traccia audio caricata [{trackId}]: '{displayName}' ({track.Duration:mm\\:ss})");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            src?.Dispose();
+            errorMessage = ex.Message;
+            _logger.Error("BGM", $"Errore apertura traccia audio '{filePath}'", ex);
+            return false;
+        }
+    }
+
+    public bool RemoveBgmTrack(string trackId)
+    {
+        if (string.IsNullOrWhiteSpace(trackId))
+        {
+            return false;
+        }
+
+        FFmpegAudioOnlySource? removed = null;
+        FFmpegAudioOnlySource[] snapshot;
+
+        lock (_bgmLock)
+        {
+            int idx = _bgmTracks.FindIndex(t => string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
+            if (idx < 0)
+            {
+                return false;
+            }
+
+            removed = _bgmTracks[idx];
+            _bgmTracks.RemoveAt(idx);
+            snapshot = _bgmTracks.ToArray();
+        }
+
+        PublishBgmSnapshot(snapshot);
+        WaitBgmAudioBarriers();
+        removed.Dispose();
+        _logger.Info("BGM", $"Traccia audio rimossa [{trackId}]: '{removed.Name}'");
+        return true;
+    }
+
+    public void ClearBgmTracks()
+    {
+        List<FFmpegAudioOnlySource> toDispose;
+        lock (_bgmLock)
+        {
+            if (_bgmTracks.Count == 0)
+            {
+                return;
+            }
+
+            toDispose = [.. _bgmTracks];
+            _bgmTracks.Clear();
+        }
+
+        PublishBgmSnapshot([]);
+        WaitBgmAudioBarriers();
+
+        foreach (var track in toDispose)
+        {
+            track.Dispose();
+        }
+
+        _logger.Info("BGM", $"Tutte le tracce BGM rimosse ({toDispose.Count})");
+    }
+
+    public IReadOnlyList<BgmTrackInfo> GetBgmTracks()
+    {
+        lock (_bgmLock)
+        {
+            return _bgmTracks.Select(t => t.ToTrackInfo()).ToList();
+        }
+    }
+
+    public BgmTrackTransportState? GetBgmTrackState(string trackId)
+    {
+        var track = FindBgmTrack(trackId);
+        return track?.GetTransportState();
+    }
+
+    public void BgmPlay(string trackId) => FindBgmTrack(trackId)?.Play();
+    public void BgmPause(string trackId) => FindBgmTrack(trackId)?.Pause();
+    public void BgmStop(string trackId) => FindBgmTrack(trackId)?.Stop();
+    public void BgmSeek(string trackId, TimeSpan position) => FindBgmTrack(trackId)?.Seek(position);
+    public void BgmFadeIn(string trackId, int durationMs = 1500) => FindBgmTrack(trackId)?.FadeIn(durationMs);
+    public void BgmFadeOut(string trackId, int durationMs = 1500) => FindBgmTrack(trackId)?.FadeOut(durationMs);
+
+    public void BgmSetLoop(string trackId, bool loop)
+    {
+        var track = FindBgmTrack(trackId);
+        if (track is not null)
+        {
+            track.Loop = loop;
+        }
+    }
+
+    public void BgmSetVolumeDb(string trackId, double volumeDb)
+    {
+        var track = FindBgmTrack(trackId);
+        if (track is not null)
+        {
+            track.VolumeDb = volumeDb;
+        }
+    }
+
+    public void BgmSetCue(string trackId, bool enabled)
+    {
+        var track = FindBgmTrack(trackId);
+        if (track is not null)
+        {
+            track.IsCueEnabled = enabled;
+        }
+    }
+
+    private FFmpegAudioOnlySource? FindBgmTrack(string trackId)
+    {
+        if (string.IsNullOrWhiteSpace(trackId))
+        {
+            return null;
+        }
+
+        lock (_bgmLock)
+        {
+            return _bgmTracks.FirstOrDefault(t => string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
+        }
+    }
+
+    private void PublishBgmSnapshot(FFmpegAudioOnlySource[] snapshot)
+    {
+        _programBusProvider.SetBgmTracksSnapshot(snapshot);
+        _previewBusProvider.SetBgmTracksSnapshot(snapshot);
+    }
+
+    private void WaitBgmAudioBarriers()
+    {
+        _programBusProvider.WaitAudioCallbackBarrier();
+        _previewBusProvider.WaitAudioCallbackBarrier();
     }
 
     public void UpdateSwitcherState(in AudioSwitcherSyncState state)
@@ -580,6 +838,7 @@ public sealed class WasapiAudioEngine : IAudioEngine
 
         _disposed = true;
         Stop();
+        ClearBgmTracks();
         _cueOutput.Dispose();
         _masterOutput.Dispose();
         _deviceEnumerator.Dispose();

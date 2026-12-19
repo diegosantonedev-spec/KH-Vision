@@ -45,11 +45,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _suppressWindowCaptureCallbacks;
     private bool _suppressCameraCallbacks;
     private bool _suppressDskCallbacks;
+    private bool _suppressDskPresetSelection;
+    private bool _suppressGainCallbacks;
+    private bool _suppressBgmCallbacks;
     private bool _suppressDirtyTracking;
     private bool _isUserSeeking;
     private string? _activeTransportSourceId;
     private string? _activeWindowCaptureSourceId;
     private string? _activeCameraSourceId;
+    private string? _activeGainSourceId;
+    private string? _activeContextualSourceId;
     private MonitorInfo? _activeLiveMonitor;
     private MonitorInfo? _disconnectedLiveMonitor;
     private bool _disposed;
@@ -128,9 +133,42 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _showKhTimerOnProgram;
 
-    // Stato Downstream Keyer (DSK) & Tab Deck (SORGENTI | DSK OVERLAY)
+    // Stato Downstream Keyer (DSK), Audio BGM & Tab Deck (SORGENTI | AUDIO / BGM | DSK OVERLAY)
+    // 0 = SORGENTI, 1 = AUDIO / BGM, 2 = DSK OVERLAY
     [ObservableProperty]
-    private bool _isDskTabSelected;
+    private int _activeDeckTabIndex;
+
+    [ObservableProperty]
+    private bool _bgmFollowsFtb = true;
+
+    [ObservableProperty]
+    private bool _isAnyBgmPlaying;
+
+    [ObservableProperty]
+    private DskPresetViewModel? _selectedDskPreset;
+
+    // Stato Gain / Trim dB live per sorgente contestuale (Video / Camera con audio)
+    [ObservableProperty]
+    private bool _hasContextualSourceAudio;
+
+    [ObservableProperty]
+    private double _contextualSourceGainDb;
+
+    // Stato Barra Contestuale Immagine (per rinomina/info rapide)
+    [ObservableProperty]
+    private bool _hasActiveImageBar;
+
+    [ObservableProperty]
+    private string _imageBarName = string.Empty;
+
+    [ObservableProperty]
+    private string _imageBarBusTag = "—";
+
+    [ObservableProperty]
+    private bool _isImageBarProgramBus;
+
+    [ObservableProperty]
+    private string _imageBarResolutionText = string.Empty;
 
     [ObservableProperty]
     private bool _isDskOnAir;
@@ -369,6 +407,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _khTimerConnector.ConnectorAlert += OnKhTimerAlert;
 
         _audioEngine.IsTestToneEnabled = false;
+        _audioEngine.BgmFollowsFtb = true;
         _audioEngine.SetLimiterCeilingDb(_appSettings.Audio.LimiterCeilingDb);
         _audioEngine.Start();
         ApplyDefaultAudioDevicesFromSettings();
@@ -398,8 +437,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public event Action<bool, MonitorInfo?>? OutputLiveStateChanged;
     public event Action? AddImageFileRequested;
     public event Action? AddVideoFileRequested;
+    public event Action? AddAudioFilesRequested;
     public event Action? AddWindowCaptureRequested;
     public event Action? AddCameraRequested;
+    public event Action<string, string>? RenameSourceRequested;
+    public event Action<IReadOnlyList<DskPresetItem>, int, int>? KhTimerPresetImportConflictRequested;
     public event Action? NewProjectRequested;
     public event Action? OpenProjectRequested;
     public event Action? SaveProjectRequested;
@@ -412,7 +454,40 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsNotSafeLocked => !IsSafeLocked;
     public string SafeLockLabel => IsSafeLocked ? "LOCKED" : "SAFE LOCK";
 
-    public bool IsSourcesTabSelected => !IsDskTabSelected;
+    public bool IsSourcesTabSelected => ActiveDeckTabIndex == 0;
+    public bool IsBgmTabSelected => ActiveDeckTabIndex == 1;
+    public bool IsDskTabSelected => ActiveDeckTabIndex == 2;
+
+    public bool HasBgmTracks => BgmTracks.Count > 0;
+    public bool HasNoBgmTracks => BgmTracks.Count == 0;
+    public string BgmTabLabel => BgmTracks.Count > 0 ? $"AUDIO / BGM ({BgmTracks.Count})" : "AUDIO / BGM";
+
+    public bool HasNoDskPresets => DskPresets.Count == 0;
+    public bool CanModifyDskPresets => IsNotSafeLocked;
+    public bool CanUpdateOrDeleteDskPreset => IsNotSafeLocked && SelectedDskPreset is not null;
+    public bool CanImportKhTimerPresets => IsNotSafeLocked && _khTimerConnector.CurrentProgram.Parts.Count > 0;
+
+    public string ContextualSourceGainText =>
+        string.Format(CultureInfo.InvariantCulture, "{0:+0.0;-0.0;0.0} dB", Math.Round(ContextualSourceGainDb, 1));
+    public bool IsContextualGainNonZero => Math.Abs(ContextualSourceGainDb) >= 0.05;
+
+    public bool CanRenamePreviewSource => IsNotSafeLocked && PreviewSource is not null && !PreviewSource.IsSystemSource;
+    public bool CanMovePreviewSourceLeft => IsNotSafeLocked && GetPreviewSourceIndex() > 2;
+    public bool CanMovePreviewSourceRight
+    {
+        get
+        {
+            if (IsSafeLocked)
+            {
+                return false;
+            }
+
+            int idx = GetPreviewSourceIndex();
+            return idx >= 2 && idx < Sources.Count - 1;
+        }
+    }
+    public bool CanRenameActiveContextualSource =>
+        IsNotSafeLocked && !string.IsNullOrEmpty(_activeContextualSourceId);
     public string DskOnAirButtonLabel => IsDskOnAir ? "DSK ON AIR" : "DSK OFF";
     public string DskStatusBadge => IsDskTransitioning ? "FADING" : (IsDskOnAir ? "ON AIR" : "OFF");
     public bool IsDskLowerThirdSelected => DskActiveKind == DskOverlayKind.LowerThird;
@@ -470,6 +545,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<MonitorInfo> AvailableMonitors { get; } = [];
     public ObservableCollection<SourceTileViewModel> Sources { get; } = [];
+    public ObservableCollection<BgmTrackViewModel> BgmTracks { get; } = [];
+    public ObservableCollection<DskPresetViewModel> DskPresets { get; } = [];
     public ObservableCollection<AudioDeviceInfo> MasterAudioDevices { get; } = [];
     public ObservableCollection<AudioDeviceInfo> CueAudioDevices { get; } = [];
 
@@ -500,7 +577,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsEndActionLoop => TransportEndAction == MediaEndAction.Loop;
     public bool IsEndActionSafe => TransportEndAction == MediaEndAction.FadeToSafeSlate;
 
-    public bool ShowMediaTransportBar => !HasActiveWindowCaptureBar && !HasActiveCameraBar;
+    public bool ShowMediaTransportBar => !HasActiveWindowCaptureBar && !HasActiveCameraBar && !HasActiveImageBar;
     public string WindowCaptureStatusText => IsWindowCaptureSignalLost ? "FINESTRA CHIUSA / OFFLINE" : "LIVE · WGC 60FPS";
     public string WindowCaptureCursorLabel => WindowCaptureCursorEnabled ? "CURSORE ON" : "CURSORE OFF";
     public bool CanToggleWindowCaptureCursor => !IsWindowCaptureSignalLost;
@@ -543,6 +620,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _switcherEngine.SetPreview(result.Source);
         SyncSwitcherState();
+        UpdateMediaTransportState();
+        NotifyDeckManagementStates();
         MarkDirty();
         SetStatus($"Immagine aggiunta in PREVIEW: {result.Source.Name} ({result.Source.SourceWidth}x{result.Source.SourceHeight})");
     }
@@ -634,6 +713,95 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SetStatus($"Telecamera aggiunta in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})");
     }
 
+    public void ImportAudioFiles(IReadOnlyList<string> filePaths)
+    {
+        if (filePaths.Count == 0)
+        {
+            return;
+        }
+
+        int added = 0;
+        string? lastAddedName = null;
+        string? lastError = null;
+
+        foreach (string path in filePaths)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                continue;
+            }
+
+            if (_audioEngine.AddBgmTrack(path, out BgmTrackInfo? info, out string? error) && info is not null)
+            {
+                AddBgmTrackViewModel(info);
+                added++;
+                lastAddedName = info.Name;
+            }
+            else
+            {
+                lastError = error ?? $"Impossibile caricare '{Path.GetFileName(path)}'";
+            }
+        }
+
+        if (added > 0)
+        {
+            ActiveDeckTabIndex = 1; // Mostra subito il tab AUDIO / BGM
+            MarkDirty();
+            NotifyBgmCollectionChanged();
+            SetStatus(added == 1
+                ? $"Traccia audio aggiunta in AUDIO / BGM: {lastAddedName}"
+                : $"Aggiunte {added} tracce audio in AUDIO / BGM");
+        }
+        else if (!string.IsNullOrWhiteSpace(lastError))
+        {
+            SetStatus($"Audio BGM: {lastError}", isWarning: true);
+        }
+    }
+
+    private void AddBgmTrackViewModel(BgmTrackInfo info)
+    {
+        var vm = new BgmTrackViewModel(info, _audioEngine, RemoveBgmTrack, IsSafeLocked);
+        vm.UserModified += MarkDirty;
+        BgmTracks.Add(vm);
+    }
+
+    private void RemoveBgmTrack(BgmTrackViewModel trackVm)
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — rimozione tracce audio bloccata (Ctrl+L per sbloccare)", isWarning: true);
+            return;
+        }
+
+        if (_audioEngine.RemoveBgmTrack(trackVm.TrackId))
+        {
+            trackVm.UserModified -= MarkDirty;
+            BgmTracks.Remove(trackVm);
+            NotifyBgmCollectionChanged();
+            MarkDirty();
+            SetStatus($"Traccia audio '{trackVm.Name}' rimossa da AUDIO / BGM");
+        }
+    }
+
+    private void ClearBgmTracksUi()
+    {
+        foreach (var vm in BgmTracks)
+        {
+            vm.UserModified -= MarkDirty;
+        }
+
+        BgmTracks.Clear();
+        IsAnyBgmPlaying = false;
+        NotifyBgmCollectionChanged();
+    }
+
+    private void NotifyBgmCollectionChanged()
+    {
+        OnPropertyChanged(nameof(HasBgmTracks));
+        OnPropertyChanged(nameof(HasNoBgmTracks));
+        OnPropertyChanged(nameof(BgmTabLabel));
+    }
+
     // =========================================================================
     // GESTIONE PROGETTI .khv.json (NUOVO / APRI / SALVA / VERIFICA INTEGRITÀ)
     // =========================================================================
@@ -645,6 +813,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             _switcherEngine.ClearUserSources();
             RemoveAllUserTiles();
+
+            _audioEngine.ClearBgmTracks();
+            ClearBgmTracksUi();
+            _suppressBgmCallbacks = true;
+            try
+            {
+                BgmFollowsFtb = true;
+                _audioEngine.BgmFollowsFtb = true;
+            }
+            finally
+            {
+                _suppressBgmCallbacks = false;
+            }
+
+            DskPresets.Clear();
+            SelectedDskPreset = null;
+            NotifyDskPresetsChanged();
 
             var safeSlate = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.SafeSlate)?.Source;
             var testBars = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.TestBars)?.Source;
@@ -664,6 +849,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             IsDirty = false;
             SyncSwitcherState();
             UpdateMediaTransportState();
+            NotifyDeckManagementStates();
             _logger.Info("Project", "Nuovo progetto pulito inizializzato");
             SetStatus("Nuovo progetto pronto — sorgenti utente azzerate in sicurezza su SAFE SLATE");
         }
@@ -715,7 +901,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 PgmAfv = ProgramAudioStrip.AudioFollowsVideo,
                 PvwVolume = Math.Clamp(PreviewAudioStrip.VolumePercent / 100.0, 0.0, 1.0),
                 PvwMuted = PreviewAudioStrip.IsMuted,
-                PvwAfv = PreviewAudioStrip.AudioFollowsVideo
+                PvwAfv = PreviewAudioStrip.AudioFollowsVideo,
+                BgmFollowsFtb = BgmFollowsFtb
             },
             DskPreferences = new ProjectDskPreferences
             {
@@ -771,7 +958,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                         AbsolutePath = src.FilePath,
                         RelativePath = _projectService.ComputeRelativePath(targetFilePath, src.FilePath),
                         AutoStartOnLive = transport?.AutoStartOnLive ?? src.AutoStartOnLive,
-                        EndAction = transport?.EndAction ?? src.EndAction
+                        EndAction = transport?.EndAction ?? src.EndAction,
+                        InputGainDb = Math.Round(_audioEngine.GetSourceInputGainDb(src.Id), 2)
                     });
                     break;
 
@@ -797,10 +985,33 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                         CameraDisplayName = src.CameraDisplayName ?? src.Name,
                         PreferredFormatId = src.PreferredFormatId,
                         AudioCaptureDeviceId = src.AudioCaptureDeviceId,
-                        FlipHorizontal = _switcherEngine.GetCameraFlipHorizontal(src.Id)
+                        FlipHorizontal = _switcherEngine.GetCameraFlipHorizontal(src.Id),
+                        InputGainDb = Math.Round(_audioEngine.GetSourceInputGainDb(src.Id), 2)
                     });
                     break;
             }
+        }
+
+        // Salva tracce solo-audio (BGM / Cantici)
+        foreach (var bgm in BgmTracks)
+        {
+            doc.BgmTracks.Add(new ProjectBgmTrackEntry
+            {
+                Id = bgm.TrackId,
+                Name = bgm.Name,
+                AbsolutePath = bgm.FilePath,
+                RelativePath = _projectService.ComputeRelativePath(targetFilePath, bgm.FilePath),
+                VolumeDb = Math.Round(bgm.VolumeDb, 2),
+                Loop = bgm.Loop
+            });
+        }
+
+        // Salva scaletta Preset DSK
+        foreach (var presetVm in DskPresets)
+        {
+            var clone = presetVm.Item.Clone();
+            clone.LogoRelativePath = _projectService.ComputeRelativePath(targetFilePath, clone.LogoPath);
+            doc.DskPresets.Add(clone);
         }
 
         return doc;
@@ -853,6 +1064,28 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
         }
 
+        // Verifica anche eventuali file solo-audio (BGM / Cantici) mancanti
+        foreach (var bgm in doc.BgmTracks)
+        {
+            string? resolved = _projectService.ResolveMediaPath(filePath, bgm.RelativePath, bgm.AbsolutePath);
+            if (resolved is null)
+            {
+                string original = !string.IsNullOrWhiteSpace(bgm.AbsolutePath)
+                    ? bgm.AbsolutePath
+                    : (bgm.RelativePath ?? bgm.Name);
+
+                string bgmId = string.IsNullOrWhiteSpace(bgm.Id) ? Guid.NewGuid().ToString("N") : bgm.Id;
+                bgm.Id = bgmId;
+
+                missing.Add(new MissingMediaItem(
+                    SourceId: bgmId,
+                    SourceName: string.IsNullOrWhiteSpace(bgm.Name) ? Path.GetFileNameWithoutExtension(original) : bgm.Name,
+                    Kind: ProjectSourceKind.Audio,
+                    OriginalPath: original,
+                    RelativePath: bgm.RelativePath));
+            }
+        }
+
         return new ProjectLoadReport(filePath, doc, missing, []);
     }
 
@@ -870,9 +1103,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             SetStatus($"Caricamento progetto '{Path.GetFileName(filePath)}'...");
 
-            // 1. Pulizia deterministica di tutte le sorgenti utente esistenti (zero leak D3D11/FFmpeg/WGC/Camera)
+            // 1. Pulizia deterministica di tutte le sorgenti utente esistenti (zero leak D3D11/FFmpeg/WGC/Camera/BGM)
             _switcherEngine.ClearUserSources();
             RemoveAllUserTiles();
+            _audioEngine.ClearBgmTracks();
+            ClearBgmTracksUi();
+            DskPresets.Clear();
+            SelectedDskPreset = null;
+            NotifyDskPresetsChanged();
 
             // 2. Preferenze Output (Fade duration + monitor preferito)
             int duration = doc.OutputPreferences.TransitionDurationMs;
@@ -936,8 +1174,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                         var res = _switcherEngine.AddImageSource(resolvedPath, nextSlot, entry.Name, entryId);
                         if (res.Success && res.Source is not null)
                         {
-                            _switcherEngine.TryGetSourceThumbnail(res.Source.Id, out byte[] thumb, out int tw, out int th);
-                            Sources.Add(new SourceTileViewModel(res.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th));
+                            double gainDb = Math.Clamp(entry.InputGainDb, -24.0, 12.0);
+                            var loadedSource = res.Source;
+                            if (Math.Abs(gainDb) >= 0.01)
+                            {
+                                _switcherEngine.SetSourceInputGainDb(loadedSource.Id, gainDb);
+                                loadedSource = loadedSource with { InputGainDb = gainDb };
+                            }
+
+                            _switcherEngine.TryGetSourceThumbnail(loadedSource.Id, out byte[] thumb, out int tw, out int th);
+                            Sources.Add(new SourceTileViewModel(loadedSource, SelectPreviewSource, RemoveUserSource, thumb, tw, th));
                             nextSlot++;
                         }
                         else
@@ -978,8 +1224,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
                         if (res.Success && res.Source is not null)
                         {
-                            _switcherEngine.TryGetSourceThumbnail(res.Source.Id, out byte[] thumb, out int tw, out int th);
-                            Sources.Add(new SourceTileViewModel(res.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th));
+                            double gainDb = Math.Clamp(entry.InputGainDb, -24.0, 12.0);
+                            var loadedSource = res.Source;
+                            if (Math.Abs(gainDb) >= 0.01)
+                            {
+                                _switcherEngine.SetSourceInputGainDb(loadedSource.Id, gainDb);
+                                loadedSource = loadedSource with { InputGainDb = gainDb };
+                            }
+
+                            _switcherEngine.TryGetSourceThumbnail(loadedSource.Id, out byte[] thumb, out int tw, out int th);
+                            Sources.Add(new SourceTileViewModel(loadedSource, SelectPreviewSource, RemoveUserSource, thumb, tw, th));
                             nextSlot++;
                         }
                         else
@@ -1023,9 +1277,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
                         if (res.Success && res.Source is not null)
                         {
-                            _switcherEngine.TryGetSourceThumbnail(res.Source.Id, out byte[] thumb, out int tw, out int th);
-                            long thumbVer = _switcherEngine.GetSourceThumbnailVersion(res.Source.Id);
-                            Sources.Add(new SourceTileViewModel(res.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th, thumbVer));
+                            double gainDb = Math.Clamp(entry.InputGainDb, -24.0, 12.0);
+                            var loadedSource = res.Source;
+                            if (Math.Abs(gainDb) >= 0.01)
+                            {
+                                _switcherEngine.SetSourceInputGainDb(loadedSource.Id, gainDb);
+                                loadedSource = loadedSource with { InputGainDb = gainDb };
+                            }
+
+                            _switcherEngine.TryGetSourceThumbnail(loadedSource.Id, out byte[] thumb, out int tw, out int th);
+                            long thumbVer = _switcherEngine.GetSourceThumbnailVersion(loadedSource.Id);
+                            Sources.Add(new SourceTileViewModel(loadedSource, SelectPreviewSource, RemoveUserSource, thumb, tw, th, thumbVer));
                             nextSlot++;
                         }
 
@@ -1090,9 +1352,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
                         if (res.Success && res.Source is not null)
                         {
-                            _switcherEngine.TryGetSourceThumbnail(res.Source.Id, out byte[] thumb, out int tw, out int th);
-                            long thumbVer = _switcherEngine.GetSourceThumbnailVersion(res.Source.Id);
-                            Sources.Add(new SourceTileViewModel(res.Source, SelectPreviewSource, RemoveUserSource, thumb, tw, th, thumbVer));
+                            double gainDb = Math.Clamp(entry.InputGainDb, -24.0, 12.0);
+                            var loadedSource = res.Source;
+                            if (Math.Abs(gainDb) >= 0.01)
+                            {
+                                _switcherEngine.SetSourceInputGainDb(loadedSource.Id, gainDb);
+                                loadedSource = loadedSource with { InputGainDb = gainDb };
+                            }
+
+                            _switcherEngine.TryGetSourceThumbnail(loadedSource.Id, out byte[] thumb, out int tw, out int th);
+                            long thumbVer = _switcherEngine.GetSourceThumbnailVersion(loadedSource.Id);
+                            Sources.Add(new SourceTileViewModel(loadedSource, SelectPreviewSource, RemoveUserSource, thumb, tw, th, thumbVer));
                             nextSlot++;
                         }
 
@@ -1100,6 +1370,67 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     }
                 }
             }
+
+            // 4b. Caricamento tracce solo-audio (BGM / Cantici)
+            foreach (var bgm in doc.BgmTracks)
+            {
+                string bgmId = string.IsNullOrWhiteSpace(bgm.Id) ? Guid.NewGuid().ToString("N") : bgm.Id;
+                if (skippedSourceIds is not null && skippedSourceIds.Contains(bgmId))
+                {
+                    warnings.Add($"Audio mancante saltato: '{bgm.Name}'");
+                    continue;
+                }
+
+                string? resolvedPath = relinkedPaths is not null && relinkedPaths.TryGetValue(bgmId, out string? relinked)
+                    ? relinked
+                    : _projectService.ResolveMediaPath(filePath, bgm.RelativePath, bgm.AbsolutePath);
+
+                if (string.IsNullOrWhiteSpace(resolvedPath) || !File.Exists(resolvedPath))
+                {
+                    string orig = bgm.AbsolutePath ?? bgm.RelativePath ?? bgm.Name;
+                    missingFinal.Add(new MissingMediaItem(bgmId, bgm.Name, ProjectSourceKind.Audio, orig, bgm.RelativePath));
+                    warnings.Add($"File audio non trovato: '{bgm.Name}'");
+                    continue;
+                }
+
+                if (_audioEngine.AddBgmTrack(
+                        resolvedPath,
+                        out BgmTrackInfo? info,
+                        out string? bgmErr,
+                        customName: bgm.Name,
+                        preferredId: bgmId,
+                        volumeDb: bgm.VolumeDb,
+                        loop: bgm.Loop) && info is not null)
+                {
+                    AddBgmTrackViewModel(info);
+                }
+                else
+                {
+                    warnings.Add($"Audio '{bgm.Name}': {bgmErr ?? "errore apertura"}");
+                }
+            }
+
+            NotifyBgmCollectionChanged();
+
+            // 4c. Caricamento scaletta Preset DSK salvati nel progetto
+            foreach (var preset in doc.DskPresets)
+            {
+                var clone = preset.Clone();
+                if (string.IsNullOrWhiteSpace(clone.Id))
+                {
+                    clone.Id = Guid.NewGuid().ToString("N");
+                }
+
+                if (!clone.LogoUseOfficialBrand &&
+                    (!string.IsNullOrWhiteSpace(clone.LogoRelativePath) || !string.IsNullOrWhiteSpace(clone.LogoPath)))
+                {
+                    clone.LogoPath = _projectService.ResolveMediaPath(filePath, clone.LogoRelativePath, clone.LogoPath) ?? clone.LogoPath;
+                }
+
+                DskPresets.Add(new DskPresetViewModel(clone));
+            }
+
+            NotifyDskPresetsChanged();
 
             // 5. Stato iniziale sicuro: SAFE SLATE in Program, TEST BARS in Preview
             var safeSlate = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.SafeSlate)?.Source;
@@ -1113,6 +1444,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             IsDirty = relinkedPaths is { Count: > 0 };
             SyncSwitcherState();
             UpdateMediaTransportState();
+            NotifyDeckManagementStates();
 
             foreach (string w in warnings)
             {
@@ -1262,10 +1594,572 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void SelectSourcesTab() => IsDskTabSelected = false;
+    private void SelectSourcesTab() => ActiveDeckTabIndex = 0;
 
     [RelayCommand]
-    private void SelectDskTab() => IsDskTabSelected = true;
+    private void SelectBgmTab() => ActiveDeckTabIndex = 1;
+
+    [RelayCommand]
+    private void SelectDskTab() => ActiveDeckTabIndex = 2;
+
+    // =========================================================================
+    // PRESET DSK & IMPORTAZIONE 1-CLIC DA KH TIMER (/api/program)
+    // =========================================================================
+
+    [RelayCommand]
+    private void SaveNewDskPreset()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — salvataggio preset DSK bloccato", isWarning: true);
+            return;
+        }
+
+        var item = CaptureCurrentEditorAsDskPreset(existingId: null, isImported: false);
+        var vm = new DskPresetViewModel(item);
+        DskPresets.Add(vm);
+
+        _suppressDskPresetSelection = true;
+        try
+        {
+            SelectedDskPreset = vm;
+        }
+        finally
+        {
+            _suppressDskPresetSelection = false;
+        }
+
+        NotifyDskPresetsChanged();
+        MarkDirty();
+        SetStatus($"Preset DSK salvato: '{vm.DisplayTitle}'");
+    }
+
+    [RelayCommand]
+    private void UpdateSelectedDskPreset()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — aggiornamento preset DSK bloccato", isWarning: true);
+            return;
+        }
+
+        if (SelectedDskPreset is null)
+        {
+            return;
+        }
+
+        var updated = CaptureCurrentEditorAsDskPreset(
+            existingId: SelectedDskPreset.Id,
+            isImported: SelectedDskPreset.IsImportedFromKhTimer);
+        SelectedDskPreset.UpdateFrom(updated);
+        MarkDirty();
+        SetStatus($"Preset DSK aggiornato: '{SelectedDskPreset.DisplayTitle}'");
+    }
+
+    [RelayCommand]
+    private void DeleteSelectedDskPreset()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — eliminazione preset DSK bloccata", isWarning: true);
+            return;
+        }
+
+        if (SelectedDskPreset is null)
+        {
+            return;
+        }
+
+        string title = SelectedDskPreset.DisplayTitle;
+        int idx = DskPresets.IndexOf(SelectedDskPreset);
+        DskPresets.Remove(SelectedDskPreset);
+
+        _suppressDskPresetSelection = true;
+        try
+        {
+            SelectedDskPreset = DskPresets.Count > 0
+                ? DskPresets[Math.Clamp(idx, 0, DskPresets.Count - 1)]
+                : null;
+        }
+        finally
+        {
+            _suppressDskPresetSelection = false;
+        }
+
+        NotifyDskPresetsChanged();
+        MarkDirty();
+        SetStatus($"Preset DSK eliminato: '{title}'");
+    }
+
+    [RelayCommand]
+    private void ImportDskPresetsFromKhTimer()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — importazione da KH Timer bloccata", isWarning: true);
+            return;
+        }
+
+        KhTimerProgramSnapshot program = _khTimerConnector.CurrentProgram;
+        if (program.Parts.Count == 0)
+        {
+            SetStatus("Nessun programma KH Timer caricato (/api/program)", isWarning: true);
+            return;
+        }
+
+        List<DskPresetItem> candidates = BuildDskPresetsFromKhTimerProgram(program);
+        if (candidates.Count == 0)
+        {
+            SetStatus("Il programma KH Timer non contiene parti valide da importare come preset DSK", isWarning: true);
+            return;
+        }
+
+        int duplicateCount = 0;
+        int newCount = 0;
+        foreach (var candidate in candidates)
+        {
+            if (FindMatchingDskPreset(candidate) is not null)
+            {
+                duplicateCount++;
+            }
+            else
+            {
+                newCount++;
+            }
+        }
+
+        if (duplicateCount == 0)
+        {
+            ApplyKhTimerPresetImport(candidates, replaceExisting: false);
+            return;
+        }
+
+        // Se ci sono duplicati, lascia scegliere all'operatore se aggiungere solo i nuovi o sostituire gli esistenti
+        KhTimerPresetImportConflictRequested?.Invoke(candidates, newCount, duplicateCount);
+    }
+
+    public void ApplyKhTimerPresetImport(IReadOnlyList<DskPresetItem> candidates, bool replaceExisting)
+    {
+        if (candidates.Count == 0)
+        {
+            return;
+        }
+
+        int added = 0;
+        int updated = 0;
+        int skipped = 0;
+
+        foreach (var candidate in candidates)
+        {
+            DskPresetViewModel? existing = FindMatchingDskPreset(candidate);
+            if (existing is not null)
+            {
+                if (replaceExisting)
+                {
+                    var replacement = candidate.Clone();
+                    replacement.Id = existing.Id;
+                    existing.UpdateFrom(replacement);
+                    updated++;
+                }
+                else
+                {
+                    skipped++;
+                }
+            }
+            else
+            {
+                DskPresets.Add(new DskPresetViewModel(candidate.Clone()));
+                added++;
+            }
+        }
+
+        NotifyDskPresetsChanged();
+
+        if (added > 0 || updated > 0)
+        {
+            MarkDirty();
+        }
+
+        if (replaceExisting)
+        {
+            SetStatus($"KH Timer -> DSK: {added} nuovi aggiunti, {updated} preset aggiornati");
+        }
+        else if (added > 0 && skipped > 0)
+        {
+            SetStatus($"KH Timer -> DSK: importati {added} nuovi preset ({skipped} già presenti saltati)");
+        }
+        else if (added > 0)
+        {
+            SetStatus($"KH Timer -> DSK: importati {added} preset dalla scaletta del programma");
+        }
+        else
+        {
+            SetStatus($"KH Timer -> DSK: nessuna nuova voce ({skipped} preset già presenti)");
+        }
+    }
+
+    private DskPresetItem CaptureCurrentEditorAsDskPreset(string? existingId, bool isImported)
+    {
+        string title = (DskTitle ?? string.Empty).Trim();
+        string subtitle = (DskSubtitle ?? string.Empty).Trim();
+        string label = DskActiveKind switch
+        {
+            DskOverlayKind.EventLogo => DskLogoUseOfficialBrand
+                ? "Logo KHvision"
+                : (!string.IsNullOrWhiteSpace(DskLogoImagePath) ? Path.GetFileNameWithoutExtension(DskLogoImagePath) : "Logo Evento"),
+            DskOverlayKind.NoticeBanner => !string.IsNullOrWhiteSpace(title)
+                ? title
+                : (!string.IsNullOrWhiteSpace(subtitle) ? TruncateLabel(subtitle, 36) : "Avviso Sala"),
+            _ => !string.IsNullOrWhiteSpace(title)
+                ? title
+                : (!string.IsNullOrWhiteSpace(subtitle) ? TruncateLabel(subtitle, 36) : $"Preset DSK {DskPresets.Count + 1}")
+        };
+
+        return new DskPresetItem
+        {
+            Id = string.IsNullOrWhiteSpace(existingId) ? Guid.NewGuid().ToString("N") : existingId,
+            Label = label,
+            Kind = DskActiveKind,
+            Title = title,
+            Subtitle = subtitle,
+            Position = DskPosition,
+            AccentColorHex = string.IsNullOrWhiteSpace(DskAccentColorHex) ? "#E6E8EC" : DskAccentColorHex,
+            LogoPath = DskLogoImagePath,
+            LogoUseOfficialBrand = DskLogoUseOfficialBrand,
+            LogoCorner = DskLogoCorner,
+            LogoScalePercent = Math.Clamp(DskLogoScalePercent, 5.0, 25.0),
+            LogoOpacity = Math.Clamp(DskLogoOpacityPercent / 100.0, 0.1, 1.0),
+            IsImportedFromKhTimer = isImported
+        };
+    }
+
+    private void LoadDskPresetIntoEditor(DskPresetItem preset)
+    {
+        _suppressDskCallbacks = true;
+        try
+        {
+            DskActiveKind = preset.Kind == DskOverlayKind.None ? DskOverlayKind.LowerThird : preset.Kind;
+            DskTitle = preset.Title ?? string.Empty;
+            DskSubtitle = preset.Subtitle ?? string.Empty;
+            DskPosition = preset.Position;
+            DskAccentColorHex = string.IsNullOrWhiteSpace(preset.AccentColorHex) ? "#E6E8EC" : preset.AccentColorHex;
+
+            if (preset.Kind == DskOverlayKind.EventLogo)
+            {
+                DskLogoUseOfficialBrand = preset.LogoUseOfficialBrand;
+                DskLogoCorner = preset.LogoCorner;
+                DskLogoScalePercent = Math.Clamp(preset.LogoScalePercent, 5.0, 25.0);
+                DskLogoOpacityPercent = Math.Round(Math.Clamp(preset.LogoOpacity, 0.1, 1.0) * 100.0);
+
+                if (preset.LogoUseOfficialBrand)
+                {
+                    DskLogoImagePath = null;
+                    _switcherEngine.SetDskLogoImage(null, out _);
+                }
+                else if (!string.IsNullOrWhiteSpace(preset.LogoPath) && File.Exists(preset.LogoPath))
+                {
+                    if (_switcherEngine.SetDskLogoImage(preset.LogoPath, out _))
+                    {
+                        DskLogoImagePath = preset.LogoPath;
+                    }
+                }
+                else
+                {
+                    DskLogoImagePath = null;
+                    _switcherEngine.SetDskLogoImage(null, out _);
+                }
+            }
+        }
+        finally
+        {
+            _suppressDskCallbacks = false;
+        }
+
+        PushDskStateToEngine(markDirty: false);
+        SetStatus(IsDskOnAir
+            ? $"Preset DSK applicato LIVE: '{preset.Label}'"
+            : $"Preset DSK caricato: '{preset.Label}' (pronto per DSK ON AIR)");
+    }
+
+    private DskPresetViewModel? FindMatchingDskPreset(DskPresetItem candidate)
+    {
+        return DskPresets.FirstOrDefault(p =>
+            p.Item.Kind == candidate.Kind &&
+            string.Equals(p.Item.Title.Trim(), candidate.Title.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static List<DskPresetItem> BuildDskPresetsFromKhTimerProgram(KhTimerProgramSnapshot program)
+    {
+        var results = new List<DskPresetItem>();
+        var seenTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var part in program.Parts)
+        {
+            // Esclude marcatori di sistema, intestazioni di sezione e transizioni intro brevi (<= 20s)
+            if (part.IsInizio || part.IsFine || part.IsSectionHeader)
+            {
+                continue;
+            }
+
+            if (part.IsIntro && part.DurationSec <= 20)
+            {
+                continue;
+            }
+
+            string cleanedName = CollapseSpaces(part.Name);
+            string title;
+            string subtitle;
+
+            if (part.IsSong && !string.IsNullOrWhiteSpace(part.SongNumber))
+            {
+                string songNum = part.SongNumber.Trim();
+                title = $"Cantico {songNum}";
+
+                if (!string.IsNullOrWhiteSpace(cleanedName) &&
+                    !string.Equals(cleanedName, title, StringComparison.OrdinalIgnoreCase))
+                {
+                    subtitle = cleanedName;
+                }
+                else
+                {
+                    subtitle = !string.IsNullOrWhiteSpace(part.ScheduledStart)
+                        ? part.ScheduledStart.Trim()
+                        : string.Empty;
+                }
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(cleanedName))
+                {
+                    continue;
+                }
+
+                title = cleanedName;
+                if (!string.IsNullOrWhiteSpace(part.ScheduledStart))
+                {
+                    string start = part.ScheduledStart.Trim();
+                    string? end = string.IsNullOrWhiteSpace(part.ScheduledEnd) ? null : part.ScheduledEnd.Trim();
+                    subtitle = end is not null ? $"{start} – {end}" : start;
+                }
+                else
+                {
+                    subtitle = string.Empty;
+                }
+            }
+
+            if (!seenTitles.Add(title))
+            {
+                continue;
+            }
+
+            results.Add(new DskPresetItem
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Label = title,
+                Kind = DskOverlayKind.LowerThird,
+                Title = title,
+                Subtitle = subtitle,
+                Position = DskLowerThirdPosition.BottomLeft,
+                AccentColorHex = "#E6E8EC",
+                IsImportedFromKhTimer = true
+            });
+        }
+
+        return results;
+    }
+
+    private static string CollapseSpaces(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return string.Empty;
+        }
+
+        return string.Join(' ', input.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private void NotifyDskPresetsChanged()
+    {
+        OnPropertyChanged(nameof(HasNoDskPresets));
+        OnPropertyChanged(nameof(CanModifyDskPresets));
+        OnPropertyChanged(nameof(CanUpdateOrDeleteDskPreset));
+        OnPropertyChanged(nameof(CanImportKhTimerPresets));
+    }
+
+    // =========================================================================
+    // GESTIONE DECK PROFESSIONALE (RINOMINA + RIORDINO) & GAIN LIVE
+    // =========================================================================
+
+    [RelayCommand]
+    private void RequestRenamePreviewSource()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — rinomina sorgenti bloccata", isWarning: true);
+            return;
+        }
+
+        if (PreviewSource is null || PreviewSource.IsSystemSource)
+        {
+            return;
+        }
+
+        RenameSourceRequested?.Invoke(PreviewSource.Id, PreviewSource.Name);
+    }
+
+    [RelayCommand]
+    private void RequestRenameContextualSource()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — rinomina sorgenti bloccata", isWarning: true);
+            return;
+        }
+
+        if (string.IsNullOrEmpty(_activeContextualSourceId))
+        {
+            return;
+        }
+
+        var tile = Sources.FirstOrDefault(s => s.Source.Id == _activeContextualSourceId);
+        if (tile is null || tile.IsSystemSource)
+        {
+            return;
+        }
+
+        RenameSourceRequested?.Invoke(tile.Source.Id, tile.Source.Name);
+    }
+
+    public void ApplyRenameSource(string sourceId, string newName)
+    {
+        if (IsSafeLocked || string.IsNullOrWhiteSpace(sourceId) || string.IsNullOrWhiteSpace(newName))
+        {
+            return;
+        }
+
+        var tile = Sources.FirstOrDefault(s => s.Source.Id == sourceId);
+        if (tile is null || tile.IsSystemSource)
+        {
+            return;
+        }
+
+        string trimmed = newName.Trim();
+        if (trimmed.Length == 0 || string.Equals(tile.Name, trimmed, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (!_switcherEngine.RenameSource(sourceId, trimmed))
+        {
+            return;
+        }
+
+        tile.UpdateSource(tile.Source with { Name = trimmed });
+        SyncSwitcherState();
+        UpdateMediaTransportState();
+        MarkDirty();
+        SetStatus($"Sorgente rinominata in '{trimmed}'");
+    }
+
+    [RelayCommand]
+    private void MovePreviewSourceLeft()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — riordino sorgenti bloccato", isWarning: true);
+            return;
+        }
+
+        int idx = GetPreviewSourceIndex();
+        // Indici 0 (SAFE SLATE) e 1 (TEST BARS) restano sempre bloccati in testa
+        if (idx <= 2)
+        {
+            return;
+        }
+
+        Sources.Move(idx, idx - 1);
+        RenumberDeckSlots();
+        NotifyDeckManagementStates();
+        MarkDirty();
+        SetStatus($"Sorgente '{Sources[idx - 1].Name}' spostata allo slot {Sources[idx - 1].SlotIndexLabel}");
+    }
+
+    [RelayCommand]
+    private void MovePreviewSourceRight()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — riordino sorgenti bloccato", isWarning: true);
+            return;
+        }
+
+        int idx = GetPreviewSourceIndex();
+        if (idx < 2 || idx >= Sources.Count - 1)
+        {
+            return;
+        }
+
+        Sources.Move(idx, idx + 1);
+        RenumberDeckSlots();
+        NotifyDeckManagementStates();
+        MarkDirty();
+        SetStatus($"Sorgente '{Sources[idx + 1].Name}' spostata allo slot {Sources[idx + 1].SlotIndexLabel}");
+    }
+
+    [RelayCommand]
+    private void ResetContextualSourceGain()
+    {
+        if (!HasContextualSourceAudio || string.IsNullOrEmpty(_activeGainSourceId))
+        {
+            return;
+        }
+
+        ContextualSourceGainDb = 0.0;
+    }
+
+    private int GetPreviewSourceIndex()
+    {
+        string? pvwId = PreviewSource?.Id;
+        if (string.IsNullOrEmpty(pvwId))
+        {
+            return -1;
+        }
+
+        for (int i = 0; i < Sources.Count; i++)
+        {
+            if (Sources[i].Source.Id == pvwId)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private void RenumberDeckSlots()
+    {
+        for (int i = 0; i < Sources.Count; i++)
+        {
+            int slot = i + 1;
+            var tile = Sources[i];
+            if (tile.Source.SlotNumber != slot)
+            {
+                tile.UpdateSource(tile.Source with { SlotNumber = slot });
+                if (!tile.IsSystemSource)
+                {
+                    _switcherEngine.UpdateSourceSlotNumber(tile.Source.Id, slot);
+                }
+            }
+        }
+    }
+
+    private void NotifyDeckManagementStates()
+    {
+        OnPropertyChanged(nameof(CanRenamePreviewSource));
+        OnPropertyChanged(nameof(CanMovePreviewSourceLeft));
+        OnPropertyChanged(nameof(CanMovePreviewSourceRight));
+        OnPropertyChanged(nameof(CanRenameActiveContextualSource));
+    }
 
     [RelayCommand]
     private void RequestOpenKhTimer() => OpenKhTimerRequested?.Invoke();
@@ -1609,6 +2503,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
+    private void RequestAddAudio()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — aggiunta tracce audio bloccata", isWarning: true);
+            return;
+        }
+
+        AddAudioFilesRequested?.Invoke();
+    }
+
+    [RelayCommand]
     private void RequestAddWindowCapture()
     {
         if (IsSafeLocked)
@@ -1871,8 +2777,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             Sources.Remove(tile);
             tile.Dispose();
+            RenumberDeckSlots();
             SyncSwitcherState();
             UpdateMediaTransportState();
+            NotifyDeckManagementStates();
             MarkDirty();
             SetStatus(
                 wasOnAir
@@ -2007,6 +2915,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             tile.IsSafeLocked = value;
         }
 
+        foreach (var bgm in BgmTracks)
+        {
+            bgm.IsSafeLocked = value;
+        }
+
+        NotifyDskPresetsChanged();
+        NotifyDeckManagementStates();
+
         _logger.Info("SafeLock", value ? "Modalità SAFE LOCK ATTIVATA" : "Modalità SAFE LOCK DISATTIVATA");
         SetStatus(
             value
@@ -2015,9 +2931,63 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             isWarning: value);
     }
 
-    partial void OnIsDskTabSelectedChanged(bool value)
+    partial void OnActiveDeckTabIndexChanged(int value)
     {
         OnPropertyChanged(nameof(IsSourcesTabSelected));
+        OnPropertyChanged(nameof(IsBgmTabSelected));
+        OnPropertyChanged(nameof(IsDskTabSelected));
+    }
+
+    partial void OnBgmFollowsFtbChanged(bool value)
+    {
+        if (_suppressBgmCallbacks)
+        {
+            return;
+        }
+
+        _audioEngine.BgmFollowsFtb = value;
+        MarkDirty();
+        SetStatus(value
+            ? "Audio BGM: opzione 'Segui FTB' ATTIVA (FTB sfuma anche la musica)"
+            : "Audio BGM: opzione 'Segui FTB' DISATTIVA (musica continua durante FTB)");
+    }
+
+    partial void OnSelectedDskPresetChanged(DskPresetViewModel? value)
+    {
+        OnPropertyChanged(nameof(CanUpdateOrDeleteDskPreset));
+        if (_suppressDskPresetSelection || value is null)
+        {
+            return;
+        }
+
+        LoadDskPresetIntoEditor(value.Item);
+    }
+
+    partial void OnContextualSourceGainDbChanged(double value)
+    {
+        OnPropertyChanged(nameof(ContextualSourceGainText));
+        OnPropertyChanged(nameof(IsContextualGainNonZero));
+
+        if (_suppressGainCallbacks || string.IsNullOrEmpty(_activeGainSourceId))
+        {
+            return;
+        }
+
+        double clamped = Math.Round(Math.Clamp(value, -24.0, 12.0), 1);
+        _switcherEngine.SetSourceInputGainDb(_activeGainSourceId, clamped);
+
+        var tile = Sources.FirstOrDefault(s => s.Source.Id == _activeGainSourceId);
+        if (tile is not null)
+        {
+            tile.UpdateSource(tile.Source with { InputGainDb = clamped });
+        }
+
+        MarkDirty();
+    }
+
+    partial void OnHasActiveImageBarChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowMediaTransportBar));
     }
 
     partial void OnIsDskOnAirChanged(bool value)
@@ -2411,6 +3381,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void ApplyKhTimerProgramToUi(KhTimerProgramSnapshot program)
     {
+        OnPropertyChanged(nameof(CanImportKhTimerPresets));
+
         if (program.Parts.Count == 0 && program.Version <= 0)
         {
             KhTimerProgramSummary = "Nessun programma sincronizzato";
@@ -2781,9 +3753,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _audioEngine.SetMasterOutputDevice(targetMaster.Id);
         _audioEngine.SetCueOutputDevice(targetCue.Id);
 
-        // 3. Fader, Mute, AFV
+        // 3. Fader, Mute, AFV + BGM Segui FTB
         ProgramAudioStrip.ApplyState(prefs.PgmVolume, prefs.PgmMuted, prefs.PgmAfv);
         PreviewAudioStrip.ApplyState(prefs.PvwVolume, prefs.PvwMuted, prefs.PvwAfv);
+
+        _suppressBgmCallbacks = true;
+        try
+        {
+            BgmFollowsFtb = prefs.BgmFollowsFtb;
+            _audioEngine.BgmFollowsFtb = prefs.BgmFollowsFtb;
+        }
+        finally
+        {
+            _suppressBgmCallbacks = false;
+        }
     }
 
     private static AudioDeviceInfo? MatchAudioDevice(
@@ -3036,9 +4019,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ProgramFrameVersion = _lastProgramFrameSeq;
         }
 
-        // 2. Sincronizza stato switcher e barra Media Transport
+        // 2. Sincronizza stato switcher, barra contestuale e tracce BGM
         SyncSwitcherState();
         UpdateMediaTransportState();
+        UpdateBgmTracksState();
 
         // 3. Livelli audio reali dBFS e stato Safety Limiter
         PreviewAudioLevels = _audioEngine.PreviewLevels;
@@ -3077,6 +4061,77 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void UpdateBgmTracksState()
+    {
+        if (BgmTracks.Count == 0)
+        {
+            if (IsAnyBgmPlaying)
+            {
+                IsAnyBgmPlaying = false;
+            }
+
+            return;
+        }
+
+        bool anyPlaying = false;
+        foreach (var vm in BgmTracks)
+        {
+            var st = _audioEngine.GetBgmTrackState(vm.TrackId);
+            if (st.HasValue)
+            {
+                vm.UpdateFromTransportState(st.Value);
+                if (st.Value.IsPlaying)
+                {
+                    anyPlaying = true;
+                }
+            }
+        }
+
+        if (IsAnyBgmPlaying != anyPlaying)
+        {
+            IsAnyBgmPlaying = anyPlaying;
+        }
+    }
+
+    private void SyncContextualSourceGain(InputSource? source)
+    {
+        if (source is not null && source.HasAudio && !source.IsSystemSource)
+        {
+            _activeGainSourceId = source.Id;
+            HasContextualSourceAudio = true;
+            double gainDb = _audioEngine.GetSourceInputGainDb(source.Id);
+            if (Math.Abs(ContextualSourceGainDb - gainDb) > 0.01)
+            {
+                _suppressGainCallbacks = true;
+                try
+                {
+                    ContextualSourceGainDb = gainDb;
+                }
+                finally
+                {
+                    _suppressGainCallbacks = false;
+                }
+            }
+        }
+        else
+        {
+            _activeGainSourceId = null;
+            HasContextualSourceAudio = false;
+            if (Math.Abs(ContextualSourceGainDb) > 0.01)
+            {
+                _suppressGainCallbacks = true;
+                try
+                {
+                    ContextualSourceGainDb = 0.0;
+                }
+                finally
+                {
+                    _suppressGainCallbacks = false;
+                }
+            }
+        }
+    }
+
     private void UpdateMediaTransportState()
     {
         // Aggiorna badge PLAY sui video e stato OFFLINE / miniatura live sulle sorgenti WGC e Camera
@@ -3105,7 +4160,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         // Priorità barra contestuale sopra il deck:
-        // controlla prima la sorgente in PGM (se Media, AppCapture o Camera), altrimenti quella in PVW.
+        // controlla prima la sorgente in PGM (se Media, AppCapture, Camera o Image), altrimenti quella in PVW.
         InputSource? contextualSource = null;
         bool isProgram = false;
 
@@ -3119,6 +4174,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             contextualSource = PreviewSource;
             isProgram = false;
         }
+        else if (PreviewSource?.Kind == SourceKind.Image)
+        {
+            contextualSource = PreviewSource;
+            isProgram = false;
+        }
+        else if (ProgramSource?.Kind == SourceKind.Image)
+        {
+            contextualSource = ProgramSource;
+            isProgram = true;
+        }
+
+        string? prevContextualId = _activeContextualSourceId;
+        _activeContextualSourceId = contextualSource is not null && !contextualSource.IsSystemSource
+            ? contextualSource.Id
+            : null;
+        if (!string.Equals(prevContextualId, _activeContextualSourceId, StringComparison.Ordinal))
+        {
+            OnPropertyChanged(nameof(CanRenameActiveContextualSource));
+        }
 
         if (contextualSource?.Kind == SourceKind.AppCapture)
         {
@@ -3126,6 +4200,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             HasActiveMediaTransport = false;
             _activeCameraSourceId = null;
             HasActiveCameraBar = false;
+            HasActiveImageBar = false;
+            SyncContextualSourceGain(null);
 
             _activeWindowCaptureSourceId = contextualSource.Id;
             HasActiveWindowCaptureBar = true;
@@ -3153,6 +4229,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             HasActiveMediaTransport = false;
             _activeWindowCaptureSourceId = null;
             HasActiveWindowCaptureBar = false;
+            HasActiveImageBar = false;
+            SyncContextualSourceGain(contextualSource);
 
             _activeCameraSourceId = contextualSource.Id;
             HasActiveCameraBar = true;
@@ -3177,15 +4255,35 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (contextualSource?.Kind == SourceKind.Image)
+        {
+            _activeTransportSourceId = null;
+            HasActiveMediaTransport = false;
+            _activeWindowCaptureSourceId = null;
+            HasActiveWindowCaptureBar = false;
+            _activeCameraSourceId = null;
+            HasActiveCameraBar = false;
+            SyncContextualSourceGain(null);
+
+            HasActiveImageBar = true;
+            ImageBarName = contextualSource.Name;
+            ImageBarBusTag = isProgram ? "PGM" : "PVW";
+            IsImageBarProgramBus = isProgram;
+            ImageBarResolutionText = $"{contextualSource.SourceWidth}×{contextualSource.SourceHeight}";
+            return;
+        }
+
         _activeWindowCaptureSourceId = null;
         HasActiveWindowCaptureBar = false;
         _activeCameraSourceId = null;
         HasActiveCameraBar = false;
+        HasActiveImageBar = false;
 
         InputSource? targetVideo = contextualSource?.Kind == SourceKind.Media ? contextualSource : null;
 
         if (targetVideo is null)
         {
+            SyncContextualSourceGain(null);
             _activeTransportSourceId = null;
             HasActiveMediaTransport = false;
             TransportSourceName = "NESSUN VIDEO ATTIVO";
@@ -3203,6 +4301,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             IsTransportEndingSoon = false;
             return;
         }
+
+        SyncContextualSourceGain(targetVideo);
 
         var stateOpt = _switcherEngine.GetMediaTransportState(targetVideo.Id);
         if (!stateOpt.HasValue)
@@ -3284,8 +4384,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var pvw = _switcherEngine.PreviewSource;
         var pgm = _switcherEngine.ProgramSource;
 
-        bool previewChanged = PreviewSource?.Id != pvw?.Id;
-        bool programChanged = ProgramSource?.Id != pgm?.Id;
+        bool previewChanged = PreviewSource?.Id != pvw?.Id || !string.Equals(PreviewSource?.Name, pvw?.Name, StringComparison.Ordinal);
+        bool programChanged = ProgramSource?.Id != pgm?.Id || !string.Equals(ProgramSource?.Name, pgm?.Name, StringComparison.Ordinal);
 
         PreviewSource = pvw;
         ProgramSource = pgm;
@@ -3301,6 +4401,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (previewChanged)
         {
             OnPropertyChanged(nameof(PreviewHeaderName));
+            NotifyDeckManagementStates();
         }
 
         if (programChanged)
@@ -3383,6 +4484,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _audioEngine.Stop();
         _audioEngine.Dispose();
+
+        foreach (var bgm in BgmTracks)
+        {
+            bgm.UserModified -= MarkDirty;
+        }
 
         foreach (var tile in Sources)
         {

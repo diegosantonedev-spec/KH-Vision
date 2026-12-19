@@ -33,5 +33,6 @@ public sealed record InputSource
     public string? AudioCaptureDeviceId { get; init; }
     public bool FlipHorizontal { get; init; }
     public string? ActualResolutionLabel { get; init; }
+    public double InputGainDb { get; init; }
     public double AudioSeed { get; init; }
 }

@@ -29,7 +29,12 @@ public sealed partial class MissingMediaRowViewModel : ObservableObject
     public string SourceId => Item.SourceId;
     public string SourceName => Item.SourceName;
     public ProjectSourceKind Kind => Item.Kind;
-    public string KindTag => Item.Kind == ProjectSourceKind.Image ? "IMG" : "VID";
+    public string KindTag => Item.Kind switch
+    {
+        ProjectSourceKind.Image => "IMG",
+        ProjectSourceKind.Audio => "AUD",
+        _ => "VID"
+    };
 
     public bool IsRelinked => !string.IsNullOrWhiteSpace(ResolvedPath);
 
@@ -79,6 +84,11 @@ public partial class MissingMediaDialog : Window
         Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.m4v", "*.avi"]
     };
 
+    private static readonly FilePickerFileType AudioFilter = new("Audio / Musica (MP3, WAV, AAC, FLAC)")
+    {
+        Patterns = ["*.mp3", "*.wav", "*.aac", "*.m4a", "*.flac", "*.ogg", "*.wma"]
+    };
+
     private readonly ObservableCollection<MissingMediaRowViewModel> _rows = [];
     private Dictionary<MissingMediaRowViewModel, string> _pendingBulkMatches = [];
 
@@ -107,7 +117,12 @@ public partial class MissingMediaDialog : Window
             return;
         }
 
-        FilePickerFileType filter = row.Kind == ProjectSourceKind.Image ? ImageFilter : VideoFilter;
+        FilePickerFileType filter = row.Kind switch
+        {
+            ProjectSourceKind.Image => ImageFilter,
+            ProjectSourceKind.Audio => AudioFilter,
+            _ => VideoFilter
+        };
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = $"Ricollega '{row.SourceName}'",
