@@ -96,6 +96,11 @@ public partial class OutputWindow : Window
 
     private void TriggerEscapeClose()
     {
+        if (DataContext is MainWindowViewModel vm && !vm.EscClosesOutput)
+        {
+            return;
+        }
+
         if (_escapeHandled)
         {
             return;

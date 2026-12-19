@@ -23,17 +23,20 @@ namespace KHvision.Engine.Video;
 /// </summary>
 public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 {
-    public const int CanvasWidth = 1920;
-    public const int CanvasHeight = 1080;
+    public const int DefaultCanvasWidth = 1920;
+    public const int DefaultCanvasHeight = 1080;
     private const int PreviewWidth = 640;
     private const int PreviewHeight = 360;
-    private const double TargetFps = 60.0;
-    private const double TargetFrameSeconds = 1.0 / TargetFps;
     private const int DxgiErrorDeviceRemoved = unchecked((int)0x887A0005);
     private const int DxgiErrorDeviceHung = unchecked((int)0x887A0006);
     private const int DxgiErrorDeviceReset = unchecked((int)0x887A0007);
     private const int DxgiStatusOccluded = 0x087A0001;
     private const int BaseCompositorTextureCount = 12; // 2 system + 2 canvas RT + 2 preview RT + 4 staging + 2 DSK/Timer overlay
+
+    private readonly int _canvasWidth;
+    private readonly int _canvasHeight;
+    private volatile int _targetFps;
+    private volatile int _fpsChangeGeneration;
 
     private readonly IAudioEngine? _audioEngine;
     private readonly IAppLogger _logger;
@@ -140,16 +143,24 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private volatile bool _running;
     private bool _disposed;
 
-    public D3D11VideoCompositor(IAudioEngine? audioEngine = null, IAppLogger? logger = null)
+    public D3D11VideoCompositor(
+        IAudioEngine? audioEngine = null,
+        IAppLogger? logger = null,
+        int canvasWidth = DefaultCanvasWidth,
+        int canvasHeight = DefaultCanvasHeight,
+        int initialTargetFps = 50)
     {
         _audioEngine = audioEngine;
         _logger = logger ?? NullAppLogger.Instance;
+        _canvasWidth = canvasWidth == 1280 && canvasHeight == 720 ? 1280 : DefaultCanvasWidth;
+        _canvasHeight = canvasWidth == 1280 && canvasHeight == 720 ? 720 : DefaultCanvasHeight;
+        _targetFps = initialTargetFps == 60 ? 60 : 50;
         _deviceManager = new D3D11DeviceManager();
         var device = _deviceManager.Device;
 
         _logger.Info(
             "Compositor",
-            $"Device D3D11 inizializzato: {_deviceManager.GpuAdapterName} (Hardware={_deviceManager.IsHardwareAccelerated})");
+            $"Device D3D11 inizializzato: {_deviceManager.GpuAdapterName} (Hardware={_deviceManager.IsHardwareAccelerated}, Canvas={_canvasWidth}x{_canvasHeight} @ {_targetFps}Hz)");
 
         (_vertexShader, _composeShader, _presentShader) = CompositorShaders.CompileAll(device);
 
@@ -184,8 +195,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         (_testBarsTexture, _testBarsSrv) = SystemTextureGenerator.CreateTestBarsTexture(device);
         _dskRenderer = new DskOverlayRenderer(device);
 
-        (_pvwRt, _pvwRtv, _pvwSrv) = CreateRenderTargetWithSrv(device, CanvasWidth, CanvasHeight);
-        (_pgmRt, _pgmRtv, _pgmSrv) = CreateRenderTargetWithSrv(device, CanvasWidth, CanvasHeight);
+        (_pvwRt, _pvwRtv, _pvwSrv) = CreateRenderTargetWithSrv(device, _canvasWidth, _canvasHeight);
+        (_pgmRt, _pgmRtv, _pgmSrv) = CreateRenderTargetWithSrv(device, _canvasWidth, _canvasHeight);
 
         (_pvwSmallRt, _pvwSmallRtv) = CreateRenderTargetOnly(device, PreviewWidth, PreviewHeight);
         (_pgmSmallRt, _pgmSmallRtv) = CreateRenderTargetOnly(device, PreviewWidth, PreviewHeight);
@@ -201,8 +212,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             FrameTimeMs: 0.0,
             DroppedFrames: 0,
             GpuAdapterName: _deviceManager.GpuAdapterName,
-            CanvasWidth: CanvasWidth,
-            CanvasHeight: CanvasHeight,
+            CanvasWidth: _canvasWidth,
+            CanvasHeight: _canvasHeight,
             IsOutputActive: false,
             IsHardwareAccelerated: _deviceManager.IsHardwareAccelerated);
     }
@@ -345,6 +356,20 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     public int PreviewFrameWidth => PreviewWidth;
     public int PreviewFrameHeight => PreviewHeight;
+    public int TargetFps => _targetFps;
+
+    public void SetTargetFps(int fps)
+    {
+        int normalized = fps == 60 ? 60 : 50;
+        if (_targetFps == normalized)
+        {
+            return;
+        }
+
+        _targetFps = normalized;
+        Interlocked.Increment(ref _fpsChangeGeneration);
+        _logger.Info("Compositor", $"Frequenza target compositor aggiornata a {normalized} Hz (a caldo, senza ricreare GPU device)");
+    }
 
     public EngineTelemetry Telemetry
     {
@@ -621,8 +646,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             Kind = SourceKind.Camera,
             HasAudio = hasCustomAudio,
             IsSystemSource = false,
-            SourceWidth = CanvasWidth,
-            SourceHeight = CanvasHeight,
+            SourceWidth = _canvasWidth,
+            SourceHeight = _canvasHeight,
             DeviceId = deviceId,
             CameraDisplayName = safeDisplay,
             PreferredFormatId = preferredFormatId,
@@ -960,8 +985,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             Kind = SourceKind.AppCapture,
             HasAudio = false,
             IsSystemSource = false,
-            SourceWidth = CanvasWidth,
-            SourceHeight = CanvasHeight,
+            SourceWidth = _canvasWidth,
+            SourceHeight = _canvasHeight,
             WindowHandle = null,
             WindowProcessName = safeProc,
             WindowTitle = safeTitle,
@@ -1806,14 +1831,27 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             double workMsAccumulator = 0.0;
             long droppedFrames = 0;
             long frameCounter = 0;
+            int lastFpsGeneration = _fpsChangeGeneration;
 
             while (_running)
             {
+                int currentFpsGen = _fpsChangeGeneration;
+                double targetFrameSeconds = 1.0 / _targetFps;
+
                 long frameStart = Stopwatch.GetTimestamp();
+                if (currentFpsGen != lastFpsGeneration)
+                {
+                    lastFpsGeneration = currentFpsGen;
+                    nextTargetTick = frameStart;
+                    statsWindowStart = frameStart;
+                    framesInWindow = 0;
+                    workMsAccumulator = 0.0;
+                }
+
                 double deltaSeconds = Math.Clamp((frameStart - lastFrameStart) / freq, 0.001, 0.1);
                 lastFrameStart = frameStart;
 
-                if (frameCounter > 15 && deltaSeconds > TargetFrameSeconds * 1.55)
+                if (frameCounter > 15 && deltaSeconds > targetFrameSeconds * 1.55)
                 {
                     droppedFrames++;
                 }
@@ -1872,8 +1910,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                             FrameTimeMs: avgWorkMs,
                             DroppedFrames: droppedFrames,
                             GpuAdapterName: _deviceManager.GpuAdapterName,
-                            CanvasWidth: CanvasWidth,
-                            CanvasHeight: CanvasHeight,
+                            CanvasWidth: _canvasWidth,
+                            CanvasHeight: _canvasHeight,
                             IsOutputActive: outputActive,
                             IsHardwareAccelerated: _deviceManager.IsHardwareAccelerated);
                     }
@@ -1885,7 +1923,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
                 if (!outputActive)
                 {
-                    long stepTicks = (long)(TargetFrameSeconds * freq);
+                    long stepTicks = (long)(targetFrameSeconds * freq);
                     nextTargetTick += stepTicks;
 
                     long now = Stopwatch.GetTimestamp();
@@ -2078,8 +2116,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetSampler(0, _linearSampler);
         ctx.PSSetConstantBuffer(0, _constantBuffer);
 
-        // 1. Render PREVIEW (1920x1080) con aspect-fit
-        ComputeAspectFitRect(pvwTex.Width, pvwTex.Height, CanvasWidth, CanvasHeight, out float pL, out float pT, out float pW, out float pH);
+        // 1. Render PREVIEW con aspect-fit
+        ComputeAspectFitRect(pvwTex.Width, pvwTex.Height, _canvasWidth, _canvasHeight, out float pL, out float pT, out float pW, out float pH);
         var pvwParams = new CompositorConstantBuffer
         {
             MixFactor = 0.0f,
@@ -2088,8 +2126,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             SourceAIsTestBars = s.PreviewKind == SourceKind.TestBars ? 1.0f : 0.0f,
             SourceBIsTestBars = 0.0f,
             DownscaleFilter = 0.0f,
-            InvTargetWidth = 1.0f / CanvasWidth,
-            InvTargetHeight = 1.0f / CanvasHeight,
+            InvTargetWidth = 1.0f / _canvasWidth,
+            InvTargetHeight = 1.0f / _canvasHeight,
             ContentLeft = 0.0f,
             ContentTop = 0.0f,
             ContentWidth = 1.0f,
@@ -2106,12 +2144,12 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             SourceBFlipH = pvwTex.FlipHorizontal ? 1.0f : 0.0f
         };
 
-        DrawComposePass(ctx, _pvwRtv, CanvasWidth, CanvasHeight, pvwTex.Srv, pvwTex.Srv, dskSrv: null, timerSrv: null, in pvwParams);
+        DrawComposePass(ctx, _pvwRtv, _canvasWidth, _canvasHeight, pvwTex.Srv, pvwTex.Srv, dskSrv: null, timerSrv: null, in pvwParams);
 
-        // 2. Render PROGRAM (1920x1080) con ordine broadcast corretto:
+        // 2. Render PROGRAM con ordine broadcast corretto:
         //    PGM (A/B crossfade) -> DSK Layer (indipendente da CUT/FADE) -> eventuale KH Timer -> FTB sopra tutto
-        ComputeAspectFitRect(pgmTexA.Width, pgmTexA.Height, CanvasWidth, CanvasHeight, out float aL, out float aT, out float aW, out float aH);
-        ComputeAspectFitRect(pgmTexB.Width, pgmTexB.Height, CanvasWidth, CanvasHeight, out float bL, out float bT, out float bW, out float bH);
+        ComputeAspectFitRect(pgmTexA.Width, pgmTexA.Height, _canvasWidth, _canvasHeight, out float aL, out float aT, out float aW, out float aH);
+        ComputeAspectFitRect(pgmTexB.Width, pgmTexB.Height, _canvasWidth, _canvasHeight, out float bL, out float bT, out float bW, out float bH);
 
         float mix = blending ? s.TransitionProgress : 0.0f;
         float dskOpacity = _dskRenderer.HasVisibleDskContent ? s.DskFadeProgress : 0.0f;
@@ -2124,8 +2162,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             SourceAIsTestBars = kindA == SourceKind.TestBars ? 1.0f : 0.0f,
             SourceBIsTestBars = kindB == SourceKind.TestBars ? 1.0f : 0.0f,
             DownscaleFilter = 0.0f,
-            InvTargetWidth = 1.0f / CanvasWidth,
-            InvTargetHeight = 1.0f / CanvasHeight,
+            InvTargetWidth = 1.0f / _canvasWidth,
+            InvTargetHeight = 1.0f / _canvasHeight,
             ContentLeft = 0.0f,
             ContentTop = 0.0f,
             ContentWidth = 1.0f,
@@ -2147,15 +2185,15 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         DrawComposePass(
             ctx,
             _pgmRtv,
-            CanvasWidth,
-            CanvasHeight,
+            _canvasWidth,
+            _canvasHeight,
             pgmTexA.Srv,
             pgmTexB.Srv,
             _dskRenderer.DskSrv,
             _dskRenderer.TimerSrv,
             in pgmParams);
 
-        // 3. Downscale GPU 640x360 + ping-pong staging readback (~30fps, zero stall sul 60fps)
+        // 3. Downscale GPU 640x360 + ping-pong staging readback (~25-30fps, zero stall sul compositor)
         if (readbackPreviews)
         {
             UpdateUiPreviewReadback(ctx);
@@ -2164,7 +2202,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         // 4. Presentazione Zero-Copy sulla OutputWindow SwapChain (se agganciata)
         if (_outputBackBufferRtv is not null && _outputWidth > 0 && _outputHeight > 0)
         {
-            ComputeAspectFitRect(CanvasWidth, CanvasHeight, _outputWidth, _outputHeight, out float left, out float top, out float w, out float h);
+            ComputeAspectFitRect(_canvasWidth, _canvasHeight, _outputWidth, _outputHeight, out float left, out float top, out float w, out float h);
 
             var presentParams = new CompositorConstantBuffer
             {
@@ -2212,12 +2250,12 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     {
         if (kind == SourceKind.TestBars)
         {
-            return new ResolvedSourceTexture(_testBarsSrv, CanvasWidth, CanvasHeight, FlipHorizontal: false);
+            return new ResolvedSourceTexture(_testBarsSrv, DefaultCanvasWidth, DefaultCanvasHeight, FlipHorizontal: false);
         }
 
         if (kind == SourceKind.SafeSlate || string.IsNullOrEmpty(sourceId))
         {
-            return new ResolvedSourceTexture(_safeSlateSrv, CanvasWidth, CanvasHeight, FlipHorizontal: false);
+            return new ResolvedSourceTexture(_safeSlateSrv, DefaultCanvasWidth, DefaultCanvasHeight, FlipHorizontal: false);
         }
 
         DynamicSourceEntry? entry;
@@ -2228,7 +2266,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
         if (entry is null || entry.IsOfflinePlaceholder)
         {
-            return new ResolvedSourceTexture(_safeSlateSrv, CanvasWidth, CanvasHeight, FlipHorizontal: false);
+            return new ResolvedSourceTexture(_safeSlateSrv, DefaultCanvasWidth, DefaultCanvasHeight, FlipHorizontal: false);
         }
 
         if (entry.WgcCapture is not null)
@@ -2938,8 +2976,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 media: null,
                 wgcCapture: null,
                 camera: null,
-                CanvasWidth,
-                CanvasHeight,
+                DefaultCanvasWidth,
+                DefaultCanvasHeight,
                 thumbnailBgra: null,
                 isOfflinePlaceholder: true)
             {

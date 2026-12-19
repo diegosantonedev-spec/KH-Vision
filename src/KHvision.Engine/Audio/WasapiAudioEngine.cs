@@ -121,6 +121,14 @@ public sealed class WasapiAudioEngine : IAudioEngine
         }
     }
 
+    public double LimiterCeilingDb => _masterLimiter.CeilingDb;
+
+    public void SetLimiterCeilingDb(double ceilingDb)
+    {
+        _masterLimiter.SetCeilingDb(ceilingDb);
+        _logger.Info("WASAPI", $"Master Safety Limiter aggiornato a {_masterLimiter.CeilingDb:0.0} dBFS");
+    }
+
     public AudioEngineTelemetry Telemetry
     {
         get

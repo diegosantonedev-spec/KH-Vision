@@ -79,6 +79,7 @@ public partial class MainWindow : Window
             _boundViewModel.SaveProjectRequested -= OnSaveProjectRequested;
             _boundViewModel.SaveProjectAsRequested -= OnSaveProjectAsRequested;
             _boundViewModel.OpenDiagnosticsRequested -= OnOpenDiagnosticsRequested;
+            _boundViewModel.OpenSettingsRequested -= OnOpenSettingsRequested;
             _boundViewModel.OpenKhTimerRequested -= OnOpenKhTimerRequested;
             _boundViewModel.PickDskLogoRequested -= OnPickDskLogoRequested;
         }
@@ -98,6 +99,7 @@ public partial class MainWindow : Window
             _boundViewModel.SaveProjectRequested += OnSaveProjectRequested;
             _boundViewModel.SaveProjectAsRequested += OnSaveProjectAsRequested;
             _boundViewModel.OpenDiagnosticsRequested += OnOpenDiagnosticsRequested;
+            _boundViewModel.OpenSettingsRequested += OnOpenSettingsRequested;
             _boundViewModel.OpenKhTimerRequested += OnOpenKhTimerRequested;
             _boundViewModel.PickDskLogoRequested += OnPickDskLogoRequested;
         }
@@ -305,10 +307,12 @@ public partial class MainWindow : Window
                 return;
             }
 
+            IStorageFolder? startFolder = await ResolveDefaultProjectsFolderAsync();
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
                 Title = "Apri progetto KHvision (.khv.json)",
                 AllowMultiple = false,
+                SuggestedStartLocation = startFolder,
                 FileTypeFilter = [ProjectFileFilter]
             });
 
@@ -411,11 +415,13 @@ public partial class MainWindow : Window
                 ? "Progetto_KHvision.khv.json"
                 : Path.GetFileName(_boundViewModel.CurrentProjectPath);
 
+            IStorageFolder? startFolder = await ResolveDefaultProjectsFolderAsync();
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Salva progetto KHvision (.khv.json)",
                 SuggestedFileName = suggested,
                 DefaultExtension = "khv.json",
+                SuggestedStartLocation = startFolder,
                 FileTypeChoices = [ProjectFileFilter]
             });
 
@@ -454,7 +460,7 @@ public partial class MainWindow : Window
 
     private async void OnMainWindowClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (_allowCloseAfterDirtyCheck || _boundViewModel is null || !_boundViewModel.IsDirty)
+        if (_allowCloseAfterDirtyCheck || _boundViewModel is null || !_boundViewModel.IsDirty || !_boundViewModel.ConfirmOnCloseIfDirty)
         {
             return;
         }
@@ -500,6 +506,40 @@ public partial class MainWindow : Window
 
         _diagnosticsWindow.Closed += (_, _) => _diagnosticsWindow = null;
         _diagnosticsWindow.Show(this);
+    }
+
+    private async void OnOpenSettingsRequested()
+    {
+        if (_boundViewModel is null)
+        {
+            return;
+        }
+
+        var dialog = new SettingsWindow(_boundViewModel);
+        await dialog.ShowDialog(this);
+    }
+
+    private async Task<IStorageFolder?> ResolveDefaultProjectsFolderAsync()
+    {
+        if (StorageProvider is null || _boundViewModel is null)
+        {
+            return null;
+        }
+
+        string? folder = _boundViewModel.DefaultProjectsFolder;
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await StorageProvider.TryGetFolderFromPathAsync(folder);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private async void OnOpenKhTimerRequested()

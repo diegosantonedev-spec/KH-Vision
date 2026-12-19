@@ -6,14 +6,24 @@ namespace KHvision.Engine.Audio;
 /// </summary>
 public sealed class MasterSafetyLimiter
 {
-    private const float CeilingLinear = 0.8912509f; // -1.0 dBFS esatti (10^(-1/20))
     private const float ActivityHoldSeconds = 0.35f;
 
+    private double _ceilingDb = -1.0;
+    private volatile float _ceilingLinear = 0.8912509f; // -1.0 dBFS esatti (10^(-1/20))
     private float _currentGain = 1.0f;
     private float _activityHoldTimer;
     private volatile bool _isLimiting;
 
     public bool IsLimiting => _isLimiting;
+    public double CeilingDb => Volatile.Read(ref _ceilingDb);
+
+    public void SetCeilingDb(double ceilingDb)
+    {
+        double clamped = Math.Clamp(ceilingDb, -6.0, -0.1);
+        float linear = MathF.Pow(10.0f, (float)(clamped / 20.0));
+        Volatile.Write(ref _ceilingDb, clamped);
+        _ceilingLinear = linear;
+    }
 
     public void Reset()
     {
@@ -30,6 +40,8 @@ public sealed class MasterSafetyLimiter
             return;
         }
 
+        float ceilingLinear = _ceilingLinear;
+
         // Attack velocissimo (~0.3ms), release morbido (~85ms) per assenza di pumping
         float attackCoeff = MathF.Exp(-1.0f / (sampleRate * 0.0003f));
         float releaseCoeff = MathF.Exp(-1.0f / (sampleRate * 0.085f));
@@ -42,7 +54,7 @@ public sealed class MasterSafetyLimiter
             float r = buffer[idx + 1];
 
             float peak = MathF.Max(MathF.Abs(l), MathF.Abs(r));
-            float desiredGain = peak > CeilingLinear ? (CeilingLinear / peak) : 1.0f;
+            float desiredGain = peak > ceilingLinear ? (ceilingLinear / peak) : 1.0f;
 
             if (desiredGain < _currentGain)
             {
@@ -54,11 +66,11 @@ public sealed class MasterSafetyLimiter
                 _currentGain = releaseCoeff * _currentGain + (1.0f - releaseCoeff) * desiredGain;
             }
 
-            // Hard safety ceiling finale a -1.0 dBFS contro eventuali transienti sub-millisecondo
-            float outL = Math.Clamp(l * _currentGain, -CeilingLinear, CeilingLinear);
-            float outR = Math.Clamp(r * _currentGain, -CeilingLinear, CeilingLinear);
+            // Hard safety ceiling finale contro eventuali transienti sub-millisecondo
+            float outL = Math.Clamp(l * _currentGain, -ceilingLinear, ceilingLinear);
+            float outR = Math.Clamp(r * _currentGain, -ceilingLinear, ceilingLinear);
 
-            if (MathF.Abs(l * _currentGain) > CeilingLinear || MathF.Abs(r * _currentGain) > CeilingLinear)
+            if (MathF.Abs(l * _currentGain) > ceilingLinear || MathF.Abs(r * _currentGain) > ceilingLinear)
             {
                 triggeredInBlock = true;
             }

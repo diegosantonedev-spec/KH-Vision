@@ -157,13 +157,13 @@ internal sealed class DskOverlayRenderer : IDisposable
             return;
         }
 
-        bool visible = showOnProgram && (timer.IsConnected || timer.IsSimulating);
+        bool visible = showOnProgram && timer.IsConnected;
         bool avoidTopRight = dskState.IsOnAir &&
                              dskState.ActiveKind == DskOverlayKind.EventLogo &&
                              dskState.Logo.Corner == DskLogoCorner.TopRight;
 
         string timeText = visible ? FormatTimerText(timer) : string.Empty;
-        string partTitle = visible ? (timer.SpeakerOrPartTitle?.Trim() ?? string.Empty) : string.Empty;
+        string partTitle = visible ? ResolveTimerSubtitle(timer) : string.Empty;
         int severity = !visible ? 0 : (timer.IsOvertime ? 3 : (timer.IsWarning ? 2 : 1));
 
         var key = new TimerRenderKey(visible, timeText, partTitle, severity, avoidTopRight);
@@ -447,11 +447,36 @@ internal sealed class DskOverlayRenderer : IDisposable
 
     private static string FormatTimerText(KhTimerState timer)
     {
-        TimeSpan abs = timer.Remaining < TimeSpan.Zero ? timer.Remaining.Duration() : timer.Remaining;
-        string sign = timer.IsOvertime || timer.Remaining < TimeSpan.Zero ? "-" : string.Empty;
-        return abs.TotalHours >= 1.0
-            ? $"{sign}{(int)abs.TotalHours:D2}:{abs.Minutes:D2}:{abs.Seconds:D2}"
-            : $"{sign}{abs.Minutes:D2}:{abs.Seconds:D2}";
+        string mode = timer.DisplayMode?.ToUpperInvariant() ?? "TIMER";
+        return mode switch
+        {
+            "CLOCK" => DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+            "FINE" => "FINE",
+            "SONG" => !string.IsNullOrWhiteSpace(timer.SongNumber) ? $"CANTICO {timer.SongNumber}" : "CANTICO",
+            "MESSAGE" => "AVVISO",
+            _ => timer.FormatInterpolatedClock()
+        };
+    }
+
+    private static string ResolveTimerSubtitle(KhTimerState timer)
+    {
+        string mode = timer.DisplayMode?.ToUpperInvariant() ?? "TIMER";
+        if (mode == "MESSAGE" && !string.IsNullOrWhiteSpace(timer.CustomMessage))
+        {
+            return timer.CustomMessage.Trim();
+        }
+
+        if (mode == "CLOCK")
+        {
+            return "OROLOGIO";
+        }
+
+        if (!string.IsNullOrWhiteSpace(timer.PartTitle))
+        {
+            return timer.PartTitle.Trim();
+        }
+
+        return mode == "INITIAL_COUNTDOWN" ? "CONTO ALLA ROVESCIA" : string.Empty;
     }
 
     private static unsafe void BlitRgbaToPremultipliedBgra(

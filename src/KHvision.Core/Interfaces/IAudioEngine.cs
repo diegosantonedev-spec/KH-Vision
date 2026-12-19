@@ -18,6 +18,12 @@ public interface IAudioEngine : IDisposable
     /// </summary>
     bool IsTestToneEnabled { get; set; }
 
+    /// <summary>
+    /// Soglia corrente del Master Safety Limiter in dBFS (es. -0.5, -1.0, -2.0, -3.0).
+    /// </summary>
+    double LimiterCeilingDb { get; }
+    void SetLimiterCeilingDb(double ceilingDb);
+
     AudioDeviceInfo? ActiveMasterDevice { get; }
     AudioDeviceInfo ActiveCueDevice { get; }
 

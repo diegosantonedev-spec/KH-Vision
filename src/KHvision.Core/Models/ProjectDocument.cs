@@ -98,12 +98,11 @@ public sealed class ProjectDskPreferences
 }
 
 /// <summary>
-/// Preferenze opzionali del connettore nativo KH Timer salvate nel progetto .khv.json (retrocompatibile con schema v1).
+/// Preferenze opzionali KH Timer salvate nel progetto .khv.json (retrocompatibile con schema v1).
+/// SICUREZZA: NON contiene mai PIN né cookie kht_sid.
 /// </summary>
 public sealed class ProjectKhTimerPreferences
 {
-    public bool Enabled { get; set; } = true;
-    public int UdpPort { get; set; } = 48700;
+    public string? ServerUrl { get; set; }
     public bool ShowOverlayOnProgram { get; set; }
-    public int WarningThresholdSeconds { get; set; } = 60;
 }

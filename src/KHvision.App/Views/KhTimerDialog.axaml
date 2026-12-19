@@ -5,8 +5,8 @@
         x:DataType="vm:MainWindowViewModel"
         Title="KHvision — Connettore KH Timer"
         Icon="avares://KHvision.App/Assets/branding/windows_app_icon.png"
-        Width="490"
-        Height="446"
+        Width="520"
+        Height="478"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource BgMainBrush}">
@@ -26,7 +26,7 @@
                  Stretch="Uniform"
                  VerticalAlignment="Center" />
           <Border Width="1" Height="14" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
-          <TextBlock Text="KH TIMER · CONNETTORE UDP"
+          <TextBlock Text="KH TIMER · CLIENT HTTP"
                      FontSize="11.5"
                      FontWeight="Bold"
                      LetterSpacing="0.7"
@@ -35,17 +35,15 @@
         </StackPanel>
 
         <Border Grid.Column="1"
-                Background="{StaticResource BgSurfaceBrush}"
-                BorderBrush="{StaticResource BorderBrush}"
-                BorderThickness="1"
-                CornerRadius="2"
-                Padding="6,2"
+                Classes="bc-kht-status"
+                Classes.is-connected="{Binding IsKhTimerConnected}"
+                Classes.is-warning="{Binding IsKhTimerBadgeWarning}"
+                Classes.is-error="{Binding IsKhTimerBadgeError}"
                 VerticalAlignment="Center">
           <TextBlock Text="{Binding KhTimerStatusLabel}"
                      FontFamily="{StaticResource MonoFont}"
                      FontSize="9.5"
-                     FontWeight="Bold"
-                     Foreground="{StaticResource TextPrimaryBrush}" />
+                     FontWeight="Bold" />
         </Border>
       </Grid>
     </Border>
@@ -53,14 +51,14 @@
     <!-- Corpo -->
     <StackPanel Grid.Row="1" Margin="12,10" Spacing="10">
 
-      <!-- Avviso SAFE LOCK (visibile solo se bloccato) -->
+      <!-- Avviso SAFE LOCK -->
       <Border IsVisible="{Binding IsSafeLocked}"
               Background="{StaticResource WarningAmberBgBrush}"
               BorderBrush="{StaticResource WarningAmberBrush}"
               BorderThickness="1"
               CornerRadius="2"
               Padding="9,6">
-        <TextBlock Text="SAFE LOCK ATTIVO — Sblocca la regia (Ctrl+L) per modificare porta UDP, overlay o simulatore."
+        <TextBlock Text="SAFE LOCK ATTIVO — Sblocca la regia (Ctrl+L) per connettere, disconnettere o modificare l'overlay KH Timer."
                    FontSize="10.5"
                    FontWeight="SemiBold"
                    Foreground="{StaticResource WarningAmberBrush}"
@@ -75,7 +73,7 @@
               Padding="12,10">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-            <TextBlock Text="TEMPO RESIDUO"
+            <TextBlock Text="STATO LIVE REGIA"
                        FontSize="9.5"
                        FontWeight="Bold"
                        LetterSpacing="0.7"
@@ -92,23 +90,32 @@
                        TextTrimming="CharacterEllipsis" />
           </StackPanel>
 
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="4">
-            <TextBlock Text="PROTOCOLLO"
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="4" MaxWidth="200">
+            <TextBlock Text="SCALETTA"
                        FontSize="9"
                        FontWeight="Bold"
                        LetterSpacing="0.7"
                        Foreground="{StaticResource TextSecondaryBrush}"
                        HorizontalAlignment="Right" />
-            <TextBlock Text="{Binding KhTimerProtocolInfo}"
+            <TextBlock Text="{Binding KhTimerScheduleSummary}"
+                       IsVisible="{Binding KhTimerScheduleSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                        FontFamily="{StaticResource MonoFont}"
                        FontSize="10"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       TextAlignment="Right"
+                       TextWrapping="Wrap"
+                       HorizontalAlignment="Right" />
+            <TextBlock Text="{Binding KhTimerStatusDetail}"
+                       FontSize="10"
                        Foreground="{StaticResource TextSecondaryBrush}"
+                       TextAlignment="Right"
+                       TextWrapping="Wrap"
                        HorizontalAlignment="Right" />
           </StackPanel>
         </Grid>
       </Border>
 
-      <!-- Configurazione Rete UDP & Overlay Program -->
+      <!-- Connessione Server HTTP + PIN / QR -->
       <Border Background="{StaticResource BgPanelBrush}"
               BorderBrush="{StaticResource BorderBrush}"
               BorderThickness="1"
@@ -116,78 +123,97 @@
               Padding="12,10"
               IsEnabled="{Binding IsNotSafeLocked}">
         <StackPanel Spacing="9">
-          <CheckBox x:Name="EnabledCheckBox"
-                    Classes="bc-check"
-                    Content="Abilita ascolto UDP in rete locale (JSON / MM:SS)" />
-
-          <Grid ColumnDefinitions="180,10,*" RowDefinitions="Auto,8,Auto">
+          <Grid ColumnDefinitions="130,10,*" RowDefinitions="Auto,8,Auto">
             <TextBlock Grid.Row="0" Grid.Column="0"
-                       Text="PORTA UDP ASCOLTO"
+                       Text="INDIRIZZO SERVER"
                        FontSize="10"
                        FontWeight="Bold"
                        LetterSpacing="0.6"
                        Foreground="{StaticResource TextSecondaryBrush}"
                        VerticalAlignment="Center" />
-            <TextBox x:Name="UdpPortTextBox"
+            <TextBox x:Name="ServerUrlTextBox"
                      Grid.Row="0" Grid.Column="2"
                      Classes="bc-input"
                      FontFamily="{StaticResource MonoFont}"
-                     Watermark="48700" />
+                     Watermark="http://192.168.0.20:8080 oppure link QR /pair?t=..." />
 
             <TextBlock Grid.Row="2" Grid.Column="0"
-                       Text="SOGLIA AVVISO AMBRA (SEC)"
+                       Text="PIN"
                        FontSize="10"
                        FontWeight="Bold"
                        LetterSpacing="0.6"
                        Foreground="{StaticResource TextSecondaryBrush}"
                        VerticalAlignment="Center" />
-            <TextBox x:Name="WarningSecondsTextBox"
+            <TextBox x:Name="PinTextBox"
                      Grid.Row="2" Grid.Column="2"
                      Classes="bc-input"
                      FontFamily="{StaticResource MonoFont}"
-                     Watermark="60" />
+                     PasswordChar="•"
+                     MaxLength="64"
+                     Watermark="PIN sessione (solo in RAM, mai salvato su disco)" />
           </Grid>
+
+          <Grid ColumnDefinitions="*,Auto,8,Auto">
+            <TextBlock Grid.Column="0"
+                       Text="Supporta login con PIN oppure link diretto QR /pair?t=..."
+                       FontSize="9.5"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Classes="bc-btn"
+                    Height="28"
+                    MinWidth="106"
+                    FontSize="10.5"
+                    Content="DISCONNETTI"
+                    IsEnabled="{Binding CanDisconnectKhTimer}"
+                    Click="OnDisconnectClick" />
+            <Button Grid.Column="3"
+                    Classes="bc-btn-confirm"
+                    Height="28"
+                    MinWidth="106"
+                    FontSize="10.5"
+                    Content="CONNETTI"
+                    IsDefault="True"
+                    IsEnabled="{Binding CanConnectKhTimer}"
+                    Click="OnConnectClick" />
+          </Grid>
+
+          <Border Height="1" Background="{StaticResource BorderSubtleBrush}" Margin="0,2" />
 
           <CheckBox x:Name="ShowOnProgramCheckBox"
                     Classes="bc-check"
-                    Content="Mostra timer anche in overlay sul Program (PGM)" />
-          <TextBlock Text="Disattivato di default: il countdown rimane visibile solo all'operatore in regia. Se attivo, viene oscurato automaticamente da FTB."
-                     FontSize="10"
+                    Content="Mostra overlay timer su Program (PGM)"
+                    IsCheckedChanged="OnShowOnProgramChanged" />
+          <TextBlock Text="Disattivato di default: il timer resta visibile solo in regia. Se attivo, usa il DSK GPU ed è oscurato da FTB."
+                     FontSize="9.5"
                      Foreground="{StaticResource TextSecondaryBrush}"
                      TextWrapping="Wrap" />
         </StackPanel>
       </Border>
 
-      <!-- Simulatore locale di test -->
+      <!-- Mini-riepilogo programma /api/program -->
       <Border Background="{StaticResource BgPanelBrush}"
               BorderBrush="{StaticResource BorderBrush}"
               BorderThickness="1"
               CornerRadius="2"
-              Padding="12,9"
-              IsEnabled="{Binding IsNotSafeLocked}">
-        <Grid ColumnDefinitions="*,10,Auto">
-          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-            <TextBlock Text="SIMULATORE DI TEST INTEGRATO"
-                       FontSize="10"
-                       FontWeight="Bold"
-                       LetterSpacing="0.6"
-                       Foreground="{StaticResource TextPrimaryBrush}" />
-            <TextBlock Text="Avvia un countdown da 01:15 fino a Overtime negativo (-00:10+) per verificare colori e overlay senza secondo PC."
-                       FontSize="10"
-                       Foreground="{StaticResource TextSecondaryBrush}"
-                       TextWrapping="Wrap" />
-          </StackPanel>
-
-          <Button x:Name="SimulatorButton"
-                  Grid.Column="2"
-                  Classes="bc-btn"
-                  Height="30"
-                  MinWidth="128"
-                  FontSize="10.5"
-                  Content="Avvia Simulatore"
-                  VerticalAlignment="Center"
-                  Click="OnToggleSimulatorClick" />
-        </Grid>
+              Padding="12,9">
+        <StackPanel Spacing="3">
+          <TextBlock Text="PROGRAMMA SINCRONIZZATO (/api/program)"
+                     FontSize="9.5"
+                     FontWeight="Bold"
+                     LetterSpacing="0.7"
+                     Foreground="{StaticResource TextSecondaryBrush}" />
+          <TextBlock Text="{Binding KhTimerProgramSummary}"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="11"
+                     Foreground="{StaticResource TextPrimaryBrush}" />
+          <TextBlock Text="{Binding KhTimerActivePartSummary}"
+                     IsVisible="{Binding KhTimerActivePartSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     FontSize="10.5"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     TextTrimming="CharacterEllipsis" />
+        </StackPanel>
       </Border>
 
     </StackPanel>
@@ -199,29 +225,21 @@
             BorderThickness="0,1,0,0"
             Padding="12,0">
       <Grid ColumnDefinitions="*,Auto">
-        <TextBlock x:Name="ValidationText"
+        <TextBlock x:Name="FeedbackText"
                    Grid.Column="0"
                    FontSize="10.5"
                    Foreground="{StaticResource WarningAmberBrush}"
-                   VerticalAlignment="Center" />
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
 
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Button Classes="bc-btn"
-                  Height="28"
-                  MinWidth="82"
-                  FontSize="11"
-                  Content="Chiudi"
-                  IsCancel="True"
-                  Click="OnCloseClick" />
-          <Button Classes="bc-btn-confirm"
-                  Height="28"
-                  MinWidth="132"
-                  FontSize="11"
-                  Content="Applica"
-                  IsEnabled="{Binding IsNotSafeLocked}"
-                  IsDefault="True"
-                  Click="OnApplyClick" />
-        </StackPanel>
+        <Button Grid.Column="1"
+                Classes="bc-btn"
+                Height="28"
+                MinWidth="84"
+                FontSize="11"
+                Content="Chiudi"
+                IsCancel="True"
+                Click="OnCloseClick" />
       </Grid>
     </Border>
 

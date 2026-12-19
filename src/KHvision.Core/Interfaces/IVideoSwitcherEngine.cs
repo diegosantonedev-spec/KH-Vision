@@ -28,6 +28,7 @@ public interface IVideoSwitcherEngine : IDisposable
 
     int PreviewFrameWidth { get; }
     int PreviewFrameHeight { get; }
+    int TargetFps { get; }
 
     EngineTelemetry Telemetry { get; }
     string EngineStatusText { get; }
@@ -56,6 +57,7 @@ public interface IVideoSwitcherEngine : IDisposable
     void Initialize(InputSource initialPreview, InputSource initialProgram);
     void Start();
     void Stop();
+    void SetTargetFps(int fps);
 
     void SetPreview(InputSource source);
     void Cut();

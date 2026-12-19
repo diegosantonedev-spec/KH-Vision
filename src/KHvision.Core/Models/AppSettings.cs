@@ -1,0 +1,135 @@
+namespace KHvision.Core.Models;
+
+/// <summary>
+/// Impostazioni persistenti di macchina salvate in %AppData%\KHvision\settings.json.
+/// Separate dai file progetto evento (.khv.json).
+/// SICUREZZA: NON contiene mai PIN né cookie di sessione kht_sid (restano solo in RAM).
+/// </summary>
+public sealed class AppSettings
+{
+    public const string Canvas1080p = "1920x1080";
+    public const string Canvas720p = "1280x720";
+
+    public VideoAppSettings Video { get; set; } = new();
+    public AudioAppSettings Audio { get; set; } = new();
+    public KhTimerAppSettings KhTimer { get; set; } = new();
+    public GeneralAppSettings General { get; set; } = new();
+
+    public static AppSettings CreateDefault() => new();
+
+    public AppSettings Normalize()
+    {
+        Video ??= new VideoAppSettings();
+        Audio ??= new AudioAppSettings();
+        KhTimer ??= new KhTimerAppSettings();
+        General ??= new GeneralAppSettings();
+
+        Video.TargetFps = Video.TargetFps == 60 ? 60 : 50;
+        Video.CanvasPreset = string.Equals(Video.CanvasPreset, Canvas720p, StringComparison.OrdinalIgnoreCase)
+            ? Canvas720p
+            : Canvas1080p;
+        Video.PreferredMonitorName = string.IsNullOrWhiteSpace(Video.PreferredMonitorName)
+            ? null
+            : Video.PreferredMonitorName.Trim();
+
+        Audio.DefaultMasterDeviceId = string.IsNullOrWhiteSpace(Audio.DefaultMasterDeviceId)
+            ? null
+            : Audio.DefaultMasterDeviceId.Trim();
+        Audio.DefaultCueDeviceId = string.IsNullOrWhiteSpace(Audio.DefaultCueDeviceId)
+            ? null
+            : Audio.DefaultCueDeviceId.Trim();
+        Audio.LimiterCeilingDb = NormalizeLimiterCeilingDb(Audio.LimiterCeilingDb);
+
+        KhTimer.ServerUrl = string.IsNullOrWhiteSpace(KhTimer.ServerUrl)
+            ? string.Empty
+            : KhTimer.ServerUrl.Trim();
+
+        General.DefaultProjectsFolder = string.IsNullOrWhiteSpace(General.DefaultProjectsFolder)
+            ? null
+            : General.DefaultProjectsFolder.Trim();
+
+        return this;
+    }
+
+    public AppSettings Clone() => new()
+    {
+        Video = new VideoAppSettings
+        {
+            TargetFps = Video.TargetFps,
+            CanvasPreset = Video.CanvasPreset,
+            PreferredMonitorName = Video.PreferredMonitorName,
+            EscClosesOutput = Video.EscClosesOutput
+        },
+        Audio = new AudioAppSettings
+        {
+            DefaultMasterDeviceId = Audio.DefaultMasterDeviceId,
+            DefaultCueDeviceId = Audio.DefaultCueDeviceId,
+            LimiterCeilingDb = Audio.LimiterCeilingDb,
+            DefaultAfvEnabled = Audio.DefaultAfvEnabled
+        },
+        KhTimer = new KhTimerAppSettings
+        {
+            ServerUrl = KhTimer.ServerUrl,
+            ShowOverlayOnProgram = KhTimer.ShowOverlayOnProgram
+        },
+        General = new GeneralAppSettings
+        {
+            ConfirmOnCloseIfDirty = General.ConfirmOnCloseIfDirty,
+            DefaultProjectsFolder = General.DefaultProjectsFolder
+        }
+    };
+
+    public static (int Width, int Height) ParseCanvasPreset(string? preset) =>
+        string.Equals(preset, Canvas720p, StringComparison.OrdinalIgnoreCase)
+            ? (1280, 720)
+            : (1920, 1080);
+
+    public static double NormalizeLimiterCeilingDb(double value)
+    {
+        if (Math.Abs(value - (-0.5)) < 0.05) return -0.5;
+        if (Math.Abs(value - (-2.0)) < 0.05) return -2.0;
+        if (Math.Abs(value - (-3.0)) < 0.05) return -3.0;
+        return -1.0;
+    }
+}
+
+public sealed class VideoAppSettings
+{
+    /// <summary>
+    /// Frequenza del compositor video: 50 (PAL Europa, default) oppure 60 (NTSC).
+    /// </summary>
+    public int TargetFps { get; set; } = 50;
+
+    /// <summary>
+    /// Risoluzione interna canvas GPU: "1920x1080" (default) oppure "1280x720".
+    /// </summary>
+    public string CanvasPreset { get; set; } = AppSettings.Canvas1080p;
+
+    public string? PreferredMonitorName { get; set; }
+    public bool EscClosesOutput { get; set; } = true;
+}
+
+public sealed class AudioAppSettings
+{
+    public string? DefaultMasterDeviceId { get; set; }
+    public string? DefaultCueDeviceId { get; set; }
+    public double LimiterCeilingDb { get; set; } = -1.0;
+    public bool DefaultAfvEnabled { get; set; } = true;
+}
+
+public sealed class KhTimerAppSettings
+{
+    /// <summary>
+    /// Indirizzo server locale KH Timer (es. http://192.168.0.20:8080).
+    /// PIN e cookie kht_sid NON vengono mai persistiti su disco.
+    /// </summary>
+    public string ServerUrl { get; set; } = string.Empty;
+
+    public bool ShowOverlayOnProgram { get; set; }
+}
+
+public sealed class GeneralAppSettings
+{
+    public bool ConfirmOnCloseIfDirty { get; set; } = true;
+    public string? DefaultProjectsFolder { get; set; }
+}

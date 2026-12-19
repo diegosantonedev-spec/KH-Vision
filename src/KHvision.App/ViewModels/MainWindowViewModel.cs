@@ -26,9 +26,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IAudioEngine _audioEngine;
     private readonly IProjectService _projectService;
     private readonly IKhTimerConnector _khTimerConnector;
+    private readonly IAppSettingsService _settingsService;
     private readonly IAppLogger _logger;
     private readonly DispatcherTimer _uiRefreshTimer;
     private readonly Stopwatch _clockWatch = Stopwatch.StartNew();
+    private readonly string _startupCanvasPreset;
+    private AppSettings _appSettings;
 
     private double _lastTickSeconds;
     private double _ftbBlinkAccumulator;
@@ -70,9 +73,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isSafeLocked;
 
-    // Stato Widget & Connettore KH Timer
+    // Stato Widget & Connettore HTTP KH Timer
+    [ObservableProperty]
+    private KhTimerConnectionStatus _khTimerConnectionStatus = KhTimerConnectionStatus.Disconnected;
+
     [ObservableProperty]
     private bool _isKhTimerConnected;
+
+    [ObservableProperty]
+    private bool _isKhTimerConnecting;
 
     [ObservableProperty]
     private bool _isKhTimerWarning;
@@ -81,7 +90,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _isKhTimerOvertime;
 
     [ObservableProperty]
-    private bool _isKhTimerSimulating;
+    private bool _isKhTimerErrorState;
+
+    [ObservableProperty]
+    private string _khTimerServerUrl = string.Empty;
+
+    [ObservableProperty]
+    private string _khTimerWidgetMainText = "OFF";
+
+    [ObservableProperty]
+    private string _khTimerWidgetSubText = string.Empty;
+
+    [ObservableProperty]
+    private string _khTimerTooltipText = "KH Timer disconnesso — Click per connettere tramite PIN o link QR";
 
     [ObservableProperty]
     private string _khTimerTimeText = "--:--";
@@ -90,19 +111,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private string _khTimerPartTitle = string.Empty;
 
     [ObservableProperty]
-    private string _khTimerStatusLabel = "IN ATTESA";
+    private string _khTimerStatusLabel = "DISCONNESSO";
 
     [ObservableProperty]
-    private string _khTimerProtocolInfo = "In attesa UDP :48700";
+    private string _khTimerStatusDetail = "Disconnesso";
 
     [ObservableProperty]
-    private bool _khTimerEnabled = true;
+    private string _khTimerScheduleSummary = string.Empty;
 
     [ObservableProperty]
-    private int _khTimerUdpPort = 48700;
+    private string _khTimerProgramSummary = "Nessun programma sincronizzato";
 
     [ObservableProperty]
-    private int _khTimerWarningThresholdSeconds = 60;
+    private string _khTimerActivePartSummary = string.Empty;
 
     [ObservableProperty]
     private bool _showKhTimerOnProgram;
@@ -286,7 +307,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private string _telemetryStatusText = "Engine: D3D11 Hardware | Initializing...";
 
     [ObservableProperty]
-    private string _statusMessage = "Pronto · Compositor D3D11 (60fps) + Audio WASAPI attivi";
+    private string _statusMessage = "Pronto · Compositor D3D11 + Audio WASAPI attivi";
 
     [ObservableProperty]
     private string _clockText = DateTime.Now.ToString("HH:mm:ss");
@@ -297,6 +318,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IAudioEngine audioEngine,
         IProjectService projectService,
         IKhTimerConnector khTimerConnector,
+        IAppSettingsService settingsService,
+        AppSettings appSettings,
         IAppLogger logger)
     {
         _sourceProvider = sourceProvider;
@@ -304,6 +327,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _audioEngine = audioEngine;
         _projectService = projectService;
         _khTimerConnector = khTimerConnector;
+        _settingsService = settingsService;
+        _appSettings = appSettings.Clone().Normalize();
+        _startupCanvasPreset = _appSettings.Video.CanvasPreset;
         _logger = logger;
 
         AppVersionBadge = ResolveAppVersionBadge();
@@ -327,29 +353,37 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         PreviewAudioStrip = new AudioStripViewModel(AudioBusType.Preview, "PVW", "CUE", isProgramBus: false, _audioEngine);
         ProgramAudioStrip = new AudioStripViewModel(AudioBusType.Program, "PGM", "MASTER", isProgramBus: true, _audioEngine);
+        PreviewAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: _appSettings.Audio.DefaultAfvEnabled);
+        ProgramAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: _appSettings.Audio.DefaultAfvEnabled);
         PreviewAudioStrip.UserModified += MarkDirty;
         ProgramAudioStrip.UserModified += MarkDirty;
 
-        // Sincronizzazione 60Hz dello switcher video -> motore audio WASAPI
+        // Sincronizzazione dello switcher video -> motore audio WASAPI
         _switcherEngine.SwitcherStateUpdated += OnSwitcherStateUpdated;
         _switcherEngine.MediaAlert += OnMediaAlert;
         _switcherEngine.SourceSignalLost += OnSourceSignalLost;
         _switcherEngine.OutputFaulted += OnOutputFaulted;
         _audioEngine.AudioAlert += OnAudioEngineAlert;
         _khTimerConnector.StateChanged += OnKhTimerStateChanged;
+        _khTimerConnector.ProgramChanged += OnKhTimerProgramChanged;
         _khTimerConnector.ConnectorAlert += OnKhTimerAlert;
 
         _audioEngine.IsTestToneEnabled = false;
+        _audioEngine.SetLimiterCeilingDb(_appSettings.Audio.LimiterCeilingDb);
         _audioEngine.Start();
+        ApplyDefaultAudioDevicesFromSettings();
         PopulateAudioDevices(announceStatus: false);
 
-        _khTimerConnector.Start();
+        KhTimerServerUrl = _appSettings.KhTimer.ServerUrl;
+        ShowKhTimerOnProgram = _appSettings.KhTimer.ShowOverlayOnProgram;
         ApplyKhTimerStateToUi(_khTimerConnector.CurrentState);
+        ApplyKhTimerProgramToUi(_khTimerConnector.CurrentProgram);
         PushDskStateToEngine(markDirty: false);
 
         _switcherEngine.Start();
         SyncSwitcherState();
         UpdateTelemetryText();
+        StatusMessage = $"Pronto · Compositor D3D11 ({_switcherEngine.TargetFps} Hz) + Audio WASAPI attivi";
 
         // Loop UI ~30Hz
         _uiRefreshTimer = new DispatcherTimer(DispatcherPriority.Render)
@@ -371,6 +405,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public event Action? SaveProjectRequested;
     public event Action? SaveProjectAsRequested;
     public event Action? OpenDiagnosticsRequested;
+    public event Action? OpenSettingsRequested;
     public event Action? OpenKhTimerRequested;
     public event Action? PickDskLogoRequested;
 
@@ -415,6 +450,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public string AppVersionBadge { get; }
     public string LogDirectoryPath => _logger.LogDirectoryPath;
+    public string SettingsDirectoryPath => _settingsService.SettingsDirectoryPath;
+    public string StartupCanvasPreset => _startupCanvasPreset;
+    public bool EscClosesOutput => _appSettings.Video.EscClosesOutput;
+    public bool ConfirmOnCloseIfDirty => _appSettings.General.ConfirmOnCloseIfDirty;
+    public string? DefaultProjectsFolder => _appSettings.General.DefaultProjectsFolder;
+    public string LimiterTooltipText => $"Master Safety Limiter ({_audioEngine.LimiterCeilingDb.ToString("0.0", CultureInfo.InvariantCulture)} dBFS)";
+    public bool CanConnectKhTimer => IsNotSafeLocked && !IsKhTimerConnecting;
+    public bool CanDisconnectKhTimer => IsNotSafeLocked && (IsKhTimerConnected || IsKhTimerConnecting);
+    public bool IsKhTimerBadgeWarning => KhTimerConnectionStatus is KhTimerConnectionStatus.AuthExpired or KhTimerConnectionStatus.RateLimited or KhTimerConnectionStatus.Connecting || IsKhTimerWarning;
+    public bool IsKhTimerBadgeError => KhTimerConnectionStatus == KhTimerConnectionStatus.Error || IsKhTimerOvertime;
 
     public string ProjectDisplayName => string.IsNullOrWhiteSpace(CurrentProjectPath)
         ? "Senza titolo"
@@ -609,8 +654,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             FadeDurationMs = 500;
-            PreviewAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: true);
-            ProgramAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: true);
+            bool defaultAfv = _appSettings.Audio.DefaultAfvEnabled;
+            PreviewAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: defaultAfv);
+            ProgramAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: defaultAfv);
 
             ResetDskToDefaults();
 
@@ -689,10 +735,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             },
             KhTimerPreferences = new ProjectKhTimerPreferences
             {
-                Enabled = KhTimerEnabled,
-                UdpPort = KhTimerUdpPort,
-                ShowOverlayOnProgram = ShowKhTimerOnProgram,
-                WarningThresholdSeconds = KhTimerWarningThresholdSeconds
+                ServerUrl = string.IsNullOrWhiteSpace(KhTimerServerUrl) ? null : KhTimerServerUrl,
+                ShowOverlayOnProgram = ShowKhTimerOnProgram
             }
         };
 
@@ -1124,7 +1168,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 MonitorInfo? preserved = previousSelected is not null
                     ? FindMatchingMonitor(AvailableMonitors, previousSelected)
-                    : AvailableMonitors.FirstOrDefault(m => !m.IsPrimary);
+                    : FindPreferredMonitorFromSettings(AvailableMonitors);
 
                 SelectedMonitor = preserved ?? AvailableMonitors[0];
             }
@@ -1225,6 +1269,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void RequestOpenKhTimer() => OpenKhTimerRequested?.Invoke();
+
+    [RelayCommand]
+    private void RequestOpenSettings()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — sblocca la regia (Ctrl+L) per aprire IMPOSTAZIONI", isWarning: true);
+            return;
+        }
+
+        OpenSettingsRequested?.Invoke();
+    }
 
     [RelayCommand]
     private void ToggleDskOnAir()
@@ -1355,53 +1411,153 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SetStatus($"Logo Evento DSK caricato: {Path.GetFileName(filePath)}");
     }
 
-    public KhTimerState GetKhTimerState() => _khTimerConnector.CurrentState;
-    public KhTimerSettings GetKhTimerSettings() => _khTimerConnector.Settings;
+    public AppSettings GetCurrentAppSettings() => _appSettings.Clone().Normalize();
 
-    public void ApplyKhTimerSettings(bool enabled, int udpPort, int warningThresholdSeconds, bool showOnProgram)
+    public bool ApplyAppSettings(AppSettings updated, bool applyDefaultAudioDevicesNow = false)
     {
+        ArgumentNullException.ThrowIfNull(updated);
+
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per modificare le impostazioni KH Timer", isWarning: true);
-            return;
+            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per modificare le impostazioni", isWarning: true);
+            return false;
         }
 
-        int safePort = Math.Clamp(udpPort, 1024, 65535);
-        int safeWarn = Math.Clamp(warningThresholdSeconds, 5, 3600);
+        AppSettings normalized = updated.Clone().Normalize();
+        _appSettings = normalized;
+        _settingsService.Save(normalized);
 
-        KhTimerEnabled = enabled;
-        KhTimerUdpPort = safePort;
-        KhTimerWarningThresholdSeconds = safeWarn;
-        ShowKhTimerOnProgram = showOnProgram;
+        // Video: frequenza 50/60 Hz applicata subito a caldo senza ricreare la device GPU
+        _switcherEngine.SetTargetFps(normalized.Video.TargetFps);
 
-        var settings = new KhTimerSettings(enabled, safePort, showOnProgram, safeWarn);
-        _khTimerConnector.UpdateSettings(settings);
-        PushDskStateToEngine(markDirty: false);
-        MarkDirty();
+        // Audio: soglia Limiter Master applicata subito a caldo
+        _audioEngine.SetLimiterCeilingDb(normalized.Audio.LimiterCeilingDb);
+        OnPropertyChanged(nameof(LimiterTooltipText));
 
-        SetStatus(enabled
-            ? $"KH Timer configurato su UDP :{safePort} (Overlay PGM: {(showOnProgram ? "ON" : "OFF")})"
-            : "Connettore UDP KH Timer disattivato");
+        if (applyDefaultAudioDevicesNow)
+        {
+            ApplyDefaultAudioDevicesFromSettings();
+            PopulateAudioDevices(announceStatus: false);
+        }
+
+        // KH Timer: URL server (mai PIN/cookie!) + overlay Program
+        KhTimerServerUrl = normalized.KhTimer.ServerUrl;
+        if (ShowKhTimerOnProgram != normalized.KhTimer.ShowOverlayOnProgram)
+        {
+            ShowKhTimerOnProgram = normalized.KhTimer.ShowOverlayOnProgram;
+            PushDskStateToEngine(markDirty: false);
+        }
+
+        bool canvasRestartRequired = !string.Equals(
+            normalized.Video.CanvasPreset,
+            _startupCanvasPreset,
+            StringComparison.OrdinalIgnoreCase);
+
+        UpdateTelemetryText();
+        SetStatus(
+            canvasRestartRequired
+                ? $"Impostazioni salvate ({normalized.Video.TargetFps} Hz, Limiter {normalized.Audio.LimiterCeilingDb:0.0} dBFS) — risoluzione canvas {normalized.Video.CanvasPreset} applicata al riavvio"
+                : $"Impostazioni salvate ({normalized.Video.TargetFps} Hz, Limiter {normalized.Audio.LimiterCeilingDb:0.0} dBFS)");
+
+        return canvasRestartRequired;
     }
 
-    public void ToggleKhTimerSimulation()
+    public KhTimerState GetKhTimerState() => _khTimerConnector.CurrentState;
+    public KhTimerProgramSnapshot GetKhTimerProgram() => _khTimerConnector.CurrentProgram;
+
+    public async Task<KhTimerConnectResult> ConnectKhTimerAsync(string serverUrlOrPairUrl, string? pin)
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per controllare il simulatore KH Timer", isWarning: true);
+            const string lockedMsg = "SAFE LOCK attivo — sblocca (Ctrl+L) per connettere KH Timer";
+            SetStatus(lockedMsg, isWarning: true);
+            return new KhTimerConnectResult(false, KhTimerConnectionStatus.Error, lockedMsg, null);
+        }
+
+        IsKhTimerConnecting = true;
+        OnPropertyChanged(nameof(CanConnectKhTimer));
+        OnPropertyChanged(nameof(CanDisconnectKhTimer));
+
+        try
+        {
+            KhTimerConnectResult result = await _khTimerConnector.ConnectAsync(serverUrlOrPairUrl, pin);
+
+            // Salva su settings.json SOLO l'URL base normalizzato (MAI il PIN e MAI il token QR ?t=...)
+            if (!string.IsNullOrWhiteSpace(result.NormalizedServerUrl))
+            {
+                KhTimerServerUrl = result.NormalizedServerUrl;
+                if (!string.Equals(_appSettings.KhTimer.ServerUrl, result.NormalizedServerUrl, StringComparison.OrdinalIgnoreCase))
+                {
+                    _appSettings.KhTimer.ServerUrl = result.NormalizedServerUrl;
+                    try
+                    {
+                        _settingsService.Save(_appSettings);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.Warn("Settings", $"Impossibile salvare ServerUrl KH Timer: {ex.Message}");
+                    }
+                }
+            }
+
+            SetStatus(
+                result.Success
+                    ? $"KH Timer connesso a {result.NormalizedServerUrl}"
+                    : $"KH Timer: {result.Message}",
+                isWarning: !result.Success);
+
+            return result;
+        }
+        finally
+        {
+            IsKhTimerConnecting = false;
+            OnPropertyChanged(nameof(CanConnectKhTimer));
+            OnPropertyChanged(nameof(CanDisconnectKhTimer));
+        }
+    }
+
+    public async Task DisconnectKhTimerAsync()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per disconnettere KH Timer", isWarning: true);
             return;
         }
 
-        if (_khTimerConnector.IsSimulating)
+        await _khTimerConnector.DisconnectAsync();
+        SetStatus("KH Timer disconnesso");
+    }
+
+    public void SetShowKhTimerOnProgram(bool enabled)
+    {
+        if (IsSafeLocked)
         {
-            _khTimerConnector.StopSimulation();
-            SetStatus("Simulatore KH Timer fermato");
+            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per modificare l'overlay KH Timer", isWarning: true);
+            return;
         }
-        else
+
+        if (ShowKhTimerOnProgram != enabled)
         {
-            _khTimerConnector.StartSimulation(initialSeconds: 75, partTitle: "Discorso Principale (Test)");
-            SetStatus("Simulatore KH Timer avviato (01:15 -> soglia ambra < 01:00 -> Overtime rosso)");
+            ShowKhTimerOnProgram = enabled;
+            PushDskStateToEngine(markDirty: false);
         }
+
+        if (_appSettings.KhTimer.ShowOverlayOnProgram != enabled)
+        {
+            _appSettings.KhTimer.ShowOverlayOnProgram = enabled;
+            try
+            {
+                _settingsService.Save(_appSettings);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn("Settings", $"Impossibile salvare preferenza overlay KH Timer: {ex.Message}");
+            }
+        }
+
+        SetStatus(enabled
+            ? "Overlay KH Timer su Program ATTIVATO (oscurato automaticamente da FTB)"
+            : "Overlay KH Timer su Program DISATTIVATO (visibile solo in regia)");
     }
 
     [RelayCommand]
@@ -1843,6 +1999,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(IsNotSafeLocked));
         OnPropertyChanged(nameof(SafeLockLabel));
+        OnPropertyChanged(nameof(CanConnectKhTimer));
+        OnPropertyChanged(nameof(CanDisconnectKhTimer));
 
         foreach (var tile in Sources)
         {
@@ -2090,15 +2248,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             if (timerPrefs is not null)
             {
-                KhTimerEnabled = timerPrefs.Enabled;
-                KhTimerUdpPort = Math.Clamp(timerPrefs.UdpPort, 1024, 65535);
-                KhTimerWarningThresholdSeconds = Math.Clamp(timerPrefs.WarningThresholdSeconds, 5, 3600);
                 ShowKhTimerOnProgram = timerPrefs.ShowOverlayOnProgram;
-                _khTimerConnector.UpdateSettings(new KhTimerSettings(
-                    KhTimerEnabled,
-                    KhTimerUdpPort,
-                    ShowKhTimerOnProgram,
-                    KhTimerWarningThresholdSeconds));
+                if (!string.IsNullOrWhiteSpace(timerPrefs.ServerUrl) && string.IsNullOrWhiteSpace(KhTimerServerUrl))
+                {
+                    KhTimerServerUrl = timerPrefs.ServerUrl.Trim();
+                }
             }
         }
         finally
@@ -2123,6 +2277,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         });
     }
 
+    private void OnKhTimerProgramChanged(KhTimerProgramSnapshot program)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed)
+            {
+                ApplyKhTimerProgramToUi(program);
+            }
+        });
+    }
+
     private void OnKhTimerAlert(string message)
     {
         Dispatcher.UIThread.Post(() =>
@@ -2136,29 +2301,167 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void ApplyKhTimerStateToUi(KhTimerState state)
     {
+        KhTimerConnectionStatus = state.ConnectionStatus;
         IsKhTimerConnected = state.IsConnected;
+        IsKhTimerConnecting = state.ConnectionStatus == KhTimerConnectionStatus.Connecting;
         IsKhTimerOvertime = state.IsConnected && state.IsOvertime;
-        IsKhTimerWarning = state.IsConnected && state.IsWarning;
-        IsKhTimerSimulating = state.IsSimulating;
-        KhTimerPartTitle = state.SpeakerOrPartTitle ?? string.Empty;
-        KhTimerProtocolInfo = state.ProtocolInfo;
+        IsKhTimerWarning = state.IsWarning;
+        IsKhTimerErrorState = state.ConnectionStatus is KhTimerConnectionStatus.AuthExpired
+            or KhTimerConnectionStatus.RateLimited
+            or KhTimerConnectionStatus.Error;
+
+        KhTimerStatusDetail = string.IsNullOrWhiteSpace(state.StatusMessage) ? "Disconnesso" : state.StatusMessage;
 
         if (!state.IsConnected)
         {
             KhTimerTimeText = "--:--";
-            KhTimerStatusLabel = KhTimerEnabled ? "IN ATTESA" : "DISATTIVATO";
+            KhTimerPartTitle = string.Empty;
+            KhTimerScheduleSummary = string.Empty;
+            KhTimerWidgetSubText = string.Empty;
+
+            (KhTimerWidgetMainText, KhTimerStatusLabel) = state.ConnectionStatus switch
+            {
+                KhTimerConnectionStatus.Connecting => ("CONN...", "CONNESSIONE"),
+                KhTimerConnectionStatus.AuthExpired => ("SCADUTA", "SESSIONE SCADUTA"),
+                KhTimerConnectionStatus.RateLimited => ("BLOCCATO", "RATE LIMIT"),
+                KhTimerConnectionStatus.Error => ("ERR", "ERRORE"),
+                _ => ("OFF", "DISCONNESSO")
+            };
+
+            KhTimerTooltipText = state.ConnectionStatus == KhTimerConnectionStatus.Disconnected
+                ? "KH Timer disconnesso — Click per connettere tramite PIN o link QR"
+                : $"KH Timer: {KhTimerStatusDetail} — Click per riconnettere";
+
+            NotifyKhTimerUiComputed();
             return;
         }
 
-        TimeSpan abs = state.Remaining < TimeSpan.Zero ? state.Remaining.Duration() : state.Remaining;
-        string sign = state.IsOvertime || state.Remaining < TimeSpan.Zero ? "-" : string.Empty;
-        KhTimerTimeText = abs.TotalHours >= 1.0
-            ? $"{sign}{(int)abs.TotalHours:D2}:{abs.Minutes:D2}:{abs.Seconds:D2}"
-            : $"{sign}{abs.Minutes:D2}:{abs.Seconds:D2}";
+        string mode = state.DisplayMode?.ToUpperInvariant() ?? "TIMER";
+        string formattedClock = state.FormatInterpolatedClock();
+
+        string mainDisplay = mode switch
+        {
+            "CLOCK" => DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+            "FINE" => "FINE",
+            "SONG" => !string.IsNullOrWhiteSpace(state.SongNumber) ? $"CANTICO {state.SongNumber}" : "CANTICO",
+            "MESSAGE" => "AVVISO",
+            _ => formattedClock
+        };
+
+        string subDisplay = mode switch
+        {
+            "CLOCK" => "OROLOGIO",
+            "FINE" => string.Empty,
+            "SONG" => state.IsRunning ? formattedClock : (state.PartTitle ?? string.Empty),
+            "MESSAGE" => state.CustomMessage ?? string.Empty,
+            "INITIAL_COUNTDOWN" => !string.IsNullOrWhiteSpace(state.PartTitle) ? state.PartTitle : "AVVIO",
+            _ => state.PartTitle ?? string.Empty
+        };
+
+        KhTimerTimeText = mainDisplay;
+        KhTimerWidgetMainText = mainDisplay;
+        KhTimerPartTitle = subDisplay;
+        KhTimerWidgetSubText = TruncateLabel(subDisplay, 24);
 
         KhTimerStatusLabel = state.IsOvertime
-            ? (state.IsSimulating ? "SIM · OVERTIME" : "OVERTIME")
-            : (state.IsSimulating ? "SIMULATORE" : (state.IsRunning ? "ATTIVO" : "PAUSA"));
+            ? "OVERTIME"
+            : (state.IsWarning
+                ? "AVVISO <60s"
+                : (state.IsPaused
+                    ? "IN PAUSA"
+                    : (state.IsRunning ? "ATTIVO" : "CONNESSO")));
+
+        // Riepilogo stato scaletta (status.text + plannedEndTime)
+        var schedParts = new List<string>(2);
+        if (!string.IsNullOrWhiteSpace(state.ScheduleStatusText))
+        {
+            schedParts.Add(state.ScheduleStatusText);
+        }
+        else if (!string.IsNullOrWhiteSpace(state.ScheduleStatusState) &&
+                 !string.Equals(state.ScheduleStatusState, "IDLE", StringComparison.OrdinalIgnoreCase))
+        {
+            schedParts.Add(state.ScheduleStatusState);
+        }
+
+        if (!string.IsNullOrWhiteSpace(state.PlannedEndTime))
+        {
+            schedParts.Add($"Fine prevista: {state.PlannedEndTime}");
+        }
+
+        KhTimerScheduleSummary = string.Join(" · ", schedParts);
+
+        var tooltipLines = new List<string>(4)
+        {
+            $"KH Timer ({state.ServerUrl}) — {KhTimerStatusLabel}"
+        };
+        if (!string.IsNullOrWhiteSpace(subDisplay))
+        {
+            tooltipLines.Add($"Parte: {subDisplay}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(KhTimerScheduleSummary))
+        {
+            tooltipLines.Add(KhTimerScheduleSummary);
+        }
+
+        KhTimerTooltipText = string.Join(Environment.NewLine, tooltipLines);
+        UpdateActiveProgramPartSummary(_khTimerConnector.CurrentProgram, state.CurrentPartIndex, state.PartTitle);
+        NotifyKhTimerUiComputed();
+    }
+
+    private void ApplyKhTimerProgramToUi(KhTimerProgramSnapshot program)
+    {
+        if (program.Parts.Count == 0 && program.Version <= 0)
+        {
+            KhTimerProgramSummary = "Nessun programma sincronizzato";
+            KhTimerActivePartSummary = string.Empty;
+            return;
+        }
+
+        KhTimerProgramSummary = $"Programma sincronizzato: {program.Parts.Count} parti (v{program.Version})";
+        KhTimerState st = _khTimerConnector.CurrentState;
+        int activeIdx = st.CurrentPartIndex >= 0 ? st.CurrentPartIndex : program.CurrentPartIndex;
+        UpdateActiveProgramPartSummary(program, activeIdx, st.PartTitle);
+    }
+
+    private void UpdateActiveProgramPartSummary(KhTimerProgramSnapshot program, int activeIndex, string? fallbackTitle)
+    {
+        if (program.Parts.Count > 0 && activeIndex >= 0)
+        {
+            KhTimerProgramPart? part = program.Parts.FirstOrDefault(p => p.Index == activeIndex)
+                ?? (activeIndex < program.Parts.Count ? program.Parts[activeIndex] : null);
+            if (part is not null)
+            {
+                string title = part.IsSong && !string.IsNullOrWhiteSpace(part.SongNumber)
+                    ? $"Cantico {part.SongNumber} — {part.Name}".Trim(' ', '—')
+                    : part.Name;
+                KhTimerActivePartSummary = $"Parte attiva: {title}";
+                return;
+            }
+        }
+
+        KhTimerActivePartSummary = !string.IsNullOrWhiteSpace(fallbackTitle)
+            ? $"Parte attiva: {fallbackTitle}"
+            : string.Empty;
+    }
+
+    private void NotifyKhTimerUiComputed()
+    {
+        OnPropertyChanged(nameof(CanConnectKhTimer));
+        OnPropertyChanged(nameof(CanDisconnectKhTimer));
+        OnPropertyChanged(nameof(IsKhTimerBadgeWarning));
+        OnPropertyChanged(nameof(IsKhTimerBadgeError));
+    }
+
+    private static string TruncateLabel(string? text, int maxLen)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        string trimmed = text.Trim();
+        return trimmed.Length <= maxLen ? trimmed : $"{trimmed[..(maxLen - 1)]}…";
     }
 
     partial void OnTransportAutoStartOnLiveChanged(bool value)
@@ -2641,6 +2944,34 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         return null;
     }
 
+    private MonitorInfo? FindPreferredMonitorFromSettings(IReadOnlyList<MonitorInfo> monitors)
+    {
+        if (!string.IsNullOrWhiteSpace(_appSettings.Video.PreferredMonitorName))
+        {
+            var byPref = monitors.FirstOrDefault(m =>
+                string.Equals(m.DeviceName, _appSettings.Video.PreferredMonitorName, StringComparison.OrdinalIgnoreCase));
+            if (byPref is not null)
+            {
+                return byPref;
+            }
+        }
+
+        return monitors.FirstOrDefault(m => !m.IsPrimary);
+    }
+
+    private void ApplyDefaultAudioDevicesFromSettings()
+    {
+        if (!string.IsNullOrWhiteSpace(_appSettings.Audio.DefaultMasterDeviceId))
+        {
+            _audioEngine.SetMasterOutputDevice(_appSettings.Audio.DefaultMasterDeviceId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(_appSettings.Audio.DefaultCueDeviceId))
+        {
+            _audioEngine.SetCueOutputDevice(_appSettings.Audio.DefaultCueDeviceId);
+        }
+    }
+
     private void PopulateAudioDevices(bool announceStatus)
     {
         var devices = _audioEngine.RefreshDevices();
@@ -2737,6 +3068,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (clockNow != ClockText)
         {
             ClockText = clockNow;
+            if (IsKhTimerConnected &&
+                string.Equals(_khTimerConnector.CurrentState.DisplayMode, "CLOCK", StringComparison.OrdinalIgnoreCase))
+            {
+                KhTimerTimeText = clockNow;
+                KhTimerWidgetMainText = clockNow;
+            }
         }
     }
 
@@ -3035,9 +3372,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _switcherEngine.OutputFaulted -= OnOutputFaulted;
         _audioEngine.AudioAlert -= OnAudioEngineAlert;
         _khTimerConnector.StateChanged -= OnKhTimerStateChanged;
+        _khTimerConnector.ProgramChanged -= OnKhTimerProgramChanged;
         _khTimerConnector.ConnectorAlert -= OnKhTimerAlert;
 
-        _khTimerConnector.Stop();
         _khTimerConnector.Dispose();
 
         _switcherEngine.DetachOutputWindow();
