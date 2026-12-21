@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     private List<MonitorInfo> _lastKnownMonitors = [];
 
     private OutputWindow? _outputWindow;
+    private StageMonitorWindow? _stageMonitorWindow;
     private DiagnosticsWindow? _diagnosticsWindow;
     private MainWindowViewModel? _boundViewModel;
     private bool _isHandlingProjectAction;
@@ -75,6 +76,7 @@ public partial class MainWindow : Window
         {
             _boundViewModel.MonitorRefreshRequested -= OnMonitorRefreshRequested;
             _boundViewModel.OutputLiveStateChanged -= OnOutputLiveStateChanged;
+            _boundViewModel.StageMonitorLiveStateChanged -= OnStageMonitorLiveStateChanged;
             _boundViewModel.AddImageFileRequested -= OnAddImageFileRequested;
             _boundViewModel.AddVideoFileRequested -= OnAddVideoFileRequested;
             _boundViewModel.AddAudioFilesRequested -= OnAddAudioFilesRequested;
@@ -98,6 +100,7 @@ public partial class MainWindow : Window
         {
             _boundViewModel.MonitorRefreshRequested += OnMonitorRefreshRequested;
             _boundViewModel.OutputLiveStateChanged += OnOutputLiveStateChanged;
+            _boundViewModel.StageMonitorLiveStateChanged += OnStageMonitorLiveStateChanged;
             _boundViewModel.AddImageFileRequested += OnAddImageFileRequested;
             _boundViewModel.AddVideoFileRequested += OnAddVideoFileRequested;
             _boundViewModel.AddAudioFilesRequested += OnAddAudioFilesRequested;
@@ -903,6 +906,69 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnStageMonitorLiveStateChanged(bool isLive, MonitorInfo? monitor)
+    {
+        if (!isLive || monitor is null)
+        {
+            CloseStageMonitorWindow(notifyViewModel: false);
+            return;
+        }
+
+        if (_stageMonitorWindow is not null)
+        {
+            _stageMonitorWindow.ApplyMonitorBounds(monitor);
+            return;
+        }
+
+        _stageMonitorWindow = new StageMonitorWindow
+        {
+            DataContext = _boundViewModel
+        };
+
+        _stageMonitorWindow.EscapePressed += OnStageMonitorEscapePressed;
+        _stageMonitorWindow.Closed += OnStageMonitorWindowClosed;
+        _stageMonitorWindow.ApplyMonitorBounds(monitor);
+        _stageMonitorWindow.Show();
+    }
+
+    private void OnStageMonitorEscapePressed()
+    {
+        _boundViewModel?.NotifyStageMonitorClosedByEscape();
+    }
+
+    private void OnStageMonitorWindowClosed(object? sender, EventArgs e)
+    {
+        if (_stageMonitorWindow is not null)
+        {
+            _stageMonitorWindow.EscapePressed -= OnStageMonitorEscapePressed;
+            _stageMonitorWindow.Closed -= OnStageMonitorWindowClosed;
+            _stageMonitorWindow = null;
+        }
+
+        _boundViewModel?.NotifyStageMonitorClosedExternally();
+        Activate();
+    }
+
+    private void CloseStageMonitorWindow(bool notifyViewModel)
+    {
+        if (_stageMonitorWindow is null)
+        {
+            return;
+        }
+
+        var win = _stageMonitorWindow;
+        _stageMonitorWindow = null;
+
+        win.EscapePressed -= OnStageMonitorEscapePressed;
+        win.Closed -= OnStageMonitorWindowClosed;
+        win.Close();
+
+        if (notifyViewModel)
+        {
+            _boundViewModel?.NotifyStageMonitorClosedExternally();
+        }
+    }
+
     private void OnMainWindowClosed(object? sender, EventArgs e)
     {
         _monitorWatchdogTimer.Stop();
@@ -912,6 +978,7 @@ public partial class MainWindow : Window
         _diagnosticsWindow = null;
 
         CloseOutputWindow(notifyViewModel: false);
+        CloseStageMonitorWindow(notifyViewModel: false);
         _boundViewModel?.Dispose();
     }
 }

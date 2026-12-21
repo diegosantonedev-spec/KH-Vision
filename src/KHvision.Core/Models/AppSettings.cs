@@ -14,6 +14,7 @@ public sealed class AppSettings
     public AudioAppSettings Audio { get; set; } = new();
     public KhTimerAppSettings KhTimer { get; set; } = new();
     public GeneralAppSettings General { get; set; } = new();
+    public StageMonitorConfig StageMonitor { get; set; } = new();
 
     public static AppSettings CreateDefault() => new();
 
@@ -23,6 +24,8 @@ public sealed class AppSettings
         Audio ??= new AudioAppSettings();
         KhTimer ??= new KhTimerAppSettings();
         General ??= new GeneralAppSettings();
+        StageMonitor ??= new StageMonitorConfig();
+        StageMonitor.Normalize();
 
         Video.TargetFps = Video.TargetFps == 60 ? 60 : 50;
         Video.CanvasPreset = string.Equals(Video.CanvasPreset, Canvas720p, StringComparison.OrdinalIgnoreCase)
@@ -76,7 +79,8 @@ public sealed class AppSettings
         {
             ConfirmOnCloseIfDirty = General.ConfirmOnCloseIfDirty,
             DefaultProjectsFolder = General.DefaultProjectsFolder
-        }
+        },
+        StageMonitor = StageMonitor.Clone()
     };
 
     public static (int Width, int Height) ParseCanvasPreset(string? preset) =>

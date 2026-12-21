@@ -32,6 +32,12 @@ public sealed class BroadcastVideoSurface : Control
     private static readonly IBrush TextPrimaryBrush = new SolidColorBrush(Color.Parse("#E6E8EC"));
     private static readonly IBrush TextMutedBrush = new SolidColorBrush(Color.Parse("#8E95A2"));
     private static readonly IBrush SlateAccentBrush = new SolidColorBrush(Color.Parse("#363D4A"));
+    private static readonly IBrush SmpteBotNavyBrush = new SolidColorBrush(Color.Parse("#00214C"));
+    private static readonly IBrush SmpteBotWhiteBrush = new SolidColorBrush(Color.Parse("#FFFFFF"));
+    private static readonly IBrush SmpteBotVioletBrush = new SolidColorBrush(Color.Parse("#32006A"));
+    private static readonly IBrush SmpteBotDarkBrush = new SolidColorBrush(Color.Parse("#131313"));
+    private static readonly IBrush SmpteTrackBgBrush = new SolidColorBrush(Color.Parse("#111214"));
+    private static readonly IBrush SmpteTrackThumbBrush = new SolidColorBrush(Color.Parse("#E6E8EC"));
 
     private static readonly IBrush[] SmpteTopBars =
     [
@@ -170,10 +176,10 @@ public sealed class BroadcastVideoSurface : Control
 
         double botY = frame.Y + topH + midH;
         double segW = frame.Width / 6.0;
-        context.FillRectangle(new SolidColorBrush(Color.Parse("#00214C")), new Rect(frame.X, botY, segW + 0.5, botH));
-        context.FillRectangle(new SolidColorBrush(Color.Parse("#FFFFFF")), new Rect(frame.X + segW, botY, segW + 0.5, botH));
-        context.FillRectangle(new SolidColorBrush(Color.Parse("#32006A")), new Rect(frame.X + segW * 2, botY, segW + 0.5, botH));
-        context.FillRectangle(new SolidColorBrush(Color.Parse("#131313")), new Rect(frame.X + segW * 3, botY, frame.Right - (frame.X + segW * 3), botH));
+        context.FillRectangle(SmpteBotNavyBrush, new Rect(frame.X, botY, segW + 0.5, botH));
+        context.FillRectangle(SmpteBotWhiteBrush, new Rect(frame.X + segW, botY, segW + 0.5, botH));
+        context.FillRectangle(SmpteBotVioletBrush, new Rect(frame.X + segW * 2, botY, segW + 0.5, botH));
+        context.FillRectangle(SmpteBotDarkBrush, new Rect(frame.X + segW * 3, botY, frame.Right - (frame.X + segW * 3), botH));
 
         // Pista sync discreta in basso (coerente con texture GPU 1080p)
         var trackRect = new Rect(
@@ -181,9 +187,9 @@ public sealed class BroadcastVideoSurface : Control
             frame.Y + frame.Height * 0.90,
             frame.Width * 0.75,
             Math.Max(2.5, frame.Height * 0.045));
-        context.FillRectangle(new SolidColorBrush(Color.Parse("#111214")), trackRect);
+        context.FillRectangle(SmpteTrackBgBrush, trackRect);
         context.FillRectangle(
-            new SolidColorBrush(Color.Parse("#E6E8EC")),
+            SmpteTrackThumbBrush,
             new Rect(trackRect.Center.X - trackRect.Width * 0.03, trackRect.Y, trackRect.Width * 0.06, trackRect.Height));
     }
 

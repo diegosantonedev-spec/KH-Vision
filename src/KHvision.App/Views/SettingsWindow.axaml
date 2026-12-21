@@ -163,12 +163,75 @@
                 <ComboBox x:Name="PreferredMonitorCombo"
                           Grid.Column="2"
                           Classes="bc-combo"
-                          HorizontalAlignment="Stretch" />
+                          HorizontalAlignment="Stretch"
+                          SelectionChanged="OnMonitorSelectionChanged" />
               </Grid>
 
               <CheckBox x:Name="EscClosesOutputCheckBox"
                         Classes="bc-check"
                         Content="Tasto ESC chiude immediatamente la finestra Output Live (consigliato)" />
+            </StackPanel>
+          </Border>
+
+          <!-- Monitor di Palco (Confidence Monitor) -->
+          <Border Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="12,10">
+            <StackPanel Spacing="9">
+              <TextBlock Text="MONITOR DI PALCO (CONFIDENCE MONITOR)"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+
+              <Grid ColumnDefinitions="180,10,*">
+                <TextBlock Grid.Column="0"
+                           Text="MONITOR PALCO DEDICATO"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           LetterSpacing="0.6"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <ComboBox x:Name="StageMonitorCombo"
+                          Grid.Column="2"
+                          Classes="bc-combo"
+                          HorizontalAlignment="Stretch"
+                          SelectionChanged="OnMonitorSelectionChanged" />
+              </Grid>
+
+              <TextBlock x:Name="StageMonitorConflictNotice"
+                         IsVisible="False"
+                         Text="Attenzione: Monitor Output Live e Monitor Palco coincidono — non potranno essere attivi contemporaneamente sullo stesso schermo."
+                         FontSize="10"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource WarningAmberBrush}"
+                         TextWrapping="Wrap" />
+
+              <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,6,Auto">
+                <CheckBox x:Name="StageShowClockCheckBox"
+                          Grid.Row="0" Grid.Column="0"
+                          Classes="bc-check"
+                          Content="Orologio" />
+                <CheckBox x:Name="StageShowKhTimerCheckBox"
+                          Grid.Row="0" Grid.Column="1"
+                          Classes="bc-check"
+                          Content="Countdown KH Timer" />
+                <CheckBox x:Name="StageShowProgramPreviewCheckBox"
+                          Grid.Row="0" Grid.Column="2"
+                          Classes="bc-check"
+                          Content="Anteprima PGM" />
+
+                <CheckBox x:Name="StageShowPartTitleCheckBox"
+                          Grid.Row="2" Grid.Column="0"
+                          Classes="bc-check"
+                          Content="Titolo Parte" />
+                <CheckBox x:Name="StageClock24hCheckBox"
+                          Grid.Row="2" Grid.Column="1"
+                          Classes="bc-check"
+                          Content="Formato 24h" />
+              </Grid>
             </StackPanel>
           </Border>
 

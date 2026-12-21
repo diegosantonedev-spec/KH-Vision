@@ -137,7 +137,7 @@
           <Border Width="1" Height="20" Background="{StaticResource BorderBrush}" Margin="1,0" />
 
           <ComboBox Classes="bc-combo"
-                    Width="172"
+                    Width="156"
                     IsEnabled="{Binding IsNotSafeLocked}"
                     ToolTip.Tip="Selettore Monitor Output Fullscreen"
                     ItemsSource="{Binding AvailableMonitors}"
@@ -153,7 +153,7 @@
 
           <Button Classes="bc-btn"
                   Height="28"
-                  Padding="8,0"
+                  Padding="7,0"
                   FontSize="10.5"
                   Content="Aggiorna"
                   IsEnabled="{Binding IsNotSafeLocked}"
@@ -165,7 +165,7 @@
           <!-- Modalità Blocco Operatore (SAFE LOCK — Ctrl+L) -->
           <ToggleButton Classes="bc-safelock-btn"
                         Height="28"
-                        MinWidth="96"
+                        MinWidth="88"
                         IsChecked="{Binding IsSafeLocked, Mode=TwoWay}"
                         ToolTip.Tip="Modalità blocco operatore SAFE LOCK (Ctrl+L): blocca rimozioni/configurazioni critiche mantenendo operativi i comandi live">
             <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
@@ -184,9 +184,23 @@
             </StackPanel>
           </ToggleButton>
 
+          <!-- Toggle compatto Monitor di Palco / Confidence Monitor -->
+          <ToggleButton Classes="bc-stage-toggle"
+                        Height="28"
+                        MinWidth="92"
+                        IsEnabled="{Binding IsNotSafeLocked}"
+                        ToolTip.Tip="{Binding StageMonitorTooltipText}"
+                        IsChecked="{Binding IsStageMonitorLive, Mode=TwoWay}">
+            <TextBlock Text="{Binding StageMonitorButtonLabel}"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="10"
+                       FontWeight="Bold"
+                       VerticalAlignment="Center" />
+          </ToggleButton>
+
           <ToggleButton Classes="bc-live-toggle"
                         Height="28"
-                        MinWidth="144"
+                        MinWidth="132"
                         IsEnabled="{Binding IsNotSafeLocked}"
                         ToolTip.Tip="Attiva/Disattiva uscita Fullscreen su Monitor Output (sblocca SAFE LOCK se bloccato)"
                         IsChecked="{Binding IsOutputLive, Mode=TwoWay}">
@@ -344,18 +358,18 @@
               </StackPanel>
             </StackPanel>
 
-            <!-- Emergenza FTB + Toggle rapido DSK ON AIR -->
+            <!-- Emergenza FTB + Toggle rapidi DSK ON AIR & PiP ON AIR -->
             <Border Grid.Row="2"
                     BorderBrush="{StaticResource BorderBrush}"
                     BorderThickness="0,1,0,0"
-                    Padding="8">
-              <StackPanel Spacing="6">
-                <StackPanel Spacing="3">
+                    Padding="8,6">
+              <StackPanel Spacing="5">
+                <StackPanel Spacing="2">
                   <Button Classes="bc-dsk-onair"
                           Classes.is-onair="{Binding IsDskOnAir}"
-                          Height="32"
+                          Height="28"
                           Content="{Binding DskOnAirButtonLabel}"
-                          ToolTip.Tip="Attiva/Disattiva Downstream Keyer (DSK) in dissolvenza indipendente sopra Program"
+                          ToolTip.Tip="Attiva/Disattiva Downstream Keyer (DSK) in dissolvenza indipendente sopra Program e PiP"
                           Command="{Binding ToggleDskOnAirCommand}" />
                   <ProgressBar Minimum="0"
                                Maximum="1"
@@ -366,10 +380,26 @@
                                Foreground="{StaticResource ProgramRedBrush}" />
                 </StackPanel>
 
+                <StackPanel Spacing="2">
+                  <Button Classes="bc-pip-onair"
+                          Classes.is-onair="{Binding IsPipOnAir}"
+                          Height="28"
+                          Content="{Binding PipOnAirButtonLabel}"
+                          ToolTip.Tip="Attiva/Disattiva Picture-in-Picture / LIS in GPU (sempre operativo anche in SAFE LOCK)"
+                          Command="{Binding TogglePipOnAirCommand}" />
+                  <ProgressBar Minimum="0"
+                               Maximum="1"
+                               Value="{Binding PipFadeProgress}"
+                               Height="2"
+                               CornerRadius="1"
+                               Background="{StaticResource BgMainBrush}"
+                               Foreground="{StaticResource WarningAmberBrush}" />
+                </StackPanel>
+
                 <Button Classes="bc-ftb"
                         Classes.ftb-active="{Binding IsFadeToBlack}"
                         Classes.ftb-blink="{Binding IsFtbBlinkLit}"
-                        Height="40"
+                        Height="38"
                         Command="{Binding ToggleFtbCommand}">
                   <StackPanel HorizontalAlignment="Center" Spacing="1">
                     <TextBlock Text="FTB"
@@ -955,6 +985,19 @@
                         <TextBlock Text="DSK OVERLAY" VerticalAlignment="Center" />
                       </StackPanel>
                     </Button>
+                    <Button Classes="bc-deck-tab"
+                            Classes.selected="{Binding IsPipTabSelected}"
+                            Command="{Binding SelectPipTabCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <Border Width="6"
+                                Height="6"
+                                CornerRadius="1"
+                                IsVisible="{Binding IsPipOnAir}"
+                                Background="{StaticResource WarningAmberBrush}"
+                                VerticalAlignment="Center" />
+                        <TextBlock Text="PiP / LIS" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
                   </StackPanel>
 
                   <!-- Controlli Header Tab SORGENTI (Riordino ◄/► + Rinomina ✎ + Aggiungi Sorgente) -->
@@ -1034,6 +1077,22 @@
                           Padding="7,2"
                           VerticalAlignment="Center">
                     <TextBlock Text="{Binding DskStatusBadge}"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="9.5"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimaryBrush}" />
+                  </Border>
+
+                  <!-- Badge Header Tab PiP / LIS -->
+                  <Border Grid.Column="2"
+                          IsVisible="{Binding IsPipTabSelected}"
+                          Background="{StaticResource BgSurfaceBrush}"
+                          BorderBrush="{StaticResource BorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="2"
+                          Padding="7,2"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding PipStatusBadge}"
                                FontFamily="{StaticResource MonoFont}"
                                FontSize="9.5"
                                FontWeight="Bold"
@@ -1798,6 +1857,332 @@
                               ToolTip.Tip="Elimina il preset selezionato"
                               Command="{Binding DeleteSelectedDskPresetCommand}" />
                     </Grid>
+                  </Grid>
+                </Border>
+              </Grid>
+
+              <!-- TAB 4: PANNELLO COMPATTO PiP / LIS (PICTURE-IN-PICTURE HARDWARE D3D11) -->
+              <Grid Grid.Row="1"
+                    IsVisible="{Binding IsPipTabSelected}"
+                    ColumnDefinitions="1.05*,8,1.15*,8,154"
+                    Margin="8,6">
+
+                <!-- Colonna Sinistra: Sorgente PiP + Preset Posizione + Scala -->
+                <Border Grid.Column="0"
+                        Background="{StaticResource BgMainBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="2"
+                        Padding="9,7">
+                  <Grid RowDefinitions="Auto,Auto,Auto,*">
+                    <TextBlock Grid.Row="0"
+                               Text="SORGENTE PiP / LIS (SOLO VIDEO · NO AUDIO)"
+                               FontSize="9"
+                               FontWeight="Bold"
+                               LetterSpacing="0.7"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               Margin="0,0,0,4" />
+
+                    <ComboBox Grid.Row="1"
+                              Classes="bc-combo"
+                              HorizontalAlignment="Stretch"
+                              IsEnabled="{Binding IsNotSafeLocked}"
+                              ToolTip.Tip="Scegli la sorgente video/camera/app/immagine da visualizzare nel riquadro PiP (bloccato in SAFE LOCK)"
+                              ItemsSource="{Binding PipSourceOptions}"
+                              SelectedItem="{Binding SelectedPipSourceOption, Mode=TwoWay}"
+                              Margin="0,0,0,8">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PipSourceOption">
+                          <TextBlock Text="{Binding DisplayLabel}"
+                                     FontFamily="{StaticResource MonoFont}"
+                                     FontSize="10.5"
+                                     TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+
+                    <StackPanel Grid.Row="2" Spacing="4" Margin="0,0,0,8">
+                      <TextBlock Text="POSIZIONE SAFE-AREA"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 LetterSpacing="0.6"
+                                 Foreground="{StaticResource TextSecondaryBrush}" />
+                      <Grid ColumnDefinitions="*,4,*,4,*,4,*">
+                        <Button Grid.Column="0"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipCornerTopLeftSelected}"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                Content="Alto SX"
+                                Command="{Binding SetPipCornerCommand}"
+                                CommandParameter="TopLeft" />
+                        <Button Grid.Column="2"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipCornerTopRightSelected}"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                Content="Alto DX"
+                                Command="{Binding SetPipCornerCommand}"
+                                CommandParameter="TopRight" />
+                        <Button Grid.Column="4"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipCornerBottomLeftSelected}"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                Content="Basso SX"
+                                Command="{Binding SetPipCornerCommand}"
+                                CommandParameter="BottomLeft" />
+                        <Button Grid.Column="6"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipCornerBottomRightSelected}"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                Content="Basso DX"
+                                Command="{Binding SetPipCornerCommand}"
+                                CommandParameter="BottomRight" />
+                      </Grid>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="3" Spacing="2" VerticalAlignment="Center">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="SCALA RIQUADRO (15–50%)"
+                                   FontSize="9"
+                                   FontWeight="Bold"
+                                   LetterSpacing="0.6"
+                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding PipScaleLabel}"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   FontSize="10"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource TextPrimaryBrush}" />
+                      </Grid>
+                      <Slider Classes="bc-seek"
+                              Minimum="15"
+                              Maximum="50"
+                              TickFrequency="1"
+                              IsSnapToTickEnabled="True"
+                              IsEnabled="{Binding IsNotSafeLocked}"
+                              Value="{Binding PipScalePercent, Mode=TwoWay}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+
+                <!-- Colonna Centrale: Preset rapido LIS Verticale + 4 Slider Crop UV -->
+                <Border Grid.Column="2"
+                        Background="{StaticResource BgMainBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="2"
+                        Padding="9,7">
+                  <Grid RowDefinitions="Auto,*">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,5,Auto" Margin="0,0,0,7">
+                      <TextBlock Grid.Column="0"
+                                 Text="RITAGLIO CROP UV (PROPORZIONI PRESERVATE)"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 LetterSpacing="0.6"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 VerticalAlignment="Center" />
+                      <Button Grid.Column="1"
+                              Classes="bc-btn-confirm"
+                              Height="22"
+                              Padding="8,0"
+                              FontFamily="{StaticResource MonoFont}"
+                              FontSize="9"
+                              Content="LIS Verticale"
+                              IsEnabled="{Binding IsNotSafeLocked}"
+                              ToolTip.Tip="Preset 1-clic Lingua dei Segni (Crop SX/DX 25%, Basso DX, Scala 26%, Bordo 2px)"
+                              Command="{Binding ApplyPipLisVerticalPresetCommand}" />
+                      <Button Grid.Column="3"
+                              Classes="bc-btn"
+                              Height="22"
+                              Padding="7,0"
+                              FontFamily="{StaticResource MonoFont}"
+                              FontSize="9"
+                              Content="Reset Crop"
+                              IsEnabled="{Binding IsNotSafeLocked}"
+                              ToolTip.Tip="Azzera tutti i ritagli Crop (0%)"
+                              Command="{Binding ResetPipCropCommand}" />
+                    </Grid>
+
+                    <Grid Grid.Row="1"
+                          ColumnDefinitions="58,*,34,12,58,*,34"
+                          RowDefinitions="*,*"
+                          VerticalAlignment="Center">
+                      <!-- Crop SX -->
+                      <TextBlock Grid.Row="0" Grid.Column="0"
+                                 Text="CROP SX"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 VerticalAlignment="Center" />
+                      <Slider Grid.Row="0" Grid.Column="1"
+                              Classes="bc-seek"
+                              Minimum="0"
+                              Maximum="45"
+                              TickFrequency="1"
+                              IsSnapToTickEnabled="True"
+                              IsEnabled="{Binding IsNotSafeLocked}"
+                              Value="{Binding PipCropLeftPercent, Mode=TwoWay}" />
+                      <TextBlock Grid.Row="0" Grid.Column="2"
+                                 Text="{Binding PipCropLeftLabel}"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="9.5"
+                                 Foreground="{StaticResource TextPrimaryBrush}"
+                                 TextAlignment="Right"
+                                 VerticalAlignment="Center" />
+
+                      <!-- Crop DX -->
+                      <TextBlock Grid.Row="0" Grid.Column="4"
+                                 Text="CROP DX"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 VerticalAlignment="Center" />
+                      <Slider Grid.Row="0" Grid.Column="5"
+                              Classes="bc-seek"
+                              Minimum="0"
+                              Maximum="45"
+                              TickFrequency="1"
+                              IsSnapToTickEnabled="True"
+                              IsEnabled="{Binding IsNotSafeLocked}"
+                              Value="{Binding PipCropRightPercent, Mode=TwoWay}" />
+                      <TextBlock Grid.Row="0" Grid.Column="6"
+                                 Text="{Binding PipCropRightLabel}"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="9.5"
+                                 Foreground="{StaticResource TextPrimaryBrush}"
+                                 TextAlignment="Right"
+                                 VerticalAlignment="Center" />
+
+                      <!-- Crop Alto -->
+                      <TextBlock Grid.Row="1" Grid.Column="0"
+                                 Text="CROP SU"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 VerticalAlignment="Center" />
+                      <Slider Grid.Row="1" Grid.Column="1"
+                              Classes="bc-seek"
+                              Minimum="0"
+                              Maximum="45"
+                              TickFrequency="1"
+                              IsSnapToTickEnabled="True"
+                              IsEnabled="{Binding IsNotSafeLocked}"
+                              Value="{Binding PipCropTopPercent, Mode=TwoWay}" />
+                      <TextBlock Grid.Row="1" Grid.Column="2"
+                                 Text="{Binding PipCropTopLabel}"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="9.5"
+                                 Foreground="{StaticResource TextPrimaryBrush}"
+                                 TextAlignment="Right"
+                                 VerticalAlignment="Center" />
+
+                      <!-- Crop Basso -->
+                      <TextBlock Grid.Row="1" Grid.Column="4"
+                                 Text="CROP GIÙ"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 VerticalAlignment="Center" />
+                      <Slider Grid.Row="1" Grid.Column="5"
+                              Classes="bc-seek"
+                              Minimum="0"
+                              Maximum="45"
+                              TickFrequency="1"
+                              IsSnapToTickEnabled="True"
+                              IsEnabled="{Binding IsNotSafeLocked}"
+                              Value="{Binding PipCropBottomPercent, Mode=TwoWay}" />
+                      <TextBlock Grid.Row="1" Grid.Column="6"
+                                 Text="{Binding PipCropBottomLabel}"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="9.5"
+                                 Foreground="{StaticResource TextPrimaryBrush}"
+                                 TextAlignment="Right"
+                                 VerticalAlignment="Center" />
+                    </Grid>
+                  </Grid>
+                </Border>
+
+                <!-- Colonna Destra: Bordo (0/2px) + Fade (200/300/500ms) + PiP ON AIR -->
+                <Border Grid.Column="4"
+                        Background="{StaticResource BgMainBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="2"
+                        Padding="8,7">
+                  <Grid RowDefinitions="Auto,*,Auto">
+                    <StackPanel Grid.Row="0" Spacing="4">
+                      <TextBlock Text="BORDO RIQUADRO"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 LetterSpacing="0.7"
+                                 Foreground="{StaticResource TextSecondaryBrush}" />
+                      <Grid ColumnDefinitions="*,4,*">
+                        <Button Grid.Column="0"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipBorder0Selected}"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                Content="0 px"
+                                Command="{Binding SetPipBorderThicknessCommand}"
+                                CommandParameter="0" />
+                        <Button Grid.Column="2"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipBorder2Selected}"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                Content="2 px"
+                                Command="{Binding SetPipBorderThicknessCommand}"
+                                CommandParameter="2" />
+                      </Grid>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1" Spacing="4" VerticalAlignment="Center" Margin="0,6">
+                      <TextBlock Text="FADE PiP (ms)"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 LetterSpacing="0.7"
+                                 Foreground="{StaticResource TextSecondaryBrush}" />
+                      <Grid ColumnDefinitions="*,3,*,3,*">
+                        <Button Grid.Column="0"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipFade200Selected}"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                Content="200"
+                                Command="{Binding SetPipFadeDurationCommand}"
+                                CommandParameter="200" />
+                        <Button Grid.Column="2"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipFade300Selected}"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                Content="300"
+                                Command="{Binding SetPipFadeDurationCommand}"
+                                CommandParameter="300" />
+                        <Button Grid.Column="4"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipFade500Selected}"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                Content="500"
+                                Command="{Binding SetPipFadeDurationCommand}"
+                                CommandParameter="500" />
+                      </Grid>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="2" Spacing="3">
+                      <Button Classes="bc-pip-onair"
+                              Classes.is-onair="{Binding IsPipOnAir}"
+                              Height="34"
+                              Content="{Binding PipOnAirButtonLabel}"
+                              ToolTip.Tip="Attiva/Disattiva PiP / LIS in onda (sempre operativo anche con SAFE LOCK attivo)"
+                              Command="{Binding TogglePipOnAirCommand}" />
+                      <ProgressBar Minimum="0"
+                                   Maximum="1"
+                                   Value="{Binding PipFadeProgress}"
+                                   Height="3"
+                                   CornerRadius="1"
+                                   Background="{StaticResource BgPanelBrush}"
+                                   Foreground="{StaticResource WarningAmberBrush}" />
+                    </StackPanel>
                   </Grid>
                 </Border>
               </Grid>

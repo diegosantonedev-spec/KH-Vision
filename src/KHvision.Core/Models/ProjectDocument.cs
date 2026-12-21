@@ -16,6 +16,7 @@ public sealed class ProjectDocument
     public ProjectAudioPreferences AudioPreferences { get; set; } = new();
     public ProjectDskPreferences? DskPreferences { get; set; }
     public ProjectKhTimerPreferences? KhTimerPreferences { get; set; }
+    public PipConfig? PipConfig { get; set; }
     public List<ProjectSourceEntry> Sources { get; set; } = [];
     public List<ProjectBgmTrackEntry> BgmTracks { get; set; } = [];
     public List<DskPresetItem> DskPresets { get; set; } = [];

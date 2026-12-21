@@ -15,6 +15,7 @@ public partial class SettingsWindow : Window
 {
     private readonly MainWindowViewModel? _viewModel;
     private readonly List<MonitorOption> _monitorOptions = [];
+    private readonly List<MonitorOption> _stageMonitorOptions = [];
     private readonly List<AudioDeviceOption> _masterDeviceOptions = [];
     private readonly List<AudioDeviceOption> _cueDeviceOptions = [];
 
@@ -63,7 +64,33 @@ public partial class SettingsWindow : Window
             string.Equals(o.DeviceName, settings.Video.PreferredMonitorName, StringComparison.OrdinalIgnoreCase))
             ?? _monitorOptions[0];
 
+        // Monitor di Palco (Confidence Monitor)
+        _stageMonitorOptions.Clear();
+        _stageMonitorOptions.Add(new MonitorOption(null, "Automatico (Monitor Libero)"));
+        foreach (MonitorInfo m in vm.AvailableMonitors)
+        {
+            _stageMonitorOptions.Add(new MonitorOption(m.DeviceName, m.DisplayLabel));
+        }
+
+        if (!string.IsNullOrWhiteSpace(settings.StageMonitor.PreferredMonitorName) &&
+            !_stageMonitorOptions.Any(o => string.Equals(o.DeviceName, settings.StageMonitor.PreferredMonitorName, StringComparison.OrdinalIgnoreCase)))
+        {
+            _stageMonitorOptions.Add(new MonitorOption(settings.StageMonitor.PreferredMonitorName, $"{settings.StageMonitor.PreferredMonitorName} (non collegato)"));
+        }
+
+        StageMonitorCombo.ItemsSource = _stageMonitorOptions;
+        StageMonitorCombo.SelectedItem = _stageMonitorOptions.FirstOrDefault(o =>
+            string.Equals(o.DeviceName, settings.StageMonitor.PreferredMonitorName, StringComparison.OrdinalIgnoreCase))
+            ?? _stageMonitorOptions[0];
+
+        StageShowClockCheckBox.IsChecked = settings.StageMonitor.ShowClock;
+        StageShowKhTimerCheckBox.IsChecked = settings.StageMonitor.ShowKhTimer;
+        StageShowProgramPreviewCheckBox.IsChecked = settings.StageMonitor.ShowProgramPreview;
+        StageShowPartTitleCheckBox.IsChecked = settings.StageMonitor.ShowPartTitle;
+        StageClock24hCheckBox.IsChecked = settings.StageMonitor.ClockFormat24h;
+
         UpdateVideoSelectionStyles();
+        UpdateMonitorConflictNotice();
 
         // Tab 2: Audio
         _selectedLimiterDb = AppSettings.NormalizeLimiterCeilingDb(settings.Audio.LimiterCeilingDb);
@@ -149,6 +176,26 @@ public partial class SettingsWindow : Window
     {
         _selectedCanvasPreset = AppSettings.Canvas720p;
         UpdateVideoSelectionStyles();
+    }
+
+    private void OnMonitorSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        UpdateMonitorConflictNotice();
+    }
+
+    private void UpdateMonitorConflictNotice()
+    {
+        if (StageMonitorConflictNotice is null)
+        {
+            return;
+        }
+
+        string? liveDev = (PreferredMonitorCombo.SelectedItem as MonitorOption)?.DeviceName;
+        string? stageDev = (StageMonitorCombo.SelectedItem as MonitorOption)?.DeviceName;
+        StageMonitorConflictNotice.IsVisible =
+            !string.IsNullOrWhiteSpace(liveDev) &&
+            !string.IsNullOrWhiteSpace(stageDev) &&
+            string.Equals(liveDev, stageDev, StringComparison.OrdinalIgnoreCase);
     }
 
     private void UpdateVideoSelectionStyles()
@@ -286,6 +333,15 @@ public partial class SettingsWindow : Window
                 DefaultProjectsFolder = string.IsNullOrWhiteSpace(DefaultProjectsFolderTextBox.Text)
                     ? null
                     : DefaultProjectsFolderTextBox.Text.Trim()
+            },
+            StageMonitor = new StageMonitorConfig
+            {
+                PreferredMonitorName = (StageMonitorCombo.SelectedItem as MonitorOption)?.DeviceName,
+                ShowClock = StageShowClockCheckBox.IsChecked == true,
+                ShowKhTimer = StageShowKhTimerCheckBox.IsChecked == true,
+                ShowProgramPreview = StageShowProgramPreviewCheckBox.IsChecked == true,
+                ShowPartTitle = StageShowPartTitleCheckBox.IsChecked == true,
+                ClockFormat24h = StageClock24hCheckBox.IsChecked == true
             }
         };
 

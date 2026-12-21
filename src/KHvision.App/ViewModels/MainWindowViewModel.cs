@@ -33,12 +33,50 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly string _startupCanvasPreset;
     private AppSettings _appSettings;
 
+    private const long StagePreviewMinIntervalMs = 85; // ~11.8 fps (throttling Monitor di Palco <= 12 fps)
+
+    private readonly Action _applyPreviewFrameAction;
+    private readonly Action _applyProgramFrameAction;
+    private readonly Action _applyStagePreviewFrameAction;
+
     private double _lastTickSeconds;
     private double _ftbBlinkAccumulator;
     private double _telemetryAccumulator;
     private long _lastPreviewFrameSeq;
     private long _lastProgramFrameSeq;
+    private long _latestPreviewReadySeq;
+    private long _latestProgramReadySeq;
+    private int _pvwUiDispatchPending;
+    private int _pgmUiDispatchPending;
+    private int _stageUiDispatchPending;
+    private long _lastStagePreviewTickMs;
+    private volatile bool _isStageMonitorWindowVisible;
+    private int _lastClockSecond = -1;
+
+    // Cache dei valori computati del Monitor di Palco e KH Timer per evitare PropertyChanged ridondanti
+    private bool _stageComputedCacheInitialized;
+    private string? _cachedStageButtonLabel;
+    private string? _cachedStageTooltipText;
+    private bool _cachedStageShowClock;
+    private bool _cachedStageShowKhTimer;
+    private bool _cachedStageShowProgramPreview;
+    private bool _cachedStageShowPartTitleSetting;
+    private bool _cachedStageShowTimerHero;
+    private bool _cachedStageShowTopClock;
+    private bool _cachedStageShowHeroClock;
+    private bool _cachedStageShowLeftColumn;
+    private bool _cachedStageShowPartTitle;
+    private bool _cachedStageHasScheduleBadge;
+    private bool _cachedStageShowTopStrip;
+    private string? _cachedStageProgramBadgeText;
+
+    private bool _khTimerComputedCacheInitialized;
+    private bool _cachedCanConnectKhTimer;
+    private bool _cachedCanDisconnectKhTimer;
+    private bool _cachedIsKhTimerBadgeWarning;
+    private bool _cachedIsKhTimerBadgeError;
     private bool _suppressOutputEvent;
+    private bool _suppressStageEvent;
     private bool _suppressMonitorDirty;
     private bool _suppressAudioDeviceEvents;
     private bool _suppressTransportCallbacks;
@@ -46,6 +84,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _suppressCameraCallbacks;
     private bool _suppressDskCallbacks;
     private bool _suppressDskPresetSelection;
+    private bool _suppressPipCallbacks;
     private bool _suppressGainCallbacks;
     private bool _suppressBgmCallbacks;
     private bool _suppressDirtyTracking;
@@ -57,6 +96,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private string? _activeContextualSourceId;
     private MonitorInfo? _activeLiveMonitor;
     private MonitorInfo? _disconnectedLiveMonitor;
+    private MonitorInfo? _activeStageMonitor;
+    private MonitorInfo? _disconnectedStageMonitor;
+    private double _stageOvertimeBlinkAccumulator;
     private bool _disposed;
 
     [ObservableProperty]
@@ -70,6 +112,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _isOutputWaitingReconnect;
+
+    [ObservableProperty]
+    private bool _isStageMonitorLive;
+
+    [ObservableProperty]
+    private bool _isStageMonitorWaitingReconnect;
+
+    [ObservableProperty]
+    private string _stageClockText = DateTime.Now.ToString("HH:mm:ss");
+
+    [ObservableProperty]
+    private bool _isStageOvertimeBlinkLit;
 
     [ObservableProperty]
     private bool _isWindowCaptureReconnecting;
@@ -212,6 +266,55 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private double _dskLogoOpacityPercent = 90.0;
 
+    // Stato Picture-in-Picture (PiP / LIS) hardware GPU
+    [ObservableProperty]
+    private bool _isPipOnAir;
+
+    [ObservableProperty]
+    private bool _isPipTransitioning;
+
+    [ObservableProperty]
+    private double _pipFadeProgress;
+
+    [ObservableProperty]
+    private PipSourceOption? _selectedPipSourceOption;
+
+    [ObservableProperty]
+    private PipCornerPreset _pipCornerPreset = PipCornerPreset.BottomRight;
+
+    [ObservableProperty]
+    private double _pipPosX = 0.97;
+
+    [ObservableProperty]
+    private double _pipPosY = 0.97;
+
+    [ObservableProperty]
+    private double _pipScalePercent = 28.0;
+
+    [ObservableProperty]
+    private double _pipCropLeftPercent;
+
+    [ObservableProperty]
+    private double _pipCropRightPercent;
+
+    [ObservableProperty]
+    private double _pipCropTopPercent;
+
+    [ObservableProperty]
+    private double _pipCropBottomPercent;
+
+    [ObservableProperty]
+    private int _pipBorderThicknessPx = 2;
+
+    [ObservableProperty]
+    private string _pipBorderColorHex = PipConfig.DefaultBorderColorHex;
+
+    [ObservableProperty]
+    private double _pipMarginPercent = 3.0;
+
+    [ObservableProperty]
+    private int _pipFadeDurationMs = 300;
+
     [ObservableProperty]
     private MonitorInfo? _selectedMonitor;
 
@@ -244,6 +347,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private long _programFrameVersion;
+
+    [ObservableProperty]
+    private long _stageProgramFrameVersion;
 
     [ObservableProperty]
     private AudioMeterLevels _previewAudioLevels = AudioMeterLevels.Silent;
@@ -389,6 +495,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         PreviewFrameBitmap = new WriteableBitmap(previewPixelSize, dpi, PixelFormat.Bgra8888, AlphaFormat.Opaque);
         ProgramFrameBitmap = new WriteableBitmap(previewPixelSize, dpi, PixelFormat.Bgra8888, AlphaFormat.Opaque);
 
+        // Delegati preallocati per il dispatch zero-allocation dei frame PVW / PGM / Stage Monitor
+        _applyPreviewFrameAction = ApplyPreviewFrameOnUiThread;
+        _applyProgramFrameAction = ApplyProgramFrameOnUiThread;
+        _applyStagePreviewFrameAction = ApplyStagePreviewFrameOnUiThread;
+
         PreviewAudioStrip = new AudioStripViewModel(AudioBusType.Preview, "PVW", "CUE", isProgramBus: false, _audioEngine);
         ProgramAudioStrip = new AudioStripViewModel(AudioBusType.Program, "PGM", "MASTER", isProgramBus: true, _audioEngine);
         PreviewAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: _appSettings.Audio.DefaultAfvEnabled);
@@ -396,11 +507,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         PreviewAudioStrip.UserModified += MarkDirty;
         ProgramAudioStrip.UserModified += MarkDirty;
 
-        // Sincronizzazione dello switcher video -> motore audio WASAPI
+        // Sincronizzazione dello switcher video -> motore audio WASAPI & anteprime UI non bloccanti
         _switcherEngine.SwitcherStateUpdated += OnSwitcherStateUpdated;
+        _switcherEngine.PreviewFrameReady += OnPreviewFrameReady;
+        _switcherEngine.ProgramFrameReady += OnProgramFrameReady;
         _switcherEngine.MediaAlert += OnMediaAlert;
         _switcherEngine.SourceSignalLost += OnSourceSignalLost;
         _switcherEngine.OutputFaulted += OnOutputFaulted;
+        _switcherEngine.PipAlert += OnPipAlert;
         _audioEngine.AudioAlert += OnAudioEngineAlert;
         _khTimerConnector.StateChanged += OnKhTimerStateChanged;
         _khTimerConnector.ProgramChanged += OnKhTimerProgramChanged;
@@ -418,14 +532,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ApplyKhTimerStateToUi(_khTimerConnector.CurrentState);
         ApplyKhTimerProgramToUi(_khTimerConnector.CurrentProgram);
         PushDskStateToEngine(markDirty: false);
+        RebuildPipSourceOptions();
+        PushPipConfigToEngine(markDirty: false);
+        UpdateStageClockText();
 
         _switcherEngine.Start();
         SyncSwitcherState();
         UpdateTelemetryText();
         StatusMessage = $"Pronto · Compositor D3D11 ({_switcherEngine.TargetFps} Hz) + Audio WASAPI attivi";
 
-        // Loop UI ~30Hz
-        _uiRefreshTimer = new DispatcherTimer(DispatcherPriority.Render)
+        // Loop UI ~30Hz per telemetria, VU meter e transport (priorità Background per non bloccare mai input o render)
+        _uiRefreshTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(33)
         };
@@ -435,6 +552,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public event Action? MonitorRefreshRequested;
     public event Action<bool, MonitorInfo?>? OutputLiveStateChanged;
+    public event Action<bool, MonitorInfo?>? StageMonitorLiveStateChanged;
     public event Action? AddImageFileRequested;
     public event Action? AddVideoFileRequested;
     public event Action? AddAudioFilesRequested;
@@ -457,6 +575,55 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsSourcesTabSelected => ActiveDeckTabIndex == 0;
     public bool IsBgmTabSelected => ActiveDeckTabIndex == 1;
     public bool IsDskTabSelected => ActiveDeckTabIndex == 2;
+    public bool IsPipTabSelected => ActiveDeckTabIndex == 3;
+
+    // Stato & Label Picture-in-Picture (PiP / LIS)
+    public string PipOnAirButtonLabel => IsPipOnAir ? "PiP ON AIR" : "PiP OFF";
+    public string PipStatusBadge => IsPipTransitioning ? "FADING" : (IsPipOnAir ? "ON AIR" : "OFF");
+    public bool IsPipCornerTopLeftSelected => PipCornerPreset == PipCornerPreset.TopLeft;
+    public bool IsPipCornerTopRightSelected => PipCornerPreset == PipCornerPreset.TopRight;
+    public bool IsPipCornerBottomLeftSelected => PipCornerPreset == PipCornerPreset.BottomLeft;
+    public bool IsPipCornerBottomRightSelected => PipCornerPreset == PipCornerPreset.BottomRight;
+    public bool IsPipBorder0Selected => PipBorderThicknessPx == 0;
+    public bool IsPipBorder2Selected => PipBorderThicknessPx > 0;
+    public bool IsPipFade200Selected => PipFadeDurationMs == 200;
+    public bool IsPipFade300Selected => PipFadeDurationMs == 300;
+    public bool IsPipFade500Selected => PipFadeDurationMs == 500;
+    public string PipScaleLabel => $"{Math.Round(PipScalePercent):0}%";
+    public string PipCropLeftLabel => $"{Math.Round(PipCropLeftPercent):0}%";
+    public string PipCropRightLabel => $"{Math.Round(PipCropRightPercent):0}%";
+    public string PipCropTopLabel => $"{Math.Round(PipCropTopPercent):0}%";
+    public string PipCropBottomLabel => $"{Math.Round(PipCropBottomPercent):0}%";
+
+    // Stato & Layout Monitor di Palco (Confidence Monitor)
+    public string StageMonitorButtonLabel => IsStageMonitorWaitingReconnect
+        ? "PALCO ATTESA..."
+        : (IsStageMonitorLive ? "PALCO: ON" : "PALCO: OFF");
+
+    public string StageMonitorTooltipText
+    {
+        get
+        {
+            string target = string.IsNullOrWhiteSpace(_appSettings.StageMonitor.PreferredMonitorName)
+                ? "Automatico (monitor libero)"
+                : _appSettings.StageMonitor.PreferredMonitorName;
+            return $"Monitor di Palco / Confidence Monitor ({target}) — Configurabile in Impostazioni > Video (bloccato in SAFE LOCK)";
+        }
+    }
+
+    public bool StageMonitorShowClock => _appSettings.StageMonitor.ShowClock;
+    public bool StageMonitorShowKhTimer => _appSettings.StageMonitor.ShowKhTimer;
+    public bool StageMonitorShowProgramPreview => _appSettings.StageMonitor.ShowProgramPreview;
+    public bool StageMonitorShowPartTitle => _appSettings.StageMonitor.ShowPartTitle;
+    public bool StageShowTimerHero => StageMonitorShowKhTimer && IsKhTimerConnected;
+    public bool StageShowTopClock => StageMonitorShowClock && StageShowTimerHero;
+    public bool StageShowHeroClock => StageMonitorShowClock && !StageShowTimerHero;
+    public bool StageShowLeftColumn => StageShowTimerHero || StageShowHeroClock;
+    public bool StageShowProgramPreview => StageMonitorShowProgramPreview;
+    public bool StageShowPartTitle => StageShowTimerHero && StageMonitorShowPartTitle && !string.IsNullOrWhiteSpace(KhTimerPartTitle);
+    public bool StageHasScheduleBadge => StageShowTimerHero && !string.IsNullOrWhiteSpace(KhTimerScheduleSummary);
+    public bool StageShowTopStrip => StageShowTopClock || StageHasScheduleBadge;
+    public string StageProgramBadgeText => IsFadeToBlack ? "IN ONDA · FTB" : "IN ONDA";
 
     public bool HasBgmTracks => BgmTracks.Count > 0;
     public bool HasNoBgmTracks => BgmTracks.Count == 0;
@@ -545,6 +712,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<MonitorInfo> AvailableMonitors { get; } = [];
     public ObservableCollection<SourceTileViewModel> Sources { get; } = [];
+    public ObservableCollection<PipSourceOption> PipSourceOptions { get; } = [];
     public ObservableCollection<BgmTrackViewModel> BgmTracks { get; } = [];
     public ObservableCollection<DskPresetViewModel> DskPresets { get; } = [];
     public ObservableCollection<AudioDeviceInfo> MasterAudioDevices { get; } = [];
@@ -622,6 +790,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SyncSwitcherState();
         UpdateMediaTransportState();
         NotifyDeckManagementStates();
+        RebuildPipSourceOptions();
         MarkDirty();
         SetStatus($"Immagine aggiunta in PREVIEW: {result.Source.Name} ({result.Source.SourceWidth}x{result.Source.SourceHeight})");
     }
@@ -644,6 +813,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _switcherEngine.SetPreview(result.Source);
         SyncSwitcherState();
         UpdateMediaTransportState();
+        NotifyDeckManagementStates();
+        RebuildPipSourceOptions();
         MarkDirty();
         SetStatus($"Video caricato in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})");
     }
@@ -670,6 +841,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _switcherEngine.SetPreview(result.Source);
         SyncSwitcherState();
         UpdateMediaTransportState();
+        NotifyDeckManagementStates();
+        RebuildPipSourceOptions();
         MarkDirty();
         SetStatus($"Finestra aggiunta in PREVIEW (WGC 60fps): {target.ProcessName} — {target.Title}");
     }
@@ -709,6 +882,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _switcherEngine.SetPreview(result.Source);
         SyncSwitcherState();
         UpdateMediaTransportState();
+        NotifyDeckManagementStates();
+        RebuildPipSourceOptions();
         MarkDirty();
         SetStatus($"Telecamera aggiunta in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})");
     }
@@ -844,6 +1019,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ProgramAudioStrip.ApplyState(0.75, isMuted: false, audioFollowsVideo: defaultAfv);
 
             ResetDskToDefaults();
+            ResetPipToDefaults();
+            RebuildPipSourceOptions();
 
             CurrentProjectPath = null;
             IsDirty = false;
@@ -924,7 +1101,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 ServerUrl = string.IsNullOrWhiteSpace(KhTimerServerUrl) ? null : KhTimerServerUrl,
                 ShowOverlayOnProgram = ShowKhTimerOnProgram
-            }
+            },
+            PipConfig = BuildCurrentPipConfig()
         };
 
         foreach (var tile in Sources)
@@ -1432,6 +1610,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             NotifyDskPresetsChanged();
 
+            // 4d. Ripristino configurazione Picture-in-Picture (PiP / LIS) dal progetto (sempre OFF all'apertura per sicurezza)
+            RebuildPipSourceOptions();
+            ApplyPipConfigFromProject(doc.PipConfig);
+
             // 5. Stato iniziale sicuro: SAFE SLATE in Program, TEST BARS in Preview
             var safeSlate = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.SafeSlate)?.Source;
             var testBars = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.TestBars)?.Source;
@@ -1514,48 +1696,117 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(TargetOutputResolution));
 
         // Watchdog HDMI/EDID:
-        // 1. Se OUTPUT LIVE è attivo e il monitor su cui stavamo trasmettendo è sparito -> parcheggia in sicurezza senza crash
+        // 1. OUTPUT LIVE: se il monitor su cui stavamo trasmettendo è sparito -> parcheggia in sicurezza senza crash
+        bool watchdogHandledStatus = false;
         if (IsOutputLive && _activeLiveMonitor is not null)
         {
             MonitorInfo? stillPresent = FindMatchingMonitor(AvailableMonitors, _activeLiveMonitor);
             if (stillPresent is null)
             {
                 HandleLiveMonitorDisconnected(_activeLiveMonitor, "Monitor HDMI scollegato — in attesa di riconnessione...");
-                return;
+                watchdogHandledStatus = true;
             }
-
-            // Aggiorna riferimento (es. cambio risoluzione/posizione sullo stesso monitor)
-            _activeLiveMonitor = stillPresent;
+            else
+            {
+                // Aggiorna riferimento (es. cambio risoluzione/posizione sullo stesso monitor)
+                _activeLiveMonitor = stillPresent;
+            }
         }
 
-        // 2. Se eravamo in attesa di riconnessione HDMI e il monitor è riapparso -> riapri automaticamente fullscreen!
+        // 2. OUTPUT LIVE: se eravamo in attesa di riconnessione HDMI e il monitor è riapparso -> riapri fullscreen!
         if (IsOutputWaitingReconnect && _disconnectedLiveMonitor is not null)
         {
             MonitorInfo? reconnected = FindMatchingMonitor(AvailableMonitors, _disconnectedLiveMonitor);
             if (reconnected is not null)
             {
-                _disconnectedLiveMonitor = null;
-                IsOutputWaitingReconnect = false;
-
-                _suppressMonitorDirty = true;
-                _suppressOutputEvent = true;
-                try
+                if (IsStageMonitorLive && _activeStageMonitor is not null && AreSamePhysicalMonitor(reconnected, _activeStageMonitor))
                 {
-                    SelectedMonitor = reconnected;
+                    _logger.Warn("Watchdog", $"Monitor HDMI riconnesso ({reconnected.DeviceName}) ma occupato da PALCO — ripristino manuale richiesto");
+                    SetStatus($"Monitor HDMI riconnesso su Display {reconnected.Index}, ma è in uso da PALCO", isWarning: true);
+                    watchdogHandledStatus = true;
                 }
-                finally
+                else
                 {
-                    _suppressOutputEvent = false;
-                    _suppressMonitorDirty = false;
-                }
+                    _disconnectedLiveMonitor = null;
+                    IsOutputWaitingReconnect = false;
 
-                _activeLiveMonitor = reconnected;
-                SetOutputLiveWithoutEvent(true);
-                OutputLiveStateChanged?.Invoke(true, reconnected);
-                _logger.Info("Watchdog", $"Monitor HDMI riconnesso ({reconnected.DeviceName} {reconnected.ResolutionText}) — Output LIVE ripristinato automaticamente");
-                SetStatus($"Monitor HDMI riconnesso — Output LIVE ripristinato su Display {reconnected.Index} ({reconnected.ResolutionText})");
-                return;
+                    _suppressMonitorDirty = true;
+                    _suppressOutputEvent = true;
+                    try
+                    {
+                        SelectedMonitor = reconnected;
+                    }
+                    finally
+                    {
+                        _suppressOutputEvent = false;
+                        _suppressMonitorDirty = false;
+                    }
+
+                    _activeLiveMonitor = reconnected;
+                    SetOutputLiveWithoutEvent(true);
+                    OutputLiveStateChanged?.Invoke(true, reconnected);
+                    _logger.Info("Watchdog", $"Monitor HDMI riconnesso ({reconnected.DeviceName} {reconnected.ResolutionText}) — Output LIVE ripristinato automaticamente");
+                    SetStatus($"Monitor HDMI riconnesso — Output LIVE ripristinato su Display {reconnected.Index} ({reconnected.ResolutionText})");
+                    watchdogHandledStatus = true;
+                }
             }
+        }
+
+        // 3. MONITOR DI PALCO (StageMonitorWindow): watchdog scollegamento/riconnessione HDMI
+        if (IsStageMonitorLive && _activeStageMonitor is not null)
+        {
+            MonitorInfo? stageStillPresent = FindMatchingMonitor(AvailableMonitors, _activeStageMonitor);
+            if (stageStillPresent is null)
+            {
+                HandleStageMonitorDisconnected(_activeStageMonitor, "Monitor PALCO scollegato — in attesa di riconnessione...");
+                watchdogHandledStatus = true;
+            }
+            else
+            {
+                bool boundsChanged = stageStillPresent.X != _activeStageMonitor.X ||
+                                     stageStillPresent.Y != _activeStageMonitor.Y ||
+                                     stageStillPresent.Width != _activeStageMonitor.Width ||
+                                     stageStillPresent.Height != _activeStageMonitor.Height ||
+                                     Math.Abs(stageStillPresent.Scaling - _activeStageMonitor.Scaling) > 0.001;
+                _activeStageMonitor = stageStillPresent;
+                if (boundsChanged)
+                {
+                    StageMonitorLiveStateChanged?.Invoke(true, stageStillPresent);
+                }
+            }
+        }
+
+        if (IsStageMonitorWaitingReconnect && _disconnectedStageMonitor is not null)
+        {
+            MonitorInfo? stageReconnected = FindMatchingMonitor(AvailableMonitors, _disconnectedStageMonitor);
+            if (stageReconnected is not null)
+            {
+                if (IsOutputLive && _activeLiveMonitor is not null && AreSamePhysicalMonitor(stageReconnected, _activeLiveMonitor))
+                {
+                    _logger.Warn("Watchdog", $"Monitor PALCO riconnesso ({stageReconnected.DeviceName}) ma occupato da OUTPUT LIVE");
+                    SetStatus($"Monitor PALCO riconnesso su Display {stageReconnected.Index}, ma occupato da OUTPUT LIVE", isWarning: true);
+                    watchdogHandledStatus = true;
+                }
+                else
+                {
+                    _disconnectedStageMonitor = null;
+                    IsStageMonitorWaitingReconnect = false;
+                    _activeStageMonitor = stageReconnected;
+                    SetStageMonitorLiveWithoutEvent(true);
+                    StageMonitorLiveStateChanged?.Invoke(true, stageReconnected);
+                    _logger.Info("Watchdog", $"Monitor PALCO riconnesso ({stageReconnected.DeviceName} {stageReconnected.ResolutionText}) — ripristinato automaticamente");
+                    if (!watchdogHandledStatus)
+                    {
+                        SetStatus($"Monitor PALCO riconnesso — ripristinato su Display {stageReconnected.Index} ({stageReconnected.ResolutionText})");
+                        watchdogHandledStatus = true;
+                    }
+                }
+            }
+        }
+
+        if (watchdogHandledStatus)
+        {
+            return;
         }
 
         if (announceStatus)
@@ -1587,6 +1838,29 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    public void NotifyStageMonitorClosedByEscape()
+    {
+        _activeStageMonitor = null;
+        _disconnectedStageMonitor = null;
+        IsStageMonitorWaitingReconnect = false;
+        SetStageMonitorLiveWithoutEvent(false);
+        _logger.Info("StageMonitor", "Monitor di Palco chiuso tramite tasto ESC");
+        SetStatus("Monitor di Palco disattivato tramite tasto ESC");
+    }
+
+    public void NotifyStageMonitorClosedExternally()
+    {
+        if (IsStageMonitorLive)
+        {
+            _activeStageMonitor = null;
+            SetStageMonitorLiveWithoutEvent(false);
+            if (!IsStageMonitorWaitingReconnect)
+            {
+                SetStatus("Monitor di Palco disattivato");
+            }
+        }
+    }
+
     [RelayCommand]
     private void ToggleSafeLock()
     {
@@ -1601,6 +1875,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void SelectDskTab() => ActiveDeckTabIndex = 2;
+
+    [RelayCommand]
+    private void SelectPipTab() => ActiveDeckTabIndex = 3;
 
     // =========================================================================
     // PRESET DSK & IMPORTAZIONE 1-CLIC DA KH TIMER (/api/program)
@@ -2058,6 +2335,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SyncSwitcherState();
         UpdateMediaTransportState();
         MarkDirty();
+        RebuildPipSourceOptions();
         SetStatus($"Sorgente rinominata in '{trimmed}'");
     }
 
@@ -2080,6 +2358,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Sources.Move(idx, idx - 1);
         RenumberDeckSlots();
         NotifyDeckManagementStates();
+        RebuildPipSourceOptions();
         MarkDirty();
         SetStatus($"Sorgente '{Sources[idx - 1].Name}' spostata allo slot {Sources[idx - 1].SlotIndexLabel}");
     }
@@ -2102,6 +2381,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Sources.Move(idx, idx + 1);
         RenumberDeckSlots();
         NotifyDeckManagementStates();
+        RebuildPipSourceOptions();
         MarkDirty();
         SetStatus($"Sorgente '{Sources[idx + 1].Name}' spostata allo slot {Sources[idx + 1].SlotIndexLabel}");
     }
@@ -2188,6 +2468,246 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SetStatus(IsDskOnAir
             ? $"DSK ON AIR ({DskActiveKind}, fade {DskFadeDurationMs}ms) — indipendente da CUT/FADE"
             : "DSK disattivato (fade out)");
+    }
+
+    // =========================================================================
+    // PICTURE-IN-PICTURE (PiP / LIS) IN GPU D3D11
+    // =========================================================================
+
+    [RelayCommand]
+    private void TogglePipOnAir()
+    {
+        // Regola SAFE LOCK: il toggle live PiP ON AIR rimane SEMPRE operativo anche in SAFE LOCK
+        bool wasOnAir = IsPipOnAir;
+        _switcherEngine.TogglePipOnAir();
+        PipRuntimeState current = _switcherEngine.CurrentPipState;
+        IsPipOnAir = current.IsOnAir;
+        IsPipTransitioning = current.IsTransitioning;
+        PipFadeProgress = current.FadeProgress;
+
+        if (IsPipOnAir != wasOnAir)
+        {
+            string srcLabel = SelectedPipSourceOption?.DisplayLabel ?? "Sorgente";
+            _logger.Info("PiP", $"PiP {(IsPipOnAir ? "ON AIR" : "OFF")} ({srcLabel}, Scale={Math.Round(PipScalePercent):0}%, Fade={PipFadeDurationMs}ms)");
+            SetStatus(IsPipOnAir
+                ? $"PiP / LIS ON AIR ({srcLabel}, fade {PipFadeDurationMs}ms) — stabile sotto CUT/FADE"
+                : "PiP / LIS disattivato (fade out)");
+        }
+    }
+
+    [RelayCommand]
+    private void SetPipCorner(string? cornerKey)
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — modifica posizione PiP bloccata", isWarning: true);
+            return;
+        }
+
+        PipCornerPreset preset = cornerKey switch
+        {
+            "TopLeft" => PipCornerPreset.TopLeft,
+            "TopRight" => PipCornerPreset.TopRight,
+            "BottomLeft" => PipCornerPreset.BottomLeft,
+            "Custom" => PipCornerPreset.Custom,
+            _ => PipCornerPreset.BottomRight
+        };
+
+        if (PipCornerPreset != preset)
+        {
+            PipCornerPreset = preset;
+            PushPipConfigToEngine(markDirty: true);
+        }
+    }
+
+    [RelayCommand]
+    private void ApplyPipLisVerticalPreset()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — modifica preset PiP/LIS bloccata", isWarning: true);
+            return;
+        }
+
+        PipConfig lis = PipConfig.CreateLisVerticalPreset(SelectedPipSourceOption?.SourceId);
+        ApplyPipConfigToUi(lis);
+        PushPipConfigToEngine(markDirty: true);
+        SetStatus("Preset LIS Verticale applicato (Crop SX/DX 25%, Basso DX, Scala 26%, Bordo 2px)");
+    }
+
+    [RelayCommand]
+    private void ResetPipCrop()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — modifica crop PiP bloccata", isWarning: true);
+            return;
+        }
+
+        _suppressPipCallbacks = true;
+        try
+        {
+            PipCropLeftPercent = 0.0;
+            PipCropRightPercent = 0.0;
+            PipCropTopPercent = 0.0;
+            PipCropBottomPercent = 0.0;
+        }
+        finally
+        {
+            _suppressPipCallbacks = false;
+        }
+
+        PushPipConfigToEngine(markDirty: true);
+        SetStatus("Crop PiP azzerato (0%)");
+    }
+
+    [RelayCommand]
+    private void SetPipBorderThickness(string? pxText)
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — modifica bordo PiP bloccata", isWarning: true);
+            return;
+        }
+
+        if (int.TryParse(pxText, out int px))
+        {
+            int clamped = Math.Clamp(px, 0, 4);
+            if (PipBorderThicknessPx != clamped)
+            {
+                PipBorderThicknessPx = clamped;
+                PushPipConfigToEngine(markDirty: true);
+            }
+        }
+    }
+
+    [RelayCommand]
+    private void SetPipFadeDuration(string? msText)
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — modifica durata fade PiP bloccata", isWarning: true);
+            return;
+        }
+
+        if (int.TryParse(msText, out int ms) && ms is 200 or 300 or 500)
+        {
+            if (PipFadeDurationMs != ms)
+            {
+                PipFadeDurationMs = ms;
+                PushPipConfigToEngine(markDirty: true);
+            }
+        }
+    }
+
+    private PipConfig BuildCurrentPipConfig() => new PipConfig(
+        SourceId: SelectedPipSourceOption?.SourceId,
+        CornerPreset: PipCornerPreset,
+        PosX: PipPosX,
+        PosY: PipPosY,
+        ScalePercent: PipScalePercent,
+        CropLeft: Math.Round(PipCropLeftPercent / 100.0, 4),
+        CropRight: Math.Round(PipCropRightPercent / 100.0, 4),
+        CropTop: Math.Round(PipCropTopPercent / 100.0, 4),
+        CropBottom: Math.Round(PipCropBottomPercent / 100.0, 4),
+        BorderThicknessPx: PipBorderThicknessPx,
+        BorderColorHex: PipBorderColorHex,
+        MarginPercent: PipMarginPercent,
+        FadeDurationMs: PipFadeDurationMs).Normalize();
+
+    private void PushPipConfigToEngine(bool markDirty)
+    {
+        PipConfig cfg = BuildCurrentPipConfig();
+        _switcherEngine.UpdatePipConfig(cfg);
+
+        if (markDirty)
+        {
+            MarkDirty();
+        }
+    }
+
+    private void ApplyPipConfigToUi(PipConfig config)
+    {
+        PipConfig norm = config.Normalize();
+        _suppressPipCallbacks = true;
+        try
+        {
+            PipCornerPreset = norm.CornerPreset;
+            PipPosX = norm.PosX;
+            PipPosY = norm.PosY;
+            PipScalePercent = norm.ScalePercent;
+            PipCropLeftPercent = Math.Round(norm.CropLeft * 100.0, 1);
+            PipCropRightPercent = Math.Round(norm.CropRight * 100.0, 1);
+            PipCropTopPercent = Math.Round(norm.CropTop * 100.0, 1);
+            PipCropBottomPercent = Math.Round(norm.CropBottom * 100.0, 1);
+            PipBorderThicknessPx = norm.BorderThicknessPx;
+            PipBorderColorHex = norm.BorderColorHex;
+            PipMarginPercent = norm.MarginPercent;
+            PipFadeDurationMs = norm.FadeDurationMs;
+
+            SelectedPipSourceOption = !string.IsNullOrWhiteSpace(norm.SourceId)
+                ? PipSourceOptions.FirstOrDefault(o => string.Equals(o.SourceId, norm.SourceId, StringComparison.Ordinal))
+                  ?? PipSourceOptions.FirstOrDefault()
+                : PipSourceOptions.FirstOrDefault();
+        }
+        finally
+        {
+            _suppressPipCallbacks = false;
+        }
+    }
+
+    private void ResetPipToDefaults()
+    {
+        _switcherEngine.SetPipOnAir(false);
+        ApplyPipConfigToUi(PipConfig.Default);
+        PushPipConfigToEngine(markDirty: false);
+    }
+
+    private void ApplyPipConfigFromProject(PipConfig? projectPip)
+    {
+        _switcherEngine.SetPipOnAir(false);
+        if (projectPip is null)
+        {
+            ApplyPipConfigToUi(PipConfig.Default);
+            PushPipConfigToEngine(markDirty: false);
+            return;
+        }
+
+        PipConfig norm = projectPip.Normalize();
+        bool exists = !string.IsNullOrWhiteSpace(norm.SourceId) &&
+                      Sources.Any(s => string.Equals(s.Source.Id, norm.SourceId, StringComparison.Ordinal));
+        if (!exists)
+        {
+            norm = norm with { SourceId = null };
+        }
+
+        ApplyPipConfigToUi(norm);
+        PushPipConfigToEngine(markDirty: false);
+    }
+
+    private void RebuildPipSourceOptions()
+    {
+        string? currentId = SelectedPipSourceOption?.SourceId ?? _switcherEngine.CurrentPipState.Config.SourceId;
+        _suppressPipCallbacks = true;
+        try
+        {
+            PipSourceOptions.Clear();
+            PipSourceOptions.Add(PipSourceOption.None);
+            foreach (var tile in Sources)
+            {
+                string label = $"{tile.SlotIndexLabel} {tile.Name} [{tile.Source.ShortTag}]";
+                PipSourceOptions.Add(new PipSourceOption(tile.Source.Id, label));
+            }
+
+            SelectedPipSourceOption = !string.IsNullOrWhiteSpace(currentId)
+                ? PipSourceOptions.FirstOrDefault(o => string.Equals(o.SourceId, currentId, StringComparison.Ordinal))
+                  ?? PipSourceOptions[0]
+                : PipSourceOptions[0];
+        }
+        finally
+        {
+            _suppressPipCallbacks = false;
+        }
     }
 
     [RelayCommand]
@@ -2340,6 +2860,36 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             ShowKhTimerOnProgram = normalized.KhTimer.ShowOverlayOnProgram;
             PushDskStateToEngine(markDirty: false);
+        }
+
+        // Monitor di Palco: aggiorna subito layout/orologio ed eventuale spostamento monitor
+        UpdateStageClockText();
+        NotifyStageMonitorComputedProperties();
+        if (IsStageMonitorLive)
+        {
+            MonitorInfo? nextStage = ResolveTargetStageMonitor(out string? stageResolveError);
+            if (nextStage is null)
+            {
+                _activeStageMonitor = null;
+                SetStageMonitorLiveWithoutEvent(false);
+                StageMonitorLiveStateChanged?.Invoke(false, null);
+                if (!string.IsNullOrWhiteSpace(stageResolveError))
+                {
+                    SetStatus(stageResolveError, isWarning: true);
+                }
+            }
+            else if (IsOutputLive && _activeLiveMonitor is not null && AreSamePhysicalMonitor(nextStage, _activeLiveMonitor))
+            {
+                SetStatus(
+                    $"Conflitto monitor: OUTPUT LIVE è attivo su Display {nextStage.Index} — Monitor PALCO mantenuto sul display corrente",
+                    isWarning: true);
+            }
+            else if (_activeStageMonitor is null || !AreSamePhysicalMonitor(nextStage, _activeStageMonitor))
+            {
+                _activeStageMonitor = nextStage;
+                StageMonitorLiveStateChanged?.Invoke(true, nextStage);
+                _logger.Info("StageMonitor", $"Monitor di Palco spostato su Display {nextStage.Index} ({nextStage.DeviceName} {nextStage.ResolutionText})");
+            }
         }
 
         bool canvasRestartRequired = !string.Equals(
@@ -2781,6 +3331,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             SyncSwitcherState();
             UpdateMediaTransportState();
             NotifyDeckManagementStates();
+            RebuildPipSourceOptions();
             MarkDirty();
             SetStatus(
                 wasOnAir
@@ -2801,6 +3352,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (IsOutputLive && !_suppressOutputEvent)
         {
+            if (value is not null &&
+                IsStageMonitorLive &&
+                _activeStageMonitor is not null &&
+                AreSamePhysicalMonitor(value, _activeStageMonitor))
+            {
+                SetStatus(
+                    $"Conflitto monitor: PALCO è già attivo su Display {value.Index} — spegni PALCO o scegli un altro monitor per OUTPUT LIVE",
+                    isWarning: true);
+                return;
+            }
+
             _activeLiveMonitor = value;
             OutputLiveStateChanged?.Invoke(true, value);
             if (value is not null)
@@ -2841,6 +3403,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (value &&
+            SelectedMonitor is not null &&
+            IsStageMonitorLive &&
+            _activeStageMonitor is not null &&
+            AreSamePhysicalMonitor(SelectedMonitor, _activeStageMonitor))
+        {
+            SetOutputLiveWithoutEvent(false);
+            SetStatus(
+                $"Conflitto monitor: PALCO è già attivo su Display {SelectedMonitor.Index} — spegni PALCO o scegli un monitor diverso",
+                isWarning: true);
+            return;
+        }
+
         _activeLiveMonitor = value ? SelectedMonitor : null;
         OutputLiveStateChanged?.Invoke(value, SelectedMonitor);
 
@@ -2853,6 +3428,287 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             _logger.Info("Output", "Output LIVE disattivato dall'operatore");
             SetStatus("Output LIVE disattivato");
+        }
+    }
+
+    partial void OnIsStageMonitorWaitingReconnectChanged(bool value)
+    {
+        OnPropertyChanged(nameof(StageMonitorButtonLabel));
+    }
+
+    partial void OnIsStageMonitorLiveChanged(bool value)
+    {
+        OnPropertyChanged(nameof(StageMonitorButtonLabel));
+
+        if (_suppressStageEvent)
+        {
+            return;
+        }
+
+        if (IsSafeLocked)
+        {
+            SetStageMonitorLiveWithoutEvent(!value);
+            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per modificare il Monitor di Palco", isWarning: true);
+            return;
+        }
+
+        if (IsStageMonitorWaitingReconnect)
+        {
+            _disconnectedStageMonitor = null;
+            IsStageMonitorWaitingReconnect = false;
+        }
+
+        if (!value)
+        {
+            _activeStageMonitor = null;
+            StageMonitorLiveStateChanged?.Invoke(false, null);
+            _logger.Info("StageMonitor", "Monitor di Palco disattivato dall'operatore");
+            SetStatus("Monitor di Palco disattivato");
+            return;
+        }
+
+        MonitorInfo? targetMonitor = ResolveTargetStageMonitor(out string? errorMessage);
+        if (targetMonitor is null)
+        {
+            SetStageMonitorLiveWithoutEvent(false);
+            SetStatus(errorMessage ?? "Nessun monitor disponibile per il Monitor di Palco", isWarning: true);
+            return;
+        }
+
+        if (IsOutputLive && _activeLiveMonitor is not null && AreSamePhysicalMonitor(targetMonitor, _activeLiveMonitor))
+        {
+            SetStageMonitorLiveWithoutEvent(false);
+            SetStatus(
+                $"Conflitto monitor: OUTPUT LIVE è già attivo su Display {targetMonitor.Index} — scegli un monitor diverso per PALCO in Impostazioni > Video",
+                isWarning: true);
+            return;
+        }
+
+        _activeStageMonitor = targetMonitor;
+        UpdateStageClockText();
+        NotifyStageMonitorComputedProperties();
+        StageMonitorLiveStateChanged?.Invoke(true, targetMonitor);
+        _logger.Info("StageMonitor", $"MONITOR DI PALCO ATTIVO su Display {targetMonitor.Index} ({targetMonitor.DeviceName} {targetMonitor.ResolutionText})");
+        SetStatus($"MONITOR DI PALCO ATTIVO su Display {targetMonitor.Index} ({targetMonitor.ResolutionText}) — ESC per chiudere");
+    }
+
+    private MonitorInfo? ResolveTargetStageMonitor(out string? errorMessage)
+    {
+        errorMessage = null;
+        if (AvailableMonitors.Count == 0)
+        {
+            errorMessage = "Nessun monitor fisico rilevato sul sistema.";
+            return null;
+        }
+
+        string? preferredName = _appSettings.StageMonitor.PreferredMonitorName;
+        if (!string.IsNullOrWhiteSpace(preferredName))
+        {
+            MonitorInfo? matched = AvailableMonitors.FirstOrDefault(m =>
+                string.Equals(m.DeviceName, preferredName, StringComparison.OrdinalIgnoreCase));
+            if (matched is not null)
+            {
+                return matched;
+            }
+
+            errorMessage = $"Monitor Palco configurato ('{preferredName}') non collegato — verifica Impostazioni > Video";
+            return null;
+        }
+
+        // Modalità Automatico: scegli un monitor libero diverso da OUTPUT LIVE (preferendo un secondario)
+        MonitorInfo? liveRef = _activeLiveMonitor ?? SelectedMonitor;
+        if (liveRef is not null)
+        {
+            MonitorInfo? freeSecondary = AvailableMonitors.FirstOrDefault(m =>
+                !m.IsPrimary && !AreSamePhysicalMonitor(m, liveRef));
+            if (freeSecondary is not null)
+            {
+                return freeSecondary;
+            }
+
+            MonitorInfo? anyFree = AvailableMonitors.FirstOrDefault(m =>
+                !AreSamePhysicalMonitor(m, liveRef));
+            if (anyFree is not null)
+            {
+                return anyFree;
+            }
+        }
+
+        return AvailableMonitors.FirstOrDefault(m => !m.IsPrimary) ?? AvailableMonitors[0];
+    }
+
+    private static bool AreSamePhysicalMonitor(MonitorInfo a, MonitorInfo b)
+    {
+        if (a.X == b.X && a.Y == b.Y && a.Width == b.Width && a.Height == b.Height)
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(a.DeviceName) &&
+               string.Equals(a.DeviceName, b.DeviceName, StringComparison.OrdinalIgnoreCase) &&
+               a.Index == b.Index;
+    }
+
+    private void HandleStageMonitorDisconnected(MonitorInfo lostMonitor, string warningMessage)
+    {
+        _disconnectedStageMonitor = lostMonitor;
+        _activeStageMonitor = null;
+        IsStageMonitorWaitingReconnect = true;
+        SetStageMonitorLiveWithoutEvent(false);
+        StageMonitorLiveStateChanged?.Invoke(false, null);
+        _logger.Warn("Watchdog", $"Monitor PALCO scollegato ({lostMonitor.DeviceName} {lostMonitor.ResolutionText}) — finestra chiusa in sicurezza");
+        SetStatus(warningMessage, isWarning: true);
+    }
+
+    private void SetStageMonitorLiveWithoutEvent(bool value)
+    {
+        _suppressStageEvent = true;
+        try
+        {
+            IsStageMonitorLive = value;
+        }
+        finally
+        {
+            _suppressStageEvent = false;
+        }
+    }
+
+    public void SetStageMonitorWindowVisible(bool isVisible)
+    {
+        _isStageMonitorWindowVisible = isVisible;
+
+        if (isVisible)
+        {
+            Volatile.Write(ref _lastStagePreviewTickMs, 0);
+            if (StageShowProgramPreview && _lastProgramFrameSeq > 0)
+            {
+                Volatile.Write(ref _lastStagePreviewTickMs, Environment.TickCount64);
+                StageProgramFrameVersion = _lastProgramFrameSeq;
+            }
+        }
+    }
+
+    private void NotifyStageMonitorComputedProperties(bool forceAll = false)
+    {
+        string buttonLabel = StageMonitorButtonLabel;
+        string tooltipText = StageMonitorTooltipText;
+        bool showClock = StageMonitorShowClock;
+        bool showKhTimer = StageMonitorShowKhTimer;
+        bool showProgramPreview = StageMonitorShowProgramPreview;
+        bool showPartTitleSetting = StageMonitorShowPartTitle;
+        bool showTimerHero = StageShowTimerHero;
+        bool showTopClock = StageShowTopClock;
+        bool showHeroClock = StageShowHeroClock;
+        bool showLeftColumn = StageShowLeftColumn;
+        bool showPartTitle = StageShowPartTitle;
+        bool hasScheduleBadge = StageHasScheduleBadge;
+        bool showTopStrip = StageShowTopStrip;
+        string programBadgeText = StageProgramBadgeText;
+
+        bool notifyAll = forceAll || !_stageComputedCacheInitialized;
+        _stageComputedCacheInitialized = true;
+
+        if (notifyAll || !string.Equals(_cachedStageButtonLabel, buttonLabel, StringComparison.Ordinal))
+        {
+            _cachedStageButtonLabel = buttonLabel;
+            OnPropertyChanged(nameof(StageMonitorButtonLabel));
+        }
+
+        if (notifyAll || !string.Equals(_cachedStageTooltipText, tooltipText, StringComparison.Ordinal))
+        {
+            _cachedStageTooltipText = tooltipText;
+            OnPropertyChanged(nameof(StageMonitorTooltipText));
+        }
+
+        if (notifyAll || _cachedStageShowClock != showClock)
+        {
+            _cachedStageShowClock = showClock;
+            OnPropertyChanged(nameof(StageMonitorShowClock));
+        }
+
+        if (notifyAll || _cachedStageShowKhTimer != showKhTimer)
+        {
+            _cachedStageShowKhTimer = showKhTimer;
+            OnPropertyChanged(nameof(StageMonitorShowKhTimer));
+        }
+
+        bool programPreviewBecameVisible = !_cachedStageShowProgramPreview && showProgramPreview;
+        if (notifyAll || _cachedStageShowProgramPreview != showProgramPreview)
+        {
+            _cachedStageShowProgramPreview = showProgramPreview;
+            OnPropertyChanged(nameof(StageMonitorShowProgramPreview));
+            OnPropertyChanged(nameof(StageShowProgramPreview));
+        }
+
+        if (notifyAll || _cachedStageShowPartTitleSetting != showPartTitleSetting)
+        {
+            _cachedStageShowPartTitleSetting = showPartTitleSetting;
+            OnPropertyChanged(nameof(StageMonitorShowPartTitle));
+        }
+
+        if (notifyAll || _cachedStageShowTimerHero != showTimerHero)
+        {
+            _cachedStageShowTimerHero = showTimerHero;
+            OnPropertyChanged(nameof(StageShowTimerHero));
+        }
+
+        if (notifyAll || _cachedStageShowTopClock != showTopClock)
+        {
+            _cachedStageShowTopClock = showTopClock;
+            OnPropertyChanged(nameof(StageShowTopClock));
+        }
+
+        if (notifyAll || _cachedStageShowHeroClock != showHeroClock)
+        {
+            _cachedStageShowHeroClock = showHeroClock;
+            OnPropertyChanged(nameof(StageShowHeroClock));
+        }
+
+        if (notifyAll || _cachedStageShowLeftColumn != showLeftColumn)
+        {
+            _cachedStageShowLeftColumn = showLeftColumn;
+            OnPropertyChanged(nameof(StageShowLeftColumn));
+        }
+
+        if (notifyAll || _cachedStageShowPartTitle != showPartTitle)
+        {
+            _cachedStageShowPartTitle = showPartTitle;
+            OnPropertyChanged(nameof(StageShowPartTitle));
+        }
+
+        if (notifyAll || _cachedStageHasScheduleBadge != hasScheduleBadge)
+        {
+            _cachedStageHasScheduleBadge = hasScheduleBadge;
+            OnPropertyChanged(nameof(StageHasScheduleBadge));
+        }
+
+        if (notifyAll || _cachedStageShowTopStrip != showTopStrip)
+        {
+            _cachedStageShowTopStrip = showTopStrip;
+            OnPropertyChanged(nameof(StageShowTopStrip));
+        }
+
+        if (notifyAll || !string.Equals(_cachedStageProgramBadgeText, programBadgeText, StringComparison.Ordinal))
+        {
+            _cachedStageProgramBadgeText = programBadgeText;
+            OnPropertyChanged(nameof(StageProgramBadgeText));
+        }
+
+        if (programPreviewBecameVisible && _isStageMonitorWindowVisible && _lastProgramFrameSeq > 0)
+        {
+            Volatile.Write(ref _lastStagePreviewTickMs, Environment.TickCount64);
+            StageProgramFrameVersion = _lastProgramFrameSeq;
+        }
+    }
+
+    private void UpdateStageClockText(DateTime? nowOverride = null)
+    {
+        DateTime now = nowOverride ?? DateTime.Now;
+        string format = _appSettings.StageMonitor.ClockFormat24h ? "HH:mm:ss" : "hh:mm:ss tt";
+        string formatted = now.ToString(format, CultureInfo.InvariantCulture);
+        if (!string.Equals(formatted, StageClockText, StringComparison.Ordinal))
+        {
+            StageClockText = formatted;
         }
     }
 
@@ -2926,7 +3782,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _logger.Info("SafeLock", value ? "Modalità SAFE LOCK ATTIVATA" : "Modalità SAFE LOCK DISATTIVATA");
         SetStatus(
             value
-                ? "SAFE LOCK ATTIVO — Controlli distruttivi bloccati (CUT/FADE/FTB/DSK/Fader operativi · Ctrl+L per sbloccare)"
+                ? "SAFE LOCK ATTIVO — Controlli distruttivi bloccati (CUT/FADE/FTB/DSK/PiP/Fader operativi · Ctrl+L per sbloccare)"
                 : "SAFE LOCK disattivato — Controllo completo ripristinato",
             isWarning: value);
     }
@@ -2936,6 +3792,111 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsSourcesTabSelected));
         OnPropertyChanged(nameof(IsBgmTabSelected));
         OnPropertyChanged(nameof(IsDskTabSelected));
+        OnPropertyChanged(nameof(IsPipTabSelected));
+    }
+
+    partial void OnIsPipOnAirChanged(bool value)
+    {
+        OnPropertyChanged(nameof(PipOnAirButtonLabel));
+        OnPropertyChanged(nameof(PipStatusBadge));
+    }
+
+    partial void OnIsPipTransitioningChanged(bool value)
+    {
+        OnPropertyChanged(nameof(PipStatusBadge));
+    }
+
+    partial void OnSelectedPipSourceOptionChanged(PipSourceOption? value)
+    {
+        if (_suppressPipCallbacks)
+        {
+            return;
+        }
+
+        if (IsSafeLocked)
+        {
+            RebuildPipSourceOptions();
+            SetStatus("SAFE LOCK attivo — modifica sorgente PiP bloccata", isWarning: true);
+            return;
+        }
+
+        PushPipConfigToEngine(markDirty: true);
+    }
+
+    partial void OnPipCornerPresetChanged(PipCornerPreset value)
+    {
+        OnPropertyChanged(nameof(IsPipCornerTopLeftSelected));
+        OnPropertyChanged(nameof(IsPipCornerTopRightSelected));
+        OnPropertyChanged(nameof(IsPipCornerBottomLeftSelected));
+        OnPropertyChanged(nameof(IsPipCornerBottomRightSelected));
+    }
+
+    partial void OnPipScalePercentChanged(double value)
+    {
+        OnPropertyChanged(nameof(PipScaleLabel));
+        if (_suppressPipCallbacks || IsSafeLocked)
+        {
+            return;
+        }
+
+        PushPipConfigToEngine(markDirty: true);
+    }
+
+    partial void OnPipCropLeftPercentChanged(double value)
+    {
+        OnPropertyChanged(nameof(PipCropLeftLabel));
+        if (_suppressPipCallbacks || IsSafeLocked)
+        {
+            return;
+        }
+
+        PushPipConfigToEngine(markDirty: true);
+    }
+
+    partial void OnPipCropRightPercentChanged(double value)
+    {
+        OnPropertyChanged(nameof(PipCropRightLabel));
+        if (_suppressPipCallbacks || IsSafeLocked)
+        {
+            return;
+        }
+
+        PushPipConfigToEngine(markDirty: true);
+    }
+
+    partial void OnPipCropTopPercentChanged(double value)
+    {
+        OnPropertyChanged(nameof(PipCropTopLabel));
+        if (_suppressPipCallbacks || IsSafeLocked)
+        {
+            return;
+        }
+
+        PushPipConfigToEngine(markDirty: true);
+    }
+
+    partial void OnPipCropBottomPercentChanged(double value)
+    {
+        OnPropertyChanged(nameof(PipCropBottomLabel));
+        if (_suppressPipCallbacks || IsSafeLocked)
+        {
+            return;
+        }
+
+        PushPipConfigToEngine(markDirty: true);
+    }
+
+    partial void OnPipBorderThicknessPxChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsPipBorder0Selected));
+        OnPropertyChanged(nameof(IsPipBorder2Selected));
+    }
+
+    partial void OnPipFadeDurationMsChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsPipFade200Selected));
+        OnPropertyChanged(nameof(IsPipFade300Selected));
+        OnPropertyChanged(nameof(IsPipFade500Selected));
     }
 
     partial void OnBgmFollowsFtbChanged(bool value)
@@ -3303,6 +4264,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 : $"KH Timer: {KhTimerStatusDetail} — Click per riconnettere";
 
             NotifyKhTimerUiComputed();
+            NotifyStageMonitorComputedProperties();
             return;
         }
 
@@ -3377,6 +4339,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         KhTimerTooltipText = string.Join(Environment.NewLine, tooltipLines);
         UpdateActiveProgramPartSummary(_khTimerConnector.CurrentProgram, state.CurrentPartIndex, state.PartTitle);
         NotifyKhTimerUiComputed();
+        NotifyStageMonitorComputedProperties();
     }
 
     private void ApplyKhTimerProgramToUi(KhTimerProgramSnapshot program)
@@ -3419,10 +4382,37 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void NotifyKhTimerUiComputed()
     {
-        OnPropertyChanged(nameof(CanConnectKhTimer));
-        OnPropertyChanged(nameof(CanDisconnectKhTimer));
-        OnPropertyChanged(nameof(IsKhTimerBadgeWarning));
-        OnPropertyChanged(nameof(IsKhTimerBadgeError));
+        bool canConnect = CanConnectKhTimer;
+        bool canDisconnect = CanDisconnectKhTimer;
+        bool isWarning = IsKhTimerBadgeWarning;
+        bool isError = IsKhTimerBadgeError;
+
+        bool notifyAll = !_khTimerComputedCacheInitialized;
+        _khTimerComputedCacheInitialized = true;
+
+        if (notifyAll || _cachedCanConnectKhTimer != canConnect)
+        {
+            _cachedCanConnectKhTimer = canConnect;
+            OnPropertyChanged(nameof(CanConnectKhTimer));
+        }
+
+        if (notifyAll || _cachedCanDisconnectKhTimer != canDisconnect)
+        {
+            _cachedCanDisconnectKhTimer = canDisconnect;
+            OnPropertyChanged(nameof(CanDisconnectKhTimer));
+        }
+
+        if (notifyAll || _cachedIsKhTimerBadgeWarning != isWarning)
+        {
+            _cachedIsKhTimerBadgeWarning = isWarning;
+            OnPropertyChanged(nameof(IsKhTimerBadgeWarning));
+        }
+
+        if (notifyAll || _cachedIsKhTimerBadgeError != isError)
+        {
+            _cachedIsKhTimerBadgeError = isError;
+            OnPropertyChanged(nameof(IsKhTimerBadgeError));
+        }
     }
 
     private static string TruncateLabel(string? text, int maxLen)
@@ -3561,6 +4551,141 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _audioEngine.UpdateSwitcherState(in state);
     }
 
+    private void OnPreviewFrameReady(PreviewFrameData frameInfo)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        Volatile.Write(ref _latestPreviewReadySeq, frameInfo.SequenceNumber);
+
+        // Guardia atomica anti-backlog (Drop-if-Busy): scarta silenziosamente se il thread UI è ancora occupato
+        if (Interlocked.CompareExchange(ref _pvwUiDispatchPending, 1, 0) != 0)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(_applyPreviewFrameAction, DispatcherPriority.Background);
+    }
+
+    private void OnProgramFrameReady(PreviewFrameData frameInfo)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        Volatile.Write(ref _latestProgramReadySeq, frameInfo.SequenceNumber);
+
+        // Guardia atomica anti-backlog (Drop-if-Busy): scarta silenziosamente se il thread UI è ancora occupato
+        if (Interlocked.CompareExchange(ref _pgmUiDispatchPending, 1, 0) != 0)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(_applyProgramFrameAction, DispatcherPriority.Background);
+    }
+
+    private void ApplyPreviewFrameOnUiThread()
+    {
+        try
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (Volatile.Read(ref _latestPreviewReadySeq) == _lastPreviewFrameSeq)
+            {
+                return;
+            }
+
+            if (TryUpdateBitmap(PreviewFrameBitmap, isProgram: false, ref _lastPreviewFrameSeq))
+            {
+                PreviewFrameVersion = _lastPreviewFrameSeq;
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _pvwUiDispatchPending, 0);
+        }
+    }
+
+    private void ApplyProgramFrameOnUiThread()
+    {
+        bool updated = false;
+        try
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (Volatile.Read(ref _latestProgramReadySeq) != _lastProgramFrameSeq &&
+                TryUpdateBitmap(ProgramFrameBitmap, isProgram: true, ref _lastProgramFrameSeq))
+            {
+                ProgramFrameVersion = _lastProgramFrameSeq;
+                updated = true;
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _pgmUiDispatchPending, 0);
+        }
+
+        if (updated)
+        {
+            TryDispatchStageMonitorPreviewUpdate();
+        }
+    }
+
+    private void TryDispatchStageMonitorPreviewUpdate()
+    {
+        if (_disposed || !_isStageMonitorWindowVisible || !StageShowProgramPreview)
+        {
+            return;
+        }
+
+        long nowMs = Environment.TickCount64;
+        long lastMs = Volatile.Read(ref _lastStagePreviewTickMs);
+        if (nowMs - lastMs < StagePreviewMinIntervalMs)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _stageUiDispatchPending, 1, 0) != 0)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(_applyStagePreviewFrameAction, DispatcherPriority.Background);
+    }
+
+    private void ApplyStagePreviewFrameOnUiThread()
+    {
+        try
+        {
+            if (_disposed || !_isStageMonitorWindowVisible || !StageShowProgramPreview)
+            {
+                return;
+            }
+
+            long seq = _lastProgramFrameSeq;
+            if (seq <= 0 || seq == StageProgramFrameVersion)
+            {
+                return;
+            }
+
+            Volatile.Write(ref _lastStagePreviewTickMs, Environment.TickCount64);
+            StageProgramFrameVersion = seq;
+        }
+        finally
+        {
+            Volatile.Write(ref _stageUiDispatchPending, 0);
+        }
+    }
+
     private void OnMediaAlert(string alertMessage)
     {
         Dispatcher.UIThread.Post(() =>
@@ -3589,6 +4714,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             SyncSwitcherState();
             UpdateMediaTransportState();
+            SetStatus(alertMessage, isWarning: true);
+        });
+    }
+
+    private void OnPipAlert(string alertMessage)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            SyncSwitcherState();
             SetStatus(alertMessage, isWarning: true);
         });
     }
@@ -4008,28 +5147,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         double delta = _lastTickSeconds <= 0 ? 0.033 : Math.Clamp(now - _lastTickSeconds, 0.001, 0.1);
         _lastTickSeconds = now;
 
-        // 1. Copia in-place (zero allocazioni) dei frame GPU PVW e PGM
-        if (TryUpdateBitmap(PreviewFrameBitmap, isProgram: false, ref _lastPreviewFrameSeq))
-        {
-            PreviewFrameVersion = _lastPreviewFrameSeq;
-        }
-
-        if (TryUpdateBitmap(ProgramFrameBitmap, isProgram: true, ref _lastProgramFrameSeq))
-        {
-            ProgramFrameVersion = _lastProgramFrameSeq;
-        }
-
-        // 2. Sincronizza stato switcher, barra contestuale e tracce BGM
+        // 1. Sincronizza stato switcher, barra contestuale e tracce BGM
+        //    (I frame PVW/PGM/Palco sono aggiornati via evento + guardia atomica Drop-if-Busy zero-backlog)
         SyncSwitcherState();
         UpdateMediaTransportState();
         UpdateBgmTracksState();
 
-        // 3. Livelli audio reali dBFS e stato Safety Limiter
+        // 2. Livelli audio reali dBFS e stato Safety Limiter
         PreviewAudioLevels = _audioEngine.PreviewLevels;
         ProgramAudioLevels = _audioEngine.ProgramLevels;
         ProgramAudioStrip.IsLimiting = _audioEngine.Telemetry.IsLimiting;
 
-        // 4. Lampeggio FTB 1Hz
+        // 3. Lampeggio FTB 1Hz & Overtime Stage Monitor 1Hz
         if (IsFadeToBlack)
         {
             _ftbBlinkAccumulator += delta;
@@ -4040,7 +5169,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
         }
 
-        // 5. Telemetria Status Bar ogni ~500ms
+        if (IsKhTimerOvertime)
+        {
+            _stageOvertimeBlinkAccumulator += delta;
+            if (_stageOvertimeBlinkAccumulator >= 0.5)
+            {
+                _stageOvertimeBlinkAccumulator = 0.0;
+                IsStageOvertimeBlinkLit = !IsStageOvertimeBlinkLit;
+            }
+        }
+        else if (IsStageOvertimeBlinkLit)
+        {
+            _stageOvertimeBlinkAccumulator = 0.0;
+            IsStageOvertimeBlinkLit = false;
+        }
+
+        // 4. Telemetria Status Bar ogni ~500ms
         _telemetryAccumulator += delta;
         if (_telemetryAccumulator >= 0.5)
         {
@@ -4048,15 +5192,30 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             UpdateTelemetryText();
         }
 
-        string clockNow = DateTime.Now.ToString("HH:mm:ss");
-        if (clockNow != ClockText)
+        // 5. Orologio di sistema (formatta solo al cambio effettivo del secondo: zero allocazioni inutili)
+        DateTime nowLocal = DateTime.Now;
+        if (nowLocal.Second != _lastClockSecond)
         {
-            ClockText = clockNow;
+            _lastClockSecond = nowLocal.Second;
+            string clockNow = nowLocal.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            if (!string.Equals(clockNow, ClockText, StringComparison.Ordinal))
+            {
+                ClockText = clockNow;
+            }
+
+            UpdateStageClockText(nowLocal);
             if (IsKhTimerConnected &&
                 string.Equals(_khTimerConnector.CurrentState.DisplayMode, "CLOCK", StringComparison.OrdinalIgnoreCase))
             {
-                KhTimerTimeText = clockNow;
-                KhTimerWidgetMainText = clockNow;
+                if (!string.Equals(KhTimerTimeText, clockNow, StringComparison.Ordinal))
+                {
+                    KhTimerTimeText = clockNow;
+                }
+
+                if (!string.Equals(KhTimerWidgetMainText, clockNow, StringComparison.Ordinal))
+                {
+                    KhTimerWidgetMainText = clockNow;
+                }
             }
         }
     }
@@ -4391,12 +5550,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ProgramSource = pgm;
         TransitionProgress = _switcherEngine.TransitionProgress;
         IsTransitioning = _switcherEngine.IsTransitioning;
+        bool ftbChanged = IsFadeToBlack != _switcherEngine.IsFadeToBlack;
         IsFadeToBlack = _switcherEngine.IsFadeToBlack;
+        if (ftbChanged)
+        {
+            OnPropertyChanged(nameof(StageProgramBadgeText));
+        }
 
         DskState dsk = _switcherEngine.CurrentDskState;
         IsDskOnAir = dsk.IsOnAir;
         IsDskTransitioning = dsk.IsTransitioning;
         DskFadeProgress = dsk.FadeProgress;
+
+        PipRuntimeState pip = _switcherEngine.CurrentPipState;
+        IsPipOnAir = pip.IsOnAir;
+        IsPipTransitioning = pip.IsTransitioning;
+        PipFadeProgress = pip.FadeProgress;
 
         if (previewChanged)
         {
@@ -4468,9 +5637,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ProgramAudioStrip.UserModified -= MarkDirty;
 
         _switcherEngine.SwitcherStateUpdated -= OnSwitcherStateUpdated;
+        _switcherEngine.PreviewFrameReady -= OnPreviewFrameReady;
+        _switcherEngine.ProgramFrameReady -= OnProgramFrameReady;
         _switcherEngine.MediaAlert -= OnMediaAlert;
         _switcherEngine.SourceSignalLost -= OnSourceSignalLost;
         _switcherEngine.OutputFaulted -= OnOutputFaulted;
+        _switcherEngine.PipAlert -= OnPipAlert;
         _audioEngine.AudioAlert -= OnAudioEngineAlert;
         _khTimerConnector.StateChanged -= OnKhTimerStateChanged;
         _khTimerConnector.ProgramChanged -= OnKhTimerProgramChanged;

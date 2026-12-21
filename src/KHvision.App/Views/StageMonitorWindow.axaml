@@ -1,0 +1,224 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:KHvision.App.ViewModels"
+        xmlns:controls="using:KHvision.App.Controls"
+        x:Class="KHvision.App.Views.StageMonitorWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="KHvision Monitor di Palco"
+        Icon="avares://KHvision.App/Assets/branding/windows_app_icon.png"
+        Background="#090A0C"
+        SystemDecorations="None"
+        CanResize="False"
+        ShowInTaskbar="False"
+        Topmost="True"
+        Focusable="True"
+        Cursor="None"
+        WindowStartupLocation="Manual">
+
+  <Grid Background="#090A0C"
+        Margin="36,26"
+        RowDefinitions="Auto,*"
+        Focusable="True">
+
+    <!-- FASCIA SUPERIORE: Orologio di sistema + Badge stato scaletta KH Timer -->
+    <Border Grid.Row="0"
+            IsVisible="{Binding StageShowTopStrip}"
+            BorderBrush="#1E222A"
+            BorderThickness="0,0,0,1"
+            Padding="0,0,0,16"
+            Margin="0,0,0,22">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <!-- Orologio monospace nitido (visibile quando KH Timer occupa il hero principale) -->
+        <StackPanel Grid.Column="0"
+                    Orientation="Horizontal"
+                    Spacing="14"
+                    IsVisible="{Binding StageShowTopClock}"
+                    VerticalAlignment="Center">
+          <TextBlock Text="ORA"
+                     FontSize="16"
+                     FontWeight="Bold"
+                     LetterSpacing="1.6"
+                     Foreground="#6B7280"
+                     VerticalAlignment="Center" />
+          <TextBlock Text="{Binding StageClockText}"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="54"
+                     FontWeight="Bold"
+                     Foreground="#F3F4F6"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- Badge stato scaletta (Anticipo / Ritardo / Fine prevista) -->
+        <Border Grid.Column="2"
+                IsVisible="{Binding StageHasScheduleBadge}"
+                Classes="bc-stage-schedule"
+                Classes.is-warning="{Binding IsKhTimerWarning}"
+                Classes.is-overtime="{Binding IsKhTimerOvertime}"
+                VerticalAlignment="Center">
+          <TextBlock Text="{Binding KhTimerScheduleSummary}"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="26"
+                     FontWeight="Bold"
+                     TextTrimming="CharacterEllipsis"
+                     MaxWidth="780" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- AREA PRINCIPALE: Countdown / Orologio gigante + Anteprima Program (PGM) -->
+    <Grid x:Name="MainSplitGrid"
+          Grid.Row="1"
+          ColumnDefinitions="1.15*,28,0.85*">
+
+      <!-- COLONNA SINISTRA: Hero KH Timer oppure Orologio centrato quando KH Timer è disconnesso -->
+      <Grid Grid.Column="0"
+            IsVisible="{Binding StageShowLeftColumn}"
+            VerticalAlignment="Stretch"
+            HorizontalAlignment="Stretch">
+
+        <!-- A) HERO COUNTDOWN KH TIMER (quando connesso e abilitato) -->
+        <Grid IsVisible="{Binding StageShowTimerHero}"
+              RowDefinitions="Auto,*,Auto"
+              VerticalAlignment="Stretch">
+
+          <!-- Etichetta stato (ATTIVO / AVVISO <60s / OVERTIME / IN PAUSA) -->
+          <Border Grid.Row="0"
+                  Classes="bc-stage-status-pill"
+                  Classes.is-warning="{Binding IsKhTimerWarning}"
+                  Classes.is-overtime="{Binding IsKhTimerOvertime}"
+                  Classes.is-blink="{Binding IsStageOvertimeBlinkLit}"
+                  HorizontalAlignment="Left"
+                  Margin="0,0,0,10">
+            <TextBlock Text="{Binding KhTimerStatusLabel}"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="20"
+                       FontWeight="Bold"
+                       LetterSpacing="1.4" />
+          </Border>
+
+          <!-- Countdown gigante scalabile per leggibilità a 10–15 metri -->
+          <Viewbox Grid.Row="1"
+                   Stretch="Uniform"
+                   StretchDirection="Both"
+                   HorizontalAlignment="Stretch"
+                   VerticalAlignment="Center"
+                   MaxHeight="420">
+            <TextBlock Classes="bc-stage-countdown"
+                       Classes.is-warning="{Binding IsKhTimerWarning}"
+                       Classes.is-overtime="{Binding IsKhTimerOvertime}"
+                       Classes.is-blink="{Binding IsStageOvertimeBlinkLit}"
+                       Text="{Binding KhTimerTimeText}"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="220"
+                       FontWeight="Bold"
+                       Padding="4,0" />
+          </Viewbox>
+
+          <!-- Titolo parte attiva (se abilitato) -->
+          <Border Grid.Row="2"
+                  IsVisible="{Binding StageShowPartTitle}"
+                  Background="#111318"
+                  BorderBrush="#242933"
+                  BorderThickness="1"
+                  CornerRadius="3"
+                  Padding="18,12"
+                  Margin="0,14,0,0">
+            <TextBlock Text="{Binding KhTimerPartTitle}"
+                       FontSize="34"
+                       FontWeight="SemiBold"
+                       Foreground="#E6E8EC"
+                       TextWrapping="Wrap"
+                       MaxLines="2"
+                       TextTrimming="CharacterEllipsis" />
+          </Border>
+        </Grid>
+
+        <!-- B) HERO OROLOGIO DI SISTEMA (pulito e centrato quando KH Timer è disconnesso) -->
+        <Grid IsVisible="{Binding StageShowHeroClock}"
+              VerticalAlignment="Center"
+              HorizontalAlignment="Stretch">
+          <StackPanel Spacing="12" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+            <TextBlock Text="OROLOGIO DI PALCO"
+                       FontSize="18"
+                       FontWeight="Bold"
+                       LetterSpacing="2.2"
+                       Foreground="#6B7280"
+                       HorizontalAlignment="Center" />
+            <Viewbox Stretch="Uniform"
+                     StretchDirection="Both"
+                     HorizontalAlignment="Stretch"
+                     MaxHeight="360">
+              <TextBlock Text="{Binding StageClockText}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="210"
+                         FontWeight="Bold"
+                         Foreground="#F3F4F6"
+                         Padding="8,0" />
+            </Viewbox>
+          </StackPanel>
+        </Grid>
+
+      </Grid>
+
+      <!-- COLONNA DESTRA: Anteprima Program (PGM) — riusa WriteableBitmap PGM senza carico GPU extra -->
+      <Border Grid.Column="2"
+              IsVisible="{Binding StageShowProgramPreview}"
+              Background="#111214"
+              BorderBrush="#2E323B"
+              BorderThickness="1"
+              CornerRadius="3"
+              Padding="12"
+              VerticalAlignment="Stretch">
+        <Grid RowDefinitions="Auto,*">
+          <!-- Etichetta discreta IN ONDA in alto -->
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="2,0,2,8">
+            <Border Grid.Column="0"
+                    Background="#351618"
+                    BorderBrush="#EF4444"
+                    BorderThickness="1"
+                    CornerRadius="2"
+                    Padding="9,3">
+              <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                <Border Width="9" Height="9" CornerRadius="1" Background="#EF4444" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding StageProgramBadgeText}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="14"
+                           FontWeight="Bold"
+                           LetterSpacing="1.0"
+                           Foreground="#FCA5A5"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+            </Border>
+
+            <TextBlock Grid.Column="2"
+                       Text="{Binding ProgramHeaderName}"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="14"
+                       FontWeight="SemiBold"
+                       Foreground="#9CA3AF"
+                       TextTrimming="CharacterEllipsis"
+                       MaxWidth="320"
+                       VerticalAlignment="Center" />
+          </Grid>
+
+          <!-- Video PGM 16:9 -->
+          <Border Grid.Row="1"
+                  Background="#000000"
+                  BorderBrush="#242830"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  MinHeight="240">
+            <controls:BroadcastVideoSurface
+                x:Name="StageProgramSurface"
+                FrameBitmap="{Binding ProgramFrameBitmap}"
+                FrameVersion="{Binding StageProgramFrameVersion}"
+                PrimarySource="{Binding ProgramSource}"
+                IsThumbnail="False" />
+          </Border>
+        </Grid>
+      </Border>
+
+    </Grid>
+
+  </Grid>
+</Window>

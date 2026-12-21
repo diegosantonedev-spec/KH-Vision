@@ -5,8 +5,8 @@ using Vortice.Direct3D11;
 namespace KHvision.Engine.Video;
 
 /// <summary>
-/// Parametri del Pixel Shader Compositor allineati a 16 byte (5 x float4 = 80 byte).
-/// Include rettangoli aspect-fit separati per SourceA e SourceB (letterbox/pillarbox su nero puro).
+/// Parametri del Pixel Shader Compositor allineati a 16 byte (10 x float4 = 160 byte).
+/// Include rettangoli aspect-fit separati per SourceA/SourceB, layer PiP/LIS hardware, DSK/Timer e FTB.
 /// </summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 internal struct CompositorConstantBuffer
@@ -27,23 +27,44 @@ internal struct CompositorConstantBuffer
     public float ContentWidth;
     public float ContentHeight;
 
-    // Rettangolo aspect-fit di SourceA dentro il canvas 1920x1080
+    // Rettangolo aspect-fit di SourceA dentro il canvas
     public float SourceALeft;
     public float SourceATop;
     public float SourceAWidth;
     public float SourceAHeight;
 
-    // Rettangolo aspect-fit di SourceB dentro il canvas 1920x1080
+    // Rettangolo aspect-fit di SourceB dentro il canvas
     public float SourceBLeft;
     public float SourceBTop;
     public float SourceBWidth;
     public float SourceBHeight;
 
-    // Specchiatura orizzontale GPU + opacità DSK / Timer (allineamento 16 byte = 96 byte totali)
+    // Specchiatura orizzontale GPU + opacità DSK / Timer
     public float SourceAFlipH;
     public float SourceBFlipH;
     public float DskOpacity;
     public float TimerOverlayOpacity;
+
+    // Layer Picture-in-Picture (PiP / LIS) hardware tra PGM e DSK
+    public float PipLeft;
+    public float PipTop;
+    public float PipWidth;
+    public float PipHeight;
+
+    public float PipCropLeft;
+    public float PipCropRight;
+    public float PipCropTop;
+    public float PipCropBottom;
+
+    public float PipBorderR;
+    public float PipBorderG;
+    public float PipBorderB;
+    public float PipOpacity;
+
+    public float PipBorderNormX;
+    public float PipBorderNormY;
+    public float PipFlipH;
+    public float PipIsTestBars;
 }
 
 /// <summary>
@@ -56,6 +77,7 @@ internal static class CompositorShaders
         Texture2D SourceB : register(t1);
         Texture2D DskOverlay : register(t2);
         Texture2D TimerOverlay : register(t3);
+        Texture2D PipSource : register(t4);
         SamplerState LinearSampler : register(s0);
 
         cbuffer CompositorParams : register(b0)
@@ -74,6 +96,11 @@ internal static class CompositorShaders
             float4 SourceARect; // x=left, y=top, z=width, w=height
             float4 SourceBRect; // x=left, y=top, z=width, w=height
             float4 SourceFlags; // x=SourceAFlipH, y=SourceBFlipH, z=DskOpacity, w=TimerOverlayOpacity
+
+            float4 PipRect;             // x=left, y=top, z=width, w=height
+            float4 PipCrop;             // x=cropLeft, y=cropRight, z=cropTop, w=cropBottom
+            float4 PipBorderAndOpacity; // x=borderR, y=borderG, z=borderB, w=pipOpacity
+            float4 PipParams;           // x=borderNormX, y=borderNormY, z=pipFlipH, w=pipIsTestBars
         };
 
         struct VSOut
@@ -135,10 +162,11 @@ internal static class CompositorShaders
             return col;
         }
 
-        // Passaggio principale di compositing 1080p:
-        // 1. CUT / FADE sorgenti video (aspect-fit + FlipH GPU + sync cursor 60fps)
-        // 2. DSK Layer GPU (premultiplied alpha indipendente da CUT/FADE) + eventuale Timer Program
-        // 3. FTB (Fade to Black) applicato SOPRA TUTTO fino al nero assoluto #000000
+        // Passaggio principale di compositing broadcast:
+        // 1. Base PGM: CUT / FADE sorgenti video (aspect-fit + FlipH GPU + sync cursor)
+        // 2. Layer PiP / LIS hardware (crop UV aspect-preserving, bordo, alpha fade indipendente da CUT/FADE)
+        // 3. Layer DSK GPU (premultiplied alpha sopra PiP) + eventuale Timer Program
+        // 4. Layer FTB (Fade to Black) applicato SOPRA TUTTO fino al nero assoluto #000000
         float4 PSCompose(VSOut input) : SV_TARGET
         {
             float2 uv = input.UV;
@@ -147,6 +175,54 @@ internal static class CompositorShaders
             float3 colB = SampleWithAspectRect(SourceB, uv, SourceBRect, SourceBIsTestBars, SourceFlags.y);
 
             float3 mixed = lerp(colA, colB, saturate(MixFactor));
+
+            float pipOpacity = saturate(PipBorderAndOpacity.w);
+            if (pipOpacity > 0.0005f &&
+                uv.x >= PipRect.x && uv.x <= PipRect.x + PipRect.z &&
+                uv.y >= PipRect.y && uv.y <= PipRect.y + PipRect.w)
+            {
+                float distLeft   = uv.x - PipRect.x;
+                float distRight  = (PipRect.x + PipRect.z) - uv.x;
+                float distTop    = uv.y - PipRect.y;
+                float distBottom = (PipRect.y + PipRect.w) - uv.y;
+
+                float bx = PipParams.x;
+                float by = PipParams.y;
+                bool isBorder = (bx > 0.00001f && (distLeft < bx || distRight < bx)) ||
+                                (by > 0.00001f && (distTop < by || distBottom < by));
+
+                float3 pipCol;
+                if (isBorder)
+                {
+                    pipCol = PipBorderAndOpacity.rgb;
+                }
+                else
+                {
+                    float innerW = max(PipRect.z - 2.0f * bx, 0.0001f);
+                    float innerH = max(PipRect.w - 2.0f * by, 0.0001f);
+                    float localU = saturate((uv.x - (PipRect.x + bx)) / innerW);
+                    float localV = saturate((uv.y - (PipRect.y + by)) / innerH);
+
+                    float cropSpanU = max(1.0f - PipCrop.x - PipCrop.y, 0.05f);
+                    float cropSpanV = max(1.0f - PipCrop.z - PipCrop.w, 0.05f);
+
+                    float sampleU = PipCrop.x + localU * cropSpanU;
+                    float sampleV = PipCrop.z + localV * cropSpanV;
+
+                    if (PipParams.z > 0.5f)
+                    {
+                        sampleU = 1.0f - sampleU;
+                    }
+
+                    pipCol = PipSource.SampleLevel(LinearSampler, float2(sampleU, sampleV), 0.0f).rgb;
+                    if (PipParams.w > 0.5f)
+                    {
+                        pipCol = ApplyTestBarsSyncCursor(pipCol, float2(sampleU, sampleV));
+                    }
+                }
+
+                mixed = lerp(mixed, pipCol, pipOpacity);
+            }
 
             float dskFade = saturate(SourceFlags.z);
             if (dskFade > 0.0005f)

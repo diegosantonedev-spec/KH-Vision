@@ -97,6 +97,7 @@ public sealed class JsonProjectService : IProjectService
 
             doc.OutputPreferences ??= new ProjectOutputPreferences();
             doc.AudioPreferences ??= new ProjectAudioPreferences();
+            doc.PipConfig = doc.PipConfig?.Normalize();
             doc.Sources ??= [];
             doc.BgmTracks ??= [];
             doc.DskPresets ??= [];

@@ -860,8 +860,138 @@
   </Style>
 
   <!-- Disabled visual clarity for SAFE LOCK -->
-  <Style Selector="Button.bc-topbar-btn:disabled, Button.bc-btn:disabled, Button.bc-deck-action:disabled, Button.bc-tile-remove:disabled, ToggleButton.bc-live-toggle:disabled, ToggleButton.bc-tone-btn:disabled, ComboBox.bc-combo:disabled, ComboBox.bc-audio-combo:disabled">
+  <Style Selector="Button.bc-topbar-btn:disabled, Button.bc-btn:disabled, Button.bc-seg:disabled, Button.bc-deck-action:disabled, Button.bc-tile-remove:disabled, ToggleButton.bc-live-toggle:disabled, ToggleButton.bc-stage-toggle:disabled, ToggleButton.bc-tone-btn:disabled, ComboBox.bc-combo:disabled, ComboBox.bc-audio-combo:disabled, Slider.bc-seek:disabled">
     <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <!-- PALCO (Stage Monitor) Compact ToggleButton (Top Bar) -->
+  <Style Selector="ToggleButton.bc-stage-toggle">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="9,0" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ToggleButton.bc-stage-toggle:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="BorderBrush" Value="#4B5263" />
+  </Style>
+  <Style Selector="ToggleButton.bc-stage-toggle:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.bc-stage-toggle:checked:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#1B3C27" />
+    <Setter Property="BorderBrush" Value="#4ADE80" />
+    <Setter Property="Foreground" Value="#86EFAC" />
+  </Style>
+
+  <!-- PiP ON AIR Button (Transitions column & PiP/LIS tab) -->
+  <Style Selector="Button.bc-pip-onair">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="#3A3F4B" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-pip-onair:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="BorderBrush" Value="#555D6E" />
+  </Style>
+  <Style Selector="Button.bc-pip-onair.is-onair">
+    <Setter Property="Background" Value="#D97706" />
+    <Setter Property="BorderBrush" Value="#FBBF24" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.bc-pip-onair.is-onair:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#B45309" />
+    <Setter Property="BorderBrush" Value="#FCD34D" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- Stage Monitor (Confidence Monitor) High-Legibility Broadcast Styles -->
+  <Style Selector="TextBlock.bc-stage-countdown">
+    <Setter Property="Foreground" Value="#F3F4F6" />
+  </Style>
+  <Style Selector="TextBlock.bc-stage-countdown.is-warning">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="TextBlock.bc-stage-countdown.is-overtime">
+    <Setter Property="Foreground" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+  <Style Selector="TextBlock.bc-stage-countdown.is-overtime.is-blink">
+    <Setter Property="Foreground" Value="#FF6B6B" />
+  </Style>
+
+  <Style Selector="Border.bc-stage-status-pill">
+    <Setter Property="Background" Value="#14171E" />
+    <Setter Property="BorderBrush" Value="#2E323B" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Padding" Value="14,5" />
+  </Style>
+  <Style Selector="Border.bc-stage-status-pill TextBlock">
+    <Setter Property="Foreground" Value="#D1D5DB" />
+  </Style>
+  <Style Selector="Border.bc-stage-status-pill.is-warning">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-stage-status-pill.is-warning TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-stage-status-pill.is-overtime">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+  <Style Selector="Border.bc-stage-status-pill.is-overtime TextBlock">
+    <Setter Property="Foreground" Value="#FCA5A5" />
+  </Style>
+  <Style Selector="Border.bc-stage-status-pill.is-overtime.is-blink">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBrush}" />
+    <Setter Property="BorderBrush" Value="#FCA5A5" />
+  </Style>
+  <Style Selector="Border.bc-stage-status-pill.is-overtime.is-blink TextBlock">
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <Style Selector="Border.bc-stage-schedule">
+    <Setter Property="Background" Value="#14171E" />
+    <Setter Property="BorderBrush" Value="#2E323B" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Padding" Value="14,6" />
+  </Style>
+  <Style Selector="Border.bc-stage-schedule TextBlock">
+    <Setter Property="Foreground" Value="#D1D5DB" />
+  </Style>
+  <Style Selector="Border.bc-stage-schedule.is-warning">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-stage-schedule.is-warning TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-stage-schedule.is-overtime">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+  <Style Selector="Border.bc-stage-schedule.is-overtime TextBlock">
+    <Setter Property="Foreground" Value="#FCA5A5" />
   </Style>
 
   <!-- Compact Deck & Contextual Bar Action Button (◄, ►, ✎, 0dB) -->

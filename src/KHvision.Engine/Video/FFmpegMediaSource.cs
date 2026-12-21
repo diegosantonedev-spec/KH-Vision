@@ -89,9 +89,11 @@ internal sealed unsafe class FFmpegMediaSource : IDisposable
     private bool _audioPtsInitialized;
     private volatile bool _audioEofReached;
 
-    // Doppio buffer CPU -> GPU (scambio atomico sotto _frameSwapLock)
-    private byte[] _frontFrameBuffer;
-    private byte[] _backFrameBuffer;
+    // Triplo buffer CPU -> GPU (scambio O(1) del solo puntatore sotto _frameSwapLock:
+    // zero lock durante libswscale sul VideoThread e zero lock durante Map/MemoryCopy/Unmap sul CompositorThread)
+    private byte[] _readyFrameBuffer;
+    private byte[] _decodeFrameBuffer;
+    private byte[] _uploadFrameBuffer;
     private long _frameVersion;
     private long _uploadedVersion;
 
@@ -147,8 +149,9 @@ internal sealed unsafe class FFmpegMediaSource : IDisposable
             OpenFFmpegContexts(filePath);
 
             int frameByteSize = TextureWidth * TextureHeight * 4;
-            _frontFrameBuffer = new byte[frameByteSize];
-            _backFrameBuffer = new byte[frameByteSize];
+            _readyFrameBuffer = new byte[frameByteSize];
+            _decodeFrameBuffer = new byte[frameByteSize];
+            _uploadFrameBuffer = new byte[frameByteSize];
 
             _gpuTexture = device.CreateTexture2D(new Texture2DDescription
             {
@@ -167,7 +170,7 @@ internal sealed unsafe class FFmpegMediaSource : IDisposable
 
             DecodeInitialPreviewFrame();
             ThumbnailBgra = ImageTextureLoader.CreateLetterboxedThumbnailBgra(
-                _frontFrameBuffer,
+                _readyFrameBuffer,
                 TextureWidth,
                 TextureHeight);
 
@@ -396,7 +399,8 @@ internal sealed unsafe class FFmpegMediaSource : IDisposable
     }
 
     /// <summary>
-    /// Chiamato esclusivamente dal thread compositor D3D11 (60Hz): carica il nuovo frame solo se cambiato.
+    /// Chiamato esclusivamente dal thread compositor D3D11 (50/60Hz): carica il nuovo frame solo se cambiato.
+    /// Il lock copre esclusivamente lo swap O(1) del puntatore del buffer pronto; Map/MemoryCopy/Unmap girano senza lock.
     /// </summary>
     public void UploadPendingFrameIfNeeded(D3D11DeviceContext ctx)
     {
@@ -411,41 +415,51 @@ internal sealed unsafe class FFmpegMediaSource : IDisposable
             return;
         }
 
+        long claimedVersion;
         lock (_frameSwapLock)
         {
-            MappedSubresource mapped = ctx.Map(_gpuTexture, 0, MapMode.WriteDiscard, Vortice.Direct3D11.MapFlags.None);
-            try
+            claimedVersion = _frameVersion;
+            if (claimedVersion == _uploadedVersion || claimedVersion == 0)
             {
-                int srcRowBytes = TextureWidth * 4;
-                int dstPitch = (int)mapped.RowPitch;
-                byte* dstPtr = (byte*)mapped.DataPointer;
+                return;
+            }
 
-                fixed (byte* srcPtr = _frontFrameBuffer)
+            (_uploadFrameBuffer, _readyFrameBuffer) = (_readyFrameBuffer, _uploadFrameBuffer);
+        }
+
+        byte[] sourceBuffer = _uploadFrameBuffer;
+        MappedSubresource mapped = ctx.Map(_gpuTexture, 0, MapMode.WriteDiscard, Vortice.Direct3D11.MapFlags.None);
+        try
+        {
+            int srcRowBytes = TextureWidth * 4;
+            int dstPitch = (int)mapped.RowPitch;
+            byte* dstPtr = (byte*)mapped.DataPointer;
+
+            fixed (byte* srcPtr = sourceBuffer)
+            {
+                if (dstPitch == srcRowBytes)
                 {
-                    if (dstPitch == srcRowBytes)
+                    Buffer.MemoryCopy(srcPtr, dstPtr, sourceBuffer.Length, sourceBuffer.Length);
+                }
+                else
+                {
+                    for (int y = 0; y < TextureHeight; y++)
                     {
-                        Buffer.MemoryCopy(srcPtr, dstPtr, _frontFrameBuffer.Length, _frontFrameBuffer.Length);
-                    }
-                    else
-                    {
-                        for (int y = 0; y < TextureHeight; y++)
-                        {
-                            Buffer.MemoryCopy(
-                                srcPtr + y * srcRowBytes,
-                                dstPtr + y * dstPitch,
-                                srcRowBytes,
-                                srcRowBytes);
-                        }
+                        Buffer.MemoryCopy(
+                            srcPtr + y * srcRowBytes,
+                            dstPtr + y * dstPitch,
+                            srcRowBytes,
+                            srcRowBytes);
                     }
                 }
             }
-            finally
-            {
-                ctx.Unmap(_gpuTexture, 0);
-            }
-
-            _uploadedVersion = _frameVersion;
         }
+        finally
+        {
+            ctx.Unmap(_gpuTexture, 0);
+        }
+
+        _uploadedVersion = claimedVersion;
     }
 
     private void OpenFFmpegContexts(string filePath)
@@ -703,7 +717,7 @@ internal sealed unsafe class FFmpegMediaSource : IDisposable
     private void DecodeInitialPreviewFrame()
     {
         bool gotFrame = DecodeSingleVideoFrameSyncAtInit();
-        if (gotFrame && _durationSeconds > 2.0 && IsFrameMostlyBlack(_frontFrameBuffer))
+        if (gotFrame && _durationSeconds > 2.0 && IsFrameMostlyBlack(_readyFrameBuffer))
         {
             if (PerformDemuxSeekInternal(0.5))
             {
@@ -1804,7 +1818,7 @@ internal sealed unsafe class FFmpegMediaSource : IDisposable
 
     private void ConvertVideoFrameToBackBuffer(AVFrame* frame)
     {
-        fixed (byte* dstPtr = _backFrameBuffer)
+        fixed (byte* dstPtr = _decodeFrameBuffer)
         {
             byte_ptrArray4 dstData = default;
             int_array4 dstLinesize = default;
@@ -1826,7 +1840,7 @@ internal sealed unsafe class FFmpegMediaSource : IDisposable
     {
         lock (_frameSwapLock)
         {
-            (_frontFrameBuffer, _backFrameBuffer) = (_backFrameBuffer, _frontFrameBuffer);
+            (_readyFrameBuffer, _decodeFrameBuffer) = (_decodeFrameBuffer, _readyFrameBuffer);
             Volatile.Write(ref _frameVersion, _frameVersion + 1);
         }
     }

@@ -54,6 +54,22 @@ public interface IVideoSwitcherEngine : IDisposable
     /// </summary>
     event Action<string>? OutputFaulted;
 
+    /// <summary>
+    /// Notifica discreta quando il layer PiP/LIS viene disattivato automaticamente in sicurezza
+    /// (es. sorgente rimossa o segnale perso) o non può andare ON AIR.
+    /// </summary>
+    event Action<string>? PipAlert;
+
+    /// <summary>
+    /// Notifica dal thread compositor quando un nuovo frame PVW 640x360 è disponibile nel buffer CPU.
+    /// </summary>
+    event Action<PreviewFrameData>? PreviewFrameReady;
+
+    /// <summary>
+    /// Notifica dal thread compositor quando un nuovo frame PGM 640x360 è disponibile nel buffer CPU.
+    /// </summary>
+    event Action<PreviewFrameData>? ProgramFrameReady;
+
     void Initialize(InputSource initialPreview, InputSource initialProgram);
     void Start();
     void Stop();
@@ -64,13 +80,19 @@ public interface IVideoSwitcherEngine : IDisposable
     void StartFade(int durationMs);
     void ToggleFadeToBlack(int durationMs = 350);
 
-    // Downstream Keyer (DSK) indipendente in GPU sopra PGM e sotto FTB
+    // Downstream Keyer (DSK) indipendente in GPU sopra PGM/PiP e sotto FTB
     DskState CurrentDskState { get; }
     void UpdateDskState(DskState state);
     void ToggleDskOnAir(int? durationMs = null);
     void SetDskFadeDuration(int durationMs);
     bool SetDskLogoImage(string? imagePath, out string? errorMessage);
     void UpdateKhTimerOverlayState(KhTimerState timerState);
+
+    // Picture-in-Picture (PiP / LIS) hardware in GPU sopra PGM e sotto DSK/FTB
+    PipRuntimeState CurrentPipState { get; }
+    void UpdatePipConfig(PipConfig config);
+    void TogglePipOnAir();
+    void SetPipOnAir(bool onAir);
 
     // Gestione sorgenti dinamiche a runtime
     IReadOnlyList<WindowCaptureTarget> GetCapturableWindows();

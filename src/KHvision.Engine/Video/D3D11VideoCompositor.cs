@@ -30,6 +30,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private const int DxgiErrorDeviceRemoved = unchecked((int)0x887A0005);
     private const int DxgiErrorDeviceHung = unchecked((int)0x887A0006);
     private const int DxgiErrorDeviceReset = unchecked((int)0x887A0007);
+    private const int DxgiErrorWasStillDrawing = unchecked((int)0x887A000A);
     private const int DxgiStatusOccluded = 0x087A0001;
     private const int BaseCompositorTextureCount = 12; // 2 system + 2 canvas RT + 2 preview RT + 4 staging + 2 DSK/Timer overlay
 
@@ -89,8 +90,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     private readonly ID3D11Texture2D[] _pvwStaging = new ID3D11Texture2D[2];
     private readonly ID3D11Texture2D[] _pgmStaging = new ID3D11Texture2D[2];
-    private readonly bool[] _stagingPrimed = new bool[2];
-    private int _stagingWriteIndex;
+    private readonly bool[] _pvwStagingPrimed = new bool[2];
+    private readonly bool[] _pgmStagingPrimed = new bool[2];
+    private int _pvwStagingWriteIndex;
+    private int _pgmStagingWriteIndex;
 
     // Buffer BGRA32 preallocati per trasferimento zero-allocation verso Avalonia WriteableBitmap
     private readonly byte[] _pvwCpuBuffer = new byte[PreviewWidth * PreviewHeight * 4];
@@ -134,6 +137,13 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private double _dskFadeTarget;
     private double _dskFadeDurationSeconds = 0.35;
     private KhTimerState _khTimerState = KhTimerState.Disconnected;
+
+    // Stato Picture-in-Picture (PiP / LIS) indipendente protetto da _stateLock
+    private PipConfig _pipConfig = PipConfig.Default;
+    private bool _pipIsOnAir;
+    private double _pipFadeProgress;
+    private double _pipFadeTarget;
+    private double _pipFadeDurationSeconds = 0.30;
 
     // Telemetria thread-safe
     private EngineTelemetry _telemetry;
@@ -354,6 +364,137 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
     }
 
+    public PipRuntimeState CurrentPipState
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                bool transitioning = Math.Abs(_pipFadeProgress - _pipFadeTarget) > 0.0005;
+                return new PipRuntimeState(
+                    IsOnAir: _pipIsOnAir,
+                    IsTransitioning: transitioning,
+                    FadeProgress: _pipFadeProgress,
+                    Config: _pipConfig);
+            }
+        }
+    }
+
+    public void UpdatePipConfig(PipConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        PipConfig normalized = config.Normalize();
+        string? autoOffAlert = null;
+
+        bool sourceValid = IsPipSourceAvailable(normalized.SourceId, out string? unavailableReason);
+
+        lock (_stateLock)
+        {
+            _pipConfig = normalized;
+            _pipFadeDurationSeconds = Math.Max(0.05, normalized.FadeDurationMs / 1000.0);
+
+            if (_pipIsOnAir && !sourceValid)
+            {
+                _pipIsOnAir = false;
+                _pipFadeTarget = 0.0;
+                autoOffAlert = unavailableReason ?? "PiP disattivato: sorgente non disponibile";
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(autoOffAlert))
+        {
+            _logger.Warn("PiP", autoOffAlert);
+            PipAlert?.Invoke(autoOffAlert);
+        }
+    }
+
+    public void TogglePipOnAir()
+    {
+        bool currentOnAir;
+        lock (_stateLock)
+        {
+            currentOnAir = _pipIsOnAir;
+        }
+
+        SetPipOnAir(!currentOnAir);
+    }
+
+    public void SetPipOnAir(bool onAir)
+    {
+        if (!onAir)
+        {
+            lock (_stateLock)
+            {
+                _pipIsOnAir = false;
+                _pipFadeTarget = 0.0;
+            }
+
+            return;
+        }
+
+        string? sourceId;
+        lock (_stateLock)
+        {
+            sourceId = _pipConfig.SourceId;
+        }
+
+        if (!IsPipSourceAvailable(sourceId, out string? unavailableReason))
+        {
+            lock (_stateLock)
+            {
+                _pipIsOnAir = false;
+                _pipFadeTarget = 0.0;
+            }
+
+            string msg = unavailableReason ?? "Seleziona una sorgente attiva prima di attivare PiP ON AIR.";
+            _logger.Warn("PiP", msg);
+            PipAlert?.Invoke(msg);
+            return;
+        }
+
+        lock (_stateLock)
+        {
+            _pipIsOnAir = true;
+            _pipFadeTarget = 1.0;
+            _pipFadeDurationSeconds = Math.Max(0.05, _pipConfig.FadeDurationMs / 1000.0);
+        }
+    }
+
+    private bool IsPipSourceAvailable(string? sourceId, out string? unavailableReason)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId))
+        {
+            unavailableReason = "Seleziona una sorgente PiP prima di attivare PiP ON AIR.";
+            return false;
+        }
+
+        if (sourceId == SystemSourceProvider.SafeSlateId || sourceId == SystemSourceProvider.TestBarsId)
+        {
+            unavailableReason = null;
+            return true;
+        }
+
+        lock (_sourcesLock)
+        {
+            if (!_dynamicSources.TryGetValue(sourceId, out var entry))
+            {
+                unavailableReason = "Sorgente PiP non trovata nel deck.";
+                return false;
+            }
+
+            if (entry.IsOfflinePlaceholder ||
+                (entry.WgcCapture is not null && entry.WgcCapture.IsSignalLost) ||
+                (entry.Camera is not null && entry.Camera.IsSignalLost))
+            {
+                unavailableReason = $"Sorgente PiP '{entry.Source.Name}' offline o senza segnale.";
+                return false;
+            }
+        }
+
+        unavailableReason = null;
+        return true;
+    }
+
     public int PreviewFrameWidth => PreviewWidth;
     public int PreviewFrameHeight => PreviewHeight;
     public int TargetFps => _targetFps;
@@ -384,6 +525,9 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     public event Action<string>? MediaAlert;
     public event Action<string, string>? SourceSignalLost;
     public event Action<string>? OutputFaulted;
+    public event Action<string>? PipAlert;
+    public event Action<PreviewFrameData>? PreviewFrameReady;
+    public event Action<PreviewFrameData>? ProgramFrameReady;
 
     public void Initialize(InputSource initialPreview, InputSource initialProgram)
     {
@@ -1399,6 +1543,16 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             _outgoingProgramSource = null;
             _transitionProgress = 1.0;
             _isTransitioning = false;
+
+            if (!string.IsNullOrEmpty(_pipConfig.SourceId) &&
+                _pipConfig.SourceId != SystemSourceProvider.SafeSlateId &&
+                _pipConfig.SourceId != SystemSourceProvider.TestBarsId)
+            {
+                _pipIsOnAir = false;
+                _pipFadeTarget = 0.0;
+                _pipFadeProgress = 0.0;
+                _pipConfig = _pipConfig with { SourceId = null };
+            }
         }
 
         List<DynamicSourceEntry> toDispose;
@@ -1508,7 +1662,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             return false;
         }
 
-        // Regola di sicurezza: se la sorgente è in PGM, PVW o Outgoing, riporta prima quel bus su SAFE SLATE
+        // Regola di sicurezza: se la sorgente è in PGM, PVW, Outgoing o PiP, riporta in sicurezza
+        bool pipAutoDisabled = false;
         lock (_stateLock)
         {
             var safe = _safeSlateSource;
@@ -1530,6 +1685,15 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             if (_previewSource?.Id == sourceId)
             {
                 _previewSource = safe;
+            }
+
+            if (_pipConfig.SourceId == sourceId)
+            {
+                pipAutoDisabled = _pipIsOnAir || _pipFadeProgress > 0.001;
+                _pipIsOnAir = false;
+                _pipFadeTarget = 0.0;
+                _pipFadeProgress = 0.0;
+                _pipConfig = _pipConfig with { SourceId = null };
             }
         }
 
@@ -1555,6 +1719,13 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
 
         _logger.Info("Compositor", $"Sorgente rimossa [{sourceId}]: '{removed.Source.Name}'");
+        if (pipAutoDisabled)
+        {
+            string pipMsg = $"PiP disattivato automaticamente: sorgente '{removed.Source.Name}' rimossa dal deck";
+            _logger.Warn("PiP", pipMsg);
+            PipAlert?.Invoke(pipMsg);
+        }
+
         return true;
     }
 
@@ -1908,6 +2079,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private void OnLiveSourceSignalLost(string sourceId, string reason)
     {
         bool fellBackFromProgram = false;
+        bool pipAutoDisabled = false;
 
         lock (_stateLock)
         {
@@ -1929,11 +2101,25 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                     _isTransitioning = false;
                 }
             }
+
+            if (_pipConfig.SourceId == sourceId && (_pipIsOnAir || _pipFadeTarget > 0.0))
+            {
+                _pipIsOnAir = false;
+                _pipFadeTarget = 0.0;
+                pipAutoDisabled = true;
+            }
         }
 
         string message = fellBackFromProgram
             ? $"{reason} — Program riportato in sicurezza su SAFE SLATE"
             : reason;
+
+        if (pipAutoDisabled)
+        {
+            message = $"{message} · PiP disattivato con fade sicuro";
+            _logger.Warn("PiP", $"PiP disattivato automaticamente per perdita segnale [{sourceId}]: {reason}");
+            PipAlert?.Invoke($"PiP disattivato in sicurezza: segnale sorgente perso ({reason})");
+        }
 
         _logger.Warn("Signal", $"Segnale perso [{sourceId}]: {message}");
         SourceSignalLost?.Invoke(sourceId, message);
@@ -2175,6 +2361,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                     : Math.Max(_dskFadeTarget, _dskFadeProgress - dskStep);
             }
 
+            if (Math.Abs(_pipFadeProgress - _pipFadeTarget) > 0.0001)
+            {
+                double pipStep = deltaSeconds / _pipFadeDurationSeconds;
+                _pipFadeProgress = _pipFadeProgress < _pipFadeTarget
+                    ? Math.Min(_pipFadeTarget, _pipFadeProgress + pipStep)
+                    : Math.Max(_pipFadeTarget, _pipFadeProgress - pipStep);
+            }
+
             bool dskTransitioning = Math.Abs(_dskFadeProgress - _dskFadeTarget) > 0.0005;
             DskState dskSnap = _dskState with
             {
@@ -2199,6 +2393,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 SyncCursorPos: syncPos,
                 DskState: dskSnap,
                 DskFadeProgress: (float)_dskFadeProgress,
+                PipConfig: _pipConfig,
+                PipFadeProgress: (float)_pipFadeProgress,
                 KhTimerState: _khTimerState);
         }
     }
@@ -2274,16 +2470,48 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             SourceBFlipH = pvwTex.FlipHorizontal ? 1.0f : 0.0f
         };
 
-        DrawComposePass(ctx, _pvwRtv, _canvasWidth, _canvasHeight, pvwTex.Srv, pvwTex.Srv, dskSrv: null, timerSrv: null, in pvwParams);
+        DrawComposePass(ctx, _pvwRtv, _canvasWidth, _canvasHeight, pvwTex.Srv, pvwTex.Srv, dskSrv: null, timerSrv: null, pipSrv: null, in pvwParams);
 
-        // 2. Render PROGRAM con ordine broadcast corretto:
-        //    PGM (A/B crossfade) -> DSK Layer (indipendente da CUT/FADE) -> eventuale KH Timer -> FTB sopra tutto
+        // 2. Render PROGRAM con ordine broadcast rigoroso:
+        //    PGM (A/B crossfade) -> Layer PiP / LIS -> Layer DSK -> eventuale KH Timer -> FTB sopra tutto
         ComputeAspectFitRect(pgmTexA.Width, pgmTexA.Height, _canvasWidth, _canvasHeight, out float aL, out float aT, out float aW, out float aH);
         ComputeAspectFitRect(pgmTexB.Width, pgmTexB.Height, _canvasWidth, _canvasHeight, out float bL, out float bT, out float bW, out float bH);
 
         float mix = blending ? s.TransitionProgress : 0.0f;
         float dskOpacity = _dskRenderer.HasVisibleDskContent ? s.DskFadeProgress : 0.0f;
         float timerOpacity = (s.DskState.ShowKhTimerOnProgram && _dskRenderer.HasVisibleTimerContent) ? 1.0f : 0.0f;
+
+        ID3D11ShaderResourceView? pipSrv = null;
+        float pipOpacity = 0.0f;
+        float pipL = 0.0f, pipT = 0.0f, pipW = 0.0f, pipH = 0.0f;
+        float pipBorderR = 0.18f, pipBorderG = 0.20f, pipBorderB = 0.23f;
+        float pipBorderNormX = 0.0f, pipBorderNormY = 0.0f;
+        float pipFlipH = 0.0f, pipIsTestBars = 0.0f;
+
+        if (s.PipFadeProgress > 0.0005f &&
+            TryResolvePipSourceTexture(ctx, s.PipConfig.SourceId, out ResolvedSourceTexture pipTex, out bool isPipBars))
+        {
+            pipSrv = pipTex.Srv;
+            pipOpacity = s.PipFadeProgress;
+            ComputePipRect(
+                pipTex.Width,
+                pipTex.Height,
+                _canvasWidth,
+                _canvasHeight,
+                s.PipConfig,
+                out pipL,
+                out pipT,
+                out pipW,
+                out pipH);
+
+            ParseHexColorRgb(s.PipConfig.BorderColorHex, out pipBorderR, out pipBorderG, out pipBorderB);
+            float borderPx = Math.Clamp(s.PipConfig.BorderThicknessPx, 0, 4);
+            pipBorderNormX = borderPx / _canvasWidth;
+            pipBorderNormY = borderPx / _canvasHeight;
+            pipFlipH = pipTex.FlipHorizontal ? 1.0f : 0.0f;
+            pipIsTestBars = isPipBars ? 1.0f : 0.0f;
+        }
+
         var pgmParams = new CompositorConstantBuffer
         {
             MixFactor = mix,
@@ -2309,7 +2537,23 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             SourceAFlipH = pgmTexA.FlipHorizontal ? 1.0f : 0.0f,
             SourceBFlipH = pgmTexB.FlipHorizontal ? 1.0f : 0.0f,
             DskOpacity = dskOpacity,
-            TimerOverlayOpacity = timerOpacity
+            TimerOverlayOpacity = timerOpacity,
+            PipLeft = pipL,
+            PipTop = pipT,
+            PipWidth = pipW,
+            PipHeight = pipH,
+            PipCropLeft = (float)s.PipConfig.CropLeft,
+            PipCropRight = (float)s.PipConfig.CropRight,
+            PipCropTop = (float)s.PipConfig.CropTop,
+            PipCropBottom = (float)s.PipConfig.CropBottom,
+            PipBorderR = pipBorderR,
+            PipBorderG = pipBorderG,
+            PipBorderB = pipBorderB,
+            PipOpacity = pipOpacity,
+            PipBorderNormX = pipBorderNormX,
+            PipBorderNormY = pipBorderNormY,
+            PipFlipH = pipFlipH,
+            PipIsTestBars = pipIsTestBars
         };
 
         DrawComposePass(
@@ -2321,6 +2565,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             pgmTexB.Srv,
             _dskRenderer.DskSrv,
             _dskRenderer.TimerSrv,
+            pipSrv,
             in pgmParams);
 
         // 3. Downscale GPU 640x360 + ping-pong staging readback (~25-30fps, zero stall sul compositor)
@@ -2352,6 +2597,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetShaderResource(1, null!);
         ctx.PSSetShaderResource(2, null!);
         ctx.PSSetShaderResource(3, null!);
+        ctx.PSSetShaderResource(4, null!);
     }
 
     private void UpdateActiveWgcSourcesOnGpuThread(ID3D11DeviceContext ctx)
@@ -2422,6 +2668,196 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         return new ResolvedSourceTexture(entry.Srv, entry.SourceWidth, entry.SourceHeight, FlipHorizontal: false);
     }
 
+    private bool TryResolvePipSourceTexture(
+        ID3D11DeviceContext ctx,
+        string? sourceId,
+        out ResolvedSourceTexture resolved,
+        out bool isTestBars)
+    {
+        isTestBars = false;
+
+        if (string.IsNullOrWhiteSpace(sourceId))
+        {
+            resolved = default;
+            return false;
+        }
+
+        if (sourceId == SystemSourceProvider.SafeSlateId)
+        {
+            resolved = new ResolvedSourceTexture(_safeSlateSrv, DefaultCanvasWidth, DefaultCanvasHeight, FlipHorizontal: false);
+            return true;
+        }
+
+        if (sourceId == SystemSourceProvider.TestBarsId)
+        {
+            isTestBars = true;
+            resolved = new ResolvedSourceTexture(_testBarsSrv, DefaultCanvasWidth, DefaultCanvasHeight, FlipHorizontal: false);
+            return true;
+        }
+
+        DynamicSourceEntry? entry;
+        lock (_sourcesLock)
+        {
+            _dynamicSources.TryGetValue(sourceId, out entry);
+        }
+
+        if (entry is null || entry.IsOfflinePlaceholder)
+        {
+            resolved = default;
+            return false;
+        }
+
+        if (entry.WgcCapture is not null)
+        {
+            resolved = new ResolvedSourceTexture(
+                entry.WgcCapture.ShaderResourceView,
+                entry.WgcCapture.TextureWidth,
+                entry.WgcCapture.TextureHeight,
+                FlipHorizontal: false);
+            return true;
+        }
+
+        if (entry.Camera is not null)
+        {
+            entry.Camera.UploadPendingFrameIfNeeded(_deviceManager.Device, ctx);
+            resolved = new ResolvedSourceTexture(
+                entry.Camera.ShaderResourceView,
+                entry.Camera.TextureWidth,
+                entry.Camera.TextureHeight,
+                entry.Camera.FlipHorizontal);
+            return true;
+        }
+
+        entry.Media?.UploadPendingFrameIfNeeded(ctx);
+        resolved = new ResolvedSourceTexture(entry.Srv, entry.SourceWidth, entry.SourceHeight, FlipHorizontal: false);
+        return true;
+    }
+
+    private static void ComputePipRect(
+        int srcWidth,
+        int srcHeight,
+        int canvasWidth,
+        int canvasHeight,
+        PipConfig config,
+        out float left,
+        out float top,
+        out float width,
+        out float height)
+    {
+        double safeSrcW = Math.Max(1, srcWidth);
+        double safeSrcH = Math.Max(1, srcHeight);
+        double safeCanvasW = Math.Max(1, canvasWidth);
+        double safeCanvasH = Math.Max(1, canvasHeight);
+
+        double cropSpanU = Math.Max(0.10, 1.0 - config.CropLeft - config.CropRight);
+        double cropSpanV = Math.Max(0.10, 1.0 - config.CropTop - config.CropBottom);
+
+        double croppedPixelW = safeSrcW * cropSpanU;
+        double croppedPixelH = safeSrcH * cropSpanV;
+        double croppedAspect = croppedPixelW / croppedPixelH;
+
+        double scale = Math.Clamp(config.ScalePercent, 15.0, 50.0) / 100.0;
+        double refAreaPx = (safeCanvasW * scale) * (safeCanvasH * scale);
+
+        double pipWpx = Math.Sqrt(refAreaPx * croppedAspect);
+        double pipHpx = pipWpx / croppedAspect;
+
+        double marginNorm = Math.Clamp(config.MarginPercent, 0.0, 15.0) / 100.0;
+        double maxWpx = safeCanvasW * Math.Max(0.20, 1.0 - 2.0 * marginNorm);
+        double maxHpx = safeCanvasH * Math.Max(0.20, 1.0 - 2.0 * marginNorm);
+
+        if (pipWpx > maxWpx)
+        {
+            double factor = maxWpx / pipWpx;
+            pipWpx *= factor;
+            pipHpx *= factor;
+        }
+
+        if (pipHpx > maxHpx)
+        {
+            double factor = maxHpx / pipHpx;
+            pipWpx *= factor;
+            pipHpx *= factor;
+        }
+
+        double borderPx = Math.Clamp(config.BorderThicknessPx, 0, 4);
+        double totalWpx = Math.Min(safeCanvasW, pipWpx + 2.0 * borderPx);
+        double totalHpx = Math.Min(safeCanvasH, pipHpx + 2.0 * borderPx);
+
+        double normW = Math.Clamp(totalWpx / safeCanvasW, 0.02, 1.0);
+        double normH = Math.Clamp(totalHpx / safeCanvasH, 0.02, 1.0);
+
+        double normLeft;
+        double normTop;
+        switch (config.CornerPreset)
+        {
+            case PipCornerPreset.TopLeft:
+                normLeft = marginNorm;
+                normTop = marginNorm;
+                break;
+            case PipCornerPreset.TopRight:
+                normLeft = 1.0 - marginNorm - normW;
+                normTop = marginNorm;
+                break;
+            case PipCornerPreset.BottomLeft:
+                normLeft = marginNorm;
+                normTop = 1.0 - marginNorm - normH;
+                break;
+            case PipCornerPreset.Custom:
+                normLeft = Math.Clamp(config.PosX, 0.0, 1.0) * (1.0 - normW);
+                normTop = Math.Clamp(config.PosY, 0.0, 1.0) * (1.0 - normH);
+                break;
+            case PipCornerPreset.BottomRight:
+            default:
+                normLeft = 1.0 - marginNorm - normW;
+                normTop = 1.0 - marginNorm - normH;
+                break;
+        }
+
+        left = (float)Math.Clamp(normLeft, 0.0, 1.0 - normW);
+        top = (float)Math.Clamp(normTop, 0.0, 1.0 - normH);
+        width = (float)normW;
+        height = (float)normH;
+    }
+
+    private static void ParseHexColorRgb(string? hex, out float r, out float g, out float b)
+    {
+        // Default #2E323B (Broadcast Dark Matte border)
+        r = 0x2E / 255.0f;
+        g = 0x32 / 255.0f;
+        b = 0x3B / 255.0f;
+
+        if (string.IsNullOrWhiteSpace(hex))
+        {
+            return;
+        }
+
+        ReadOnlySpan<char> span = hex.AsSpan().Trim();
+        if (span.Length > 0 && span[0] == '#')
+        {
+            span = span[1..];
+        }
+
+        if (span.Length == 8)
+        {
+            span = span[2..];
+        }
+
+        if (span.Length != 6)
+        {
+            return;
+        }
+
+        if (byte.TryParse(span[0..2], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out byte rb) &&
+            byte.TryParse(span[2..4], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out byte gb) &&
+            byte.TryParse(span[4..6], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out byte bb))
+        {
+            r = rb / 255.0f;
+            g = gb / 255.0f;
+            b = bb / 255.0f;
+        }
+    }
+
     private void UpdateUiPreviewReadback(ID3D11DeviceContext ctx)
     {
         var downscaleParams = new CompositorConstantBuffer
@@ -2438,30 +2874,91 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         DrawPresentPass(ctx, _pvwSmallRtv, PreviewWidth, PreviewHeight, _pvwSrv, in downscaleParams);
         DrawPresentPass(ctx, _pgmSmallRtv, PreviewWidth, PreviewHeight, _pgmSrv, in downscaleParams);
 
-        int writeIdx = _stagingWriteIndex;
-        int readIdx = 1 - writeIdx;
-
-        ctx.CopyResource(_pvwStaging[writeIdx], _pvwSmallRt);
-        ctx.CopyResource(_pgmStaging[writeIdx], _pgmSmallRt);
-        _stagingPrimed[writeIdx] = true;
-
-        if (_stagingPrimed[readIdx])
+        if (TryPingPongReadbackChannel(
+                ctx,
+                _pvwSmallRt,
+                _pvwStaging,
+                _pvwStagingPrimed,
+                ref _pvwStagingWriteIndex,
+                _pvwCpuBuffer,
+                _pvwFrameLock,
+                ref _pvwSequence,
+                out PreviewFrameData pvwFrame))
         {
-            CopyStagingToBuffer(ctx, _pvwStaging[readIdx], _pvwCpuBuffer, _pvwFrameLock, ref _pvwSequence);
-            CopyStagingToBuffer(ctx, _pgmStaging[readIdx], _pgmCpuBuffer, _pgmFrameLock, ref _pgmSequence);
+            PreviewFrameReady?.Invoke(pvwFrame);
         }
 
-        _stagingWriteIndex = readIdx;
+        if (TryPingPongReadbackChannel(
+                ctx,
+                _pgmSmallRt,
+                _pgmStaging,
+                _pgmStagingPrimed,
+                ref _pgmStagingWriteIndex,
+                _pgmCpuBuffer,
+                _pgmFrameLock,
+                ref _pgmSequence,
+                out PreviewFrameData pgmFrame))
+        {
+            ProgramFrameReady?.Invoke(pgmFrame);
+        }
     }
 
-    private static unsafe void CopyStagingToBuffer(
+    private static unsafe bool TryPingPongReadbackChannel(
         ID3D11DeviceContext ctx,
-        ID3D11Texture2D staging,
+        ID3D11Texture2D smallRt,
+        ID3D11Texture2D[] stagingPair,
+        bool[] primed,
+        ref int writeIndex,
         byte[] destination,
         object bufferLock,
-        ref long sequence)
+        ref long sequence,
+        out PreviewFrameData frameInfo)
     {
-        MappedSubresource mapped = ctx.Map(staging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
+        frameInfo = default;
+
+        int writeIdx = writeIndex;
+        int readIdx = 1 - writeIdx;
+
+        // 1. Copia asincrona GPU -> staging[writeIdx] per il frame corrente
+        ctx.CopyResource(stagingPair[writeIdx], smallRt);
+        primed[writeIdx] = true;
+
+        if (!primed[readIdx])
+        {
+            // Primo tick di priming: ruota gli indici senza tentare ancora il readback
+            writeIndex = readIdx;
+            return false;
+        }
+
+        // 2. Readback rigorosamente non bloccante (MapFlags.DoNotWait) dalla staging del tick precedente
+        ID3D11Texture2D readStaging = stagingPair[readIdx];
+        MappedSubresource mapped;
+        try
+        {
+            SharpGen.Runtime.Result mapResult = ctx.Map(
+                readStaging,
+                0,
+                MapMode.Read,
+                Vortice.Direct3D11.MapFlags.DoNotWait,
+                out mapped);
+
+            if (mapResult.Code == DxgiErrorWasStillDrawing)
+            {
+                // GPU ancora occupata su readIdx: salta il readback di questo tick senza forzare flush/stall
+                return false;
+            }
+
+            if (mapResult.Failure || mapped.DataPointer == IntPtr.Zero)
+            {
+                return false;
+            }
+        }
+        catch (SharpGen.Runtime.SharpGenException ex) when (ex.ResultCode.Code == DxgiErrorWasStillDrawing)
+        {
+            return false;
+        }
+
+        long newSequence;
         try
         {
             int dstRowBytes = PreviewWidth * 4;
@@ -2490,12 +2987,18 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 }
 
                 sequence++;
+                newSequence = sequence;
             }
         }
         finally
         {
-            ctx.Unmap(staging, 0);
+            ctx.Unmap(readStaging, 0);
         }
+
+        // Readback completato: ruota la coppia ping-pong per il tick successivo
+        writeIndex = readIdx;
+        frameInfo = new PreviewFrameData(PreviewWidth, PreviewHeight, PreviewWidth * 4, newSequence);
+        return true;
     }
 
     private void DrawComposePass(
@@ -2507,6 +3010,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ID3D11ShaderResourceView srvB,
         ID3D11ShaderResourceView? dskSrv,
         ID3D11ShaderResourceView? timerSrv,
+        ID3D11ShaderResourceView? pipSrv,
         in CompositorConstantBuffer parameters)
     {
         UpdateConstantBuffer(ctx, in parameters);
@@ -2517,6 +3021,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetShaderResource(1, srvB);
         ctx.PSSetShaderResource(2, dskSrv!);
         ctx.PSSetShaderResource(3, timerSrv!);
+        ctx.PSSetShaderResource(4, pipSrv!);
         ctx.Draw(3, 0);
     }
 
@@ -2536,6 +3041,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetShaderResource(1, null!);
         ctx.PSSetShaderResource(2, null!);
         ctx.PSSetShaderResource(3, null!);
+        ctx.PSSetShaderResource(4, null!);
         ctx.Draw(3, 0);
     }
 
@@ -3067,6 +3573,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         float SyncCursorPos,
         DskState DskState,
         float DskFadeProgress,
+        PipConfig PipConfig,
+        float PipFadeProgress,
         KhTimerState KhTimerState);
 
     private sealed class DynamicSourceEntry(
