@@ -19,8 +19,16 @@ public sealed class JsonAppSettingsService : IAppSettingsService
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
+    private const int SaveDebounceMs = 120;
+
     private readonly IAppLogger _logger;
     private readonly object _ioLock = new();
+    private readonly object _queueLock = new();
+
+    private AppSettings? _pendingSettings;
+    private bool _workerScheduled;
+    private long _saveGeneration;
+    private Task? _activeSaveTask;
 
     public JsonAppSettingsService(IAppLogger? logger = null)
     {
@@ -69,10 +77,127 @@ public sealed class JsonAppSettingsService : IAppSettingsService
     public void Save(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        AppSettings normalized = settings.Clone().Normalize();
+        WriteNormalizedAtomic(normalized);
+    }
 
+    public void EnqueueSave(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        AppSettings snapshot = settings.Clone().Normalize();
+
+        lock (_queueLock)
+        {
+            _pendingSettings = snapshot;
+            _saveGeneration++;
+            if (!_workerScheduled)
+            {
+                _workerScheduled = true;
+                _activeSaveTask = Task.Run(ProcessQueuedSavesAsync);
+            }
+        }
+    }
+
+    public Task SaveAsync(AppSettings settings, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        AppSettings snapshot = settings.Clone().Normalize();
+        return Task.Run(() => WriteNormalizedAtomic(snapshot), ct);
+    }
+
+    public void FlushPendingSaves()
+    {
+        Task? pendingTask;
+        AppSettings? remaining;
+
+        lock (_queueLock)
+        {
+            pendingTask = _activeSaveTask;
+            remaining = _pendingSettings;
+            _pendingSettings = null;
+        }
+
+        if (remaining is not null)
+        {
+            try
+            {
+                WriteNormalizedAtomic(remaining);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn("Settings", $"Flush impostazioni in chiusura non riuscito: {ex.Message}");
+            }
+        }
+
+        if (pendingTask is not null && !pendingTask.IsCompleted)
+        {
+            try
+            {
+                pendingTask.Wait(TimeSpan.FromMilliseconds(500));
+            }
+            catch
+            {
+                // Ignora eventuali eccezioni già loggate dal worker
+            }
+        }
+    }
+
+    private async Task ProcessQueuedSavesAsync()
+    {
+        while (true)
+        {
+            long observedGen;
+            lock (_queueLock)
+            {
+                observedGen = _saveGeneration;
+            }
+
+            await Task.Delay(SaveDebounceMs).ConfigureAwait(false);
+
+            AppSettings? toWrite = null;
+            lock (_queueLock)
+            {
+                if (_saveGeneration != observedGen && _pendingSettings is not null)
+                {
+                    // Nuova modifica arrivata durante il debounce: accorpa nel ciclo successivo
+                    continue;
+                }
+
+                toWrite = _pendingSettings;
+                _pendingSettings = null;
+                if (toWrite is null)
+                {
+                    _workerScheduled = false;
+                    _activeSaveTask = null;
+                    return;
+                }
+            }
+
+            try
+            {
+                WriteNormalizedAtomic(toWrite);
+            }
+            catch
+            {
+                // Errore già registrato in WriteNormalizedAtomic
+            }
+
+            lock (_queueLock)
+            {
+                if (_pendingSettings is null)
+                {
+                    _workerScheduled = false;
+                    _activeSaveTask = null;
+                    return;
+                }
+            }
+        }
+    }
+
+    private void WriteNormalizedAtomic(AppSettings normalized)
+    {
         lock (_ioLock)
         {
-            AppSettings normalized = settings.Clone().Normalize();
             Directory.CreateDirectory(SettingsDirectoryPath);
 
             string json = JsonSerializer.Serialize(normalized, SerializerOptions);

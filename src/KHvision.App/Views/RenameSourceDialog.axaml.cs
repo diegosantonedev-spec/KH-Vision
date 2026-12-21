@@ -13,9 +13,19 @@ public partial class RenameSourceDialog : Window
     {
     }
 
-    public RenameSourceDialog(string currentName)
+    public RenameSourceDialog(
+        string currentName,
+        string? windowTitle = null,
+        string? headerTitle = null,
+        string? fieldLabel = null,
+        string? watermark = null)
     {
         InitializeComponent();
+        if (!string.IsNullOrWhiteSpace(windowTitle)) Title = windowTitle;
+        if (!string.IsNullOrWhiteSpace(headerTitle)) HeaderTitleText.Text = headerTitle;
+        if (!string.IsNullOrWhiteSpace(fieldLabel)) FieldLabelText.Text = fieldLabel;
+        if (!string.IsNullOrWhiteSpace(watermark)) NameTextBox.Watermark = watermark;
+
         NameTextBox.Text = currentName;
 
         Opened += (_, _) =>

@@ -23,17 +23,19 @@ public partial class CameraPickerDialog : Window
         new("__auto__", 0, 0, 0, "AUTO");
 
     private readonly Func<CancellationToken, Task<IReadOnlyList<CameraDeviceInfo>>> _enumerateCameras;
-    private readonly Func<IReadOnlyList<AudioCaptureDeviceInfo>> _enumerateAudioInputs;
+    private readonly Func<CancellationToken, Task<IReadOnlyList<AudioCaptureDeviceInfo>>> _enumerateAudioInputs;
     private CancellationTokenSource? _loadCts;
 
     public CameraPickerDialog()
-        : this(_ => Task.FromResult<IReadOnlyList<CameraDeviceInfo>>([]), () => [AudioCaptureDeviceInfo.None])
+        : this(
+            _ => Task.FromResult<IReadOnlyList<CameraDeviceInfo>>([]),
+            _ => Task.FromResult<IReadOnlyList<AudioCaptureDeviceInfo>>([AudioCaptureDeviceInfo.None]))
     {
     }
 
     public CameraPickerDialog(
         Func<CancellationToken, Task<IReadOnlyList<CameraDeviceInfo>>> enumerateCameras,
-        Func<IReadOnlyList<AudioCaptureDeviceInfo>> enumerateAudioInputs)
+        Func<CancellationToken, Task<IReadOnlyList<AudioCaptureDeviceInfo>>> enumerateAudioInputs)
     {
         _enumerateCameras = enumerateCameras;
         _enumerateAudioInputs = enumerateAudioInputs;
@@ -55,27 +57,38 @@ public partial class CameraPickerDialog : Window
         DeviceCountText.Text = "Ricerca...";
 
         string? previousDeviceId = (CamerasListBox.SelectedItem as CameraDeviceInfo)?.DeviceId;
-
-        // Popola ingressi audio WASAPI (prima voce sempre "Nessuno — Solo Video")
-        IReadOnlyList<AudioCaptureDeviceInfo> audioDevices = _enumerateAudioInputs();
-        if (audioDevices.Count == 0)
-        {
-            audioDevices = [AudioCaptureDeviceInfo.None];
-        }
-
         string? prevAudioId = (AudioDeviceComboBox.SelectedItem as AudioCaptureDeviceInfo)?.Id;
-        AudioDeviceComboBox.ItemsSource = audioDevices;
-        AudioDeviceComboBox.SelectedItem = !string.IsNullOrEmpty(prevAudioId)
-            ? audioDevices.FirstOrDefault(a => a.Id == prevAudioId) ?? audioDevices[0]
-            : audioDevices[0];
+
+        if (AudioDeviceComboBox.ItemsSource is null)
+        {
+            AudioDeviceComboBox.ItemsSource = new[] { AudioCaptureDeviceInfo.None };
+            AudioDeviceComboBox.SelectedIndex = 0;
+        }
 
         try
         {
-            IReadOnlyList<CameraDeviceInfo> cameras = await _enumerateCameras(ct);
+            // Enumera telecamere e ingressi audio WASAPI in parallelo fuori dal thread UI
+            Task<IReadOnlyList<CameraDeviceInfo>> camerasTask = _enumerateCameras(ct);
+            Task<IReadOnlyList<AudioCaptureDeviceInfo>> audioTask = _enumerateAudioInputs(ct);
+
+            await Task.WhenAll(camerasTask, audioTask);
             if (ct.IsCancellationRequested)
             {
                 return;
             }
+
+            IReadOnlyList<AudioCaptureDeviceInfo> audioDevices = audioTask.Result;
+            if (audioDevices.Count == 0)
+            {
+                audioDevices = [AudioCaptureDeviceInfo.None];
+            }
+
+            AudioDeviceComboBox.ItemsSource = audioDevices;
+            AudioDeviceComboBox.SelectedItem = !string.IsNullOrEmpty(prevAudioId)
+                ? audioDevices.FirstOrDefault(a => a.Id == prevAudioId) ?? audioDevices[0]
+                : audioDevices[0];
+
+            IReadOnlyList<CameraDeviceInfo> cameras = camerasTask.Result;
 
             CamerasListBox.ItemsSource = cameras;
             EmptyStateText.IsVisible = cameras.Count == 0;

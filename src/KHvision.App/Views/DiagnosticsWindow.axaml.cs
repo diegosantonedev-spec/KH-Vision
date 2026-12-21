@@ -13,18 +13,23 @@ namespace KHvision.App.Views;
 public partial class DiagnosticsWindow : Window
 {
     private readonly Func<DiagnosticsSnapshot>? _snapshotProvider;
+    private readonly Func<string>? _engineSummaryProvider;
     private readonly string _logDirectory;
     private readonly DispatcherTimer _refreshTimer;
 
     public DiagnosticsWindow()
-        : this(null, string.Empty)
+        : this(null, null, string.Empty)
     {
     }
 
-    public DiagnosticsWindow(Func<DiagnosticsSnapshot>? snapshotProvider, string logDirectory)
+    public DiagnosticsWindow(
+        Func<DiagnosticsSnapshot>? snapshotProvider,
+        Func<string>? engineSummaryProvider,
+        string logDirectory)
     {
         InitializeComponent();
         _snapshotProvider = snapshotProvider;
+        _engineSummaryProvider = engineSummaryProvider;
         _logDirectory = logDirectory;
 
         _refreshTimer = new DispatcherTimer
@@ -47,6 +52,11 @@ public partial class DiagnosticsWindow : Window
         if (_snapshotProvider is null)
         {
             return;
+        }
+
+        if (_engineSummaryProvider is not null)
+        {
+            EngineSummaryText.Text = _engineSummaryProvider();
         }
 
         DiagnosticsSnapshot snap = _snapshotProvider();

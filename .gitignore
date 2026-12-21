@@ -2,6 +2,7 @@
 bin/
 obj/
 out/
+dist/
 *.user
 *.suo
 *.userosscache
@@ -10,6 +11,8 @@ out/
 # Logs & local test projects
 logs/
 *.log
+*.khv
+*.khv.tmp
 *.khv.json
 *.khv.json.tmp
 

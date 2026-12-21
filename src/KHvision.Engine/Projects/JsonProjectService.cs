@@ -200,10 +200,16 @@ public sealed class JsonProjectService : IProjectService
             return "Nuovo Progetto";
         }
 
-        const string khvExt = ".khv.json";
-        if (fileName.EndsWith(khvExt, StringComparison.OrdinalIgnoreCase))
+        const string legacyExt = ".khv.json";
+        if (fileName.EndsWith(legacyExt, StringComparison.OrdinalIgnoreCase))
         {
-            return fileName[..^khvExt.Length];
+            return fileName[..^legacyExt.Length];
+        }
+
+        const string primaryExt = ".khv";
+        if (fileName.EndsWith(primaryExt, StringComparison.OrdinalIgnoreCase))
+        {
+            return fileName[..^primaryExt.Length];
         }
 
         return Path.GetFileNameWithoutExtension(fileName);

@@ -32,7 +32,17 @@ public partial class MainWindow : Window
         Patterns = ["*.mp3", "*.wav", "*.aac", "*.m4a", "*.flac", "*.ogg", "*.wma"]
     };
 
-    private static readonly FilePickerFileType ProjectFileFilter = new("Progetto KHvision (*.khv.json)")
+    private static readonly FilePickerFileType SaveProjectFileFilter = new("Progetto Regia KHvision (*.khv)")
+    {
+        Patterns = ["*.khv"]
+    };
+
+    private static readonly FilePickerFileType OpenProjectFileFilter = new("Progetti KHvision (*.khv, *.khv.json)")
+    {
+        Patterns = ["*.khv", "*.khv.json"]
+    };
+
+    private static readonly FilePickerFileType LegacyProjectFileFilter = new("Progetto KHvision Legacy (*.khv.json)")
     {
         Patterns = ["*.khv.json"]
     };
@@ -44,6 +54,7 @@ public partial class MainWindow : Window
     private StageMonitorWindow? _stageMonitorWindow;
     private DiagnosticsWindow? _diagnosticsWindow;
     private MainWindowViewModel? _boundViewModel;
+    private string? _pendingStartupProjectPath;
     private bool _isHandlingProjectAction;
     private bool _allowCloseAfterDirtyCheck;
 
@@ -90,6 +101,7 @@ public partial class MainWindow : Window
             _boundViewModel.SaveProjectAsRequested -= OnSaveProjectAsRequested;
             _boundViewModel.OpenDiagnosticsRequested -= OnOpenDiagnosticsRequested;
             _boundViewModel.OpenSettingsRequested -= OnOpenSettingsRequested;
+            _boundViewModel.RenameProjectRequested -= OnRenameProjectRequested;
             _boundViewModel.OpenKhTimerRequested -= OnOpenKhTimerRequested;
             _boundViewModel.OpenWebRemoteRequested -= OnOpenWebRemoteRequested;
             _boundViewModel.PickDskLogoRequested -= OnPickDskLogoRequested;
@@ -115,9 +127,18 @@ public partial class MainWindow : Window
             _boundViewModel.SaveProjectAsRequested += OnSaveProjectAsRequested;
             _boundViewModel.OpenDiagnosticsRequested += OnOpenDiagnosticsRequested;
             _boundViewModel.OpenSettingsRequested += OnOpenSettingsRequested;
+            _boundViewModel.RenameProjectRequested += OnRenameProjectRequested;
             _boundViewModel.OpenKhTimerRequested += OnOpenKhTimerRequested;
             _boundViewModel.OpenWebRemoteRequested += OnOpenWebRemoteRequested;
             _boundViewModel.PickDskLogoRequested += OnPickDskLogoRequested;
+        }
+    }
+
+    public void QueueStartupProjectOpen(string projectFilePath)
+    {
+        if (!string.IsNullOrWhiteSpace(projectFilePath))
+        {
+            _pendingStartupProjectPath = projectFilePath;
         }
     }
 
@@ -125,6 +146,17 @@ public partial class MainWindow : Window
     {
         PopulateMonitors(announceStatus: false, forceUpdate: true);
         _monitorWatchdogTimer.Start();
+
+        if (!string.IsNullOrWhiteSpace(_pendingStartupProjectPath))
+        {
+            string startupPath = _pendingStartupProjectPath;
+            _pendingStartupProjectPath = null;
+
+            // Avvia il caricamento progetto subito dopo il primo render senza bloccare lo startup
+            Dispatcher.UIThread.Post(
+                () => _ = OpenProjectFromFilePathAsync(startupPath, confirmUnsaved: false),
+                DispatcherPriority.Background);
+        }
     }
 
     private void OnMonitorRefreshRequested()
@@ -282,7 +314,7 @@ public partial class MainWindow : Window
     }
 
     // =========================================================================
-    // GESTIONE PROGETTI .khv.json + PROTEZIONE MODIFICHE NON SALVATE
+    // GESTIONE PROGETTI .khv / .khv.json + PROTEZIONE MODIFICHE NON SALVATE
     // =========================================================================
 
     private async void OnNewProjectRequested()
@@ -315,6 +347,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        string? selectedPath = null;
         _isHandlingProjectAction = true;
         try
         {
@@ -326,14 +359,36 @@ public partial class MainWindow : Window
             IStorageFolder? startFolder = await ResolveDefaultProjectsFolderAsync();
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Apri progetto KHvision (.khv.json)",
+                Title = "Apri progetto KHvision (*.khv, *.khv.json)",
                 AllowMultiple = false,
                 SuggestedStartLocation = startFolder,
-                FileTypeFilter = [ProjectFileFilter]
+                FileTypeFilter = [OpenProjectFileFilter, SaveProjectFileFilter, LegacyProjectFileFilter]
             });
 
-            string? path = files.FirstOrDefault()?.TryGetLocalPath();
-            if (string.IsNullOrWhiteSpace(path))
+            selectedPath = files.FirstOrDefault()?.TryGetLocalPath();
+        }
+        finally
+        {
+            _isHandlingProjectAction = false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(selectedPath))
+        {
+            await OpenProjectFromFilePathAsync(selectedPath, confirmUnsaved: false);
+        }
+    }
+
+    private async Task OpenProjectFromFilePathAsync(string path, bool confirmUnsaved)
+    {
+        if (_boundViewModel is null || string.IsNullOrWhiteSpace(path) || _isHandlingProjectAction)
+        {
+            return;
+        }
+
+        _isHandlingProjectAction = true;
+        try
+        {
+            if (confirmUnsaved && !await ConfirmUnsavedChangesAsync())
             {
                 return;
             }
@@ -427,18 +482,44 @@ public partial class MainWindow : Window
                 return false;
             }
 
-            string suggested = string.IsNullOrWhiteSpace(_boundViewModel.CurrentProjectPath)
-                ? "Progetto_KHvision.khv.json"
-                : Path.GetFileName(_boundViewModel.CurrentProjectPath);
+            string suggested;
+            if (string.IsNullOrWhiteSpace(_boundViewModel.CurrentProjectPath))
+            {
+                string baseName = _boundViewModel.ProjectDisplayName;
+                if (string.IsNullOrWhiteSpace(baseName) ||
+                    string.Equals(baseName, "Senza titolo", StringComparison.OrdinalIgnoreCase))
+                {
+                    suggested = "Progetto_KHvision.khv";
+                }
+                else
+                {
+                    foreach (char invalid in Path.GetInvalidFileNameChars())
+                    {
+                        baseName = baseName.Replace(invalid, '_');
+                    }
+
+                    suggested = baseName.EndsWith(".khv", StringComparison.OrdinalIgnoreCase)
+                        ? baseName
+                        : $"{baseName}.khv";
+                }
+            }
+            else
+            {
+                string existingName = Path.GetFileName(_boundViewModel.CurrentProjectPath);
+                const string legacyExt = ".khv.json";
+                suggested = existingName.EndsWith(legacyExt, StringComparison.OrdinalIgnoreCase)
+                    ? $"{existingName[..^legacyExt.Length]}.khv"
+                    : existingName;
+            }
 
             IStorageFolder? startFolder = await ResolveDefaultProjectsFolderAsync();
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Salva progetto KHvision (.khv.json)",
+                Title = "Salva progetto KHvision (*.khv)",
                 SuggestedFileName = suggested,
-                DefaultExtension = "khv.json",
+                DefaultExtension = "khv",
                 SuggestedStartLocation = startFolder,
-                FileTypeChoices = [ProjectFileFilter]
+                FileTypeChoices = [SaveProjectFileFilter, LegacyProjectFileFilter]
             });
 
             targetPath = file?.TryGetLocalPath();
@@ -447,9 +528,10 @@ public partial class MainWindow : Window
                 return false;
             }
 
-            if (!targetPath.EndsWith(".khv.json", StringComparison.OrdinalIgnoreCase))
+            if (!targetPath.EndsWith(".khv", StringComparison.OrdinalIgnoreCase) &&
+                !targetPath.EndsWith(".khv.json", StringComparison.OrdinalIgnoreCase))
             {
-                targetPath = $"{targetPath}.khv.json";
+                targetPath = $"{targetPath}.khv";
             }
         }
 
@@ -518,21 +600,47 @@ public partial class MainWindow : Window
 
         _diagnosticsWindow = new DiagnosticsWindow(
             _boundViewModel.GetDiagnosticsSnapshot,
+            _boundViewModel.GetExtendedDiagnosticsSummary,
             _boundViewModel.LogDirectoryPath);
 
         _diagnosticsWindow.Closed += (_, _) => _diagnosticsWindow = null;
         _diagnosticsWindow.Show(this);
     }
 
-    private async void OnOpenSettingsRequested()
+    private async void OnOpenSettingsRequested(int initialTabIndex)
     {
         if (_boundViewModel is null)
         {
             return;
         }
 
-        var dialog = new SettingsWindow(_boundViewModel);
+        var dialog = new SettingsWindow(_boundViewModel, initialTabIndex);
         await dialog.ShowDialog(this);
+    }
+
+    private async void OnRenameProjectRequested(string currentName)
+    {
+        if (_boundViewModel is null)
+        {
+            return;
+        }
+
+        string initial = string.Equals(currentName, "Senza titolo", StringComparison.OrdinalIgnoreCase)
+            ? string.Empty
+            : currentName;
+
+        var dialog = new RenameSourceDialog(
+            initial,
+            windowTitle: "KHvision — Rinomina Progetto",
+            headerTitle: "RINOMINA PROGETTO",
+            fieldLabel: "NOME PROGETTO",
+            watermark: "Es. Congresso Domenica Mattina...");
+
+        string? newName = await dialog.ShowDialog<string?>(this);
+        if (!string.IsNullOrWhiteSpace(newName))
+        {
+            _boundViewModel.ApplyRenameProject(newName);
+        }
     }
 
     private async Task<IStorageFolder?> ResolveDefaultProjectsFolderAsync()
@@ -724,6 +832,51 @@ public partial class MainWindow : Window
         _boundViewModel?.ResetContextualSourceGainCommand.Execute(null);
     }
 
+    private void OnPreviewFaderDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        _boundViewModel?.ResetPreviewAudioStripVolumeCommand.Execute(null);
+    }
+
+    private void OnProgramFaderDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        _boundViewModel?.ResetProgramAudioStripVolumeCommand.Execute(null);
+    }
+
+    private void OnDskLogoScaleDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        _boundViewModel?.ResetDskLogoScale();
+    }
+
+    private void OnDskLogoOpacityDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        _boundViewModel?.ResetDskLogoOpacity();
+    }
+
+    private void OnPipScaleDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        _boundViewModel?.ResetPipScale();
+    }
+
+    private void OnPipCropLeftDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        _boundViewModel?.ResetPipCropSide("Left");
+    }
+
+    private void OnPipCropRightDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        _boundViewModel?.ResetPipCropSide("Right");
+    }
+
+    private void OnPipCropTopDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        _boundViewModel?.ResetPipCropSide("Top");
+    }
+
+    private void OnPipCropBottomDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        _boundViewModel?.ResetPipCropSide("Bottom");
+    }
+
     private async void OnAddWindowCaptureRequested()
     {
         if (_boundViewModel is null)
@@ -748,7 +901,7 @@ public partial class MainWindow : Window
 
         var dialog = new CameraPickerDialog(
             _boundViewModel.GetCameraDevicesAsync,
-            _boundViewModel.GetAudioCaptureDevices);
+            _boundViewModel.GetAudioCaptureDevicesAsync);
 
         CameraPickerResult? result = await dialog.ShowDialog<CameraPickerResult?>(this);
         if (result is not null)

@@ -1,32 +1,33 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="using:KHvision.App"
         xmlns:vm="using:KHvision.App.ViewModels"
         x:Class="KHvision.App.Views.SettingsWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="KHvision — Impostazioni"
-        Icon="avares://KHvision.App/Assets/branding/windows_app_icon.png"
-        Width="700"
-        Height="560"
+        Title="KHvision — Impostazioni di Sistema"
+        Icon="{x:Static app:BrandAssetCache.AppWindowIcon}"
+        Width="740"
+        Height="600"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource BgMainBrush}">
 
-  <Grid RowDefinitions="38,34,*,48">
+  <Grid RowDefinitions="40,34,*,50">
 
-    <!-- Header -->
+    <!-- Header pulito: IMPOSTAZIONI DI SISTEMA + badge versione dinamico -->
     <Border Grid.Row="0"
             Background="{StaticResource BgPanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="0,0,0,1"
-            Padding="12,0">
+            Padding="14,0">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Image Source="avares://KHvision.App/Assets/branding/logo_white_trimmed.png"
+          <Image Source="{x:Static app:BrandAssetCache.LogoWhiteBitmap}"
                  Height="15"
                  Stretch="Uniform"
                  VerticalAlignment="Center" />
           <Border Width="1" Height="14" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
-          <TextBlock Text="IMPOSTAZIONI DI MACCHINA"
+          <TextBlock Text="IMPOSTAZIONI DI SISTEMA"
                      FontSize="11.5"
                      FontWeight="Bold"
                      LetterSpacing="0.7"
@@ -34,12 +35,19 @@
                      VerticalAlignment="Center" />
         </StackPanel>
 
-        <TextBlock Grid.Column="1"
-                   Text="settings.json"
-                   FontFamily="{StaticResource MonoFont}"
-                   FontSize="10"
-                   Foreground="{StaticResource TextSecondaryBrush}"
-                   VerticalAlignment="Center" />
+        <Border Grid.Column="1"
+                Background="{StaticResource BgSurfaceBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="7,2"
+                VerticalAlignment="Center">
+          <TextBlock Text="{Binding AppVersionBadge}"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="10"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource TextSecondaryBrush}" />
+        </Border>
       </Grid>
     </Border>
 
@@ -73,9 +81,9 @@
       </StackPanel>
     </Border>
 
-    <!-- Contenuto Tab -->
+    <!-- Contenuto Tab con padding inferiore generoso -->
     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-      <Grid Margin="14,12">
+      <Grid Margin="14,12,14,28">
 
         <!-- =============================================================== -->
         <!-- TAB 1: VIDEO                                                    -->
@@ -89,7 +97,7 @@
                   CornerRadius="2"
                   Padding="12,10">
             <StackPanel Spacing="7">
-              <TextBlock Text="FREQUENZA COMPOSITOR VIDEO (APPLICATA A CALDO)"
+              <TextBlock Text="FREQUENZA VIDEO COMPOSITOR"
                          FontSize="10"
                          FontWeight="Bold"
                          LetterSpacing="0.7"
@@ -108,7 +116,7 @@
                         Content="60 Hz · NTSC / PC"
                         Click="OnSelectFps60" />
               </Grid>
-              <TextBlock Text="Aggiorna il frame pacing del render loop D3D11 senza ricreare la device GPU."
+              <TextBlock Text="Applicato istantaneamente senza riavviare."
                          FontSize="10"
                          Foreground="{StaticResource TextSecondaryBrush}" />
             </StackPanel>
@@ -121,7 +129,7 @@
                   CornerRadius="2"
                   Padding="12,10">
             <StackPanel Spacing="7">
-              <TextBlock Text="RISOLUZIONE CANVAS INTERNO GPU"
+              <TextBlock Text="RISOLUZIONE CANVAS INTERNO"
                          FontSize="10"
                          FontWeight="Bold"
                          LetterSpacing="0.7"
@@ -149,31 +157,104 @@
             </StackPanel>
           </Border>
 
-          <!-- Monitor Preferito & Sicurezza ESC -->
+          <!-- Monitor Output Preferito + Aggiorna / Identifica + Sicurezza Shift+ESC -->
           <Border Background="{StaticResource BgPanelBrush}"
                   BorderBrush="{StaticResource BorderBrush}"
                   BorderThickness="1"
                   CornerRadius="2"
                   Padding="12,10">
             <StackPanel Spacing="10">
-              <Grid ColumnDefinitions="180,10,*">
+              <Grid ColumnDefinitions="*,Auto,6,Auto">
                 <TextBlock Grid.Column="0"
                            Text="MONITOR OUTPUT PREFERITO"
                            FontSize="10"
                            FontWeight="Bold"
-                           LetterSpacing="0.6"
+                           LetterSpacing="0.7"
                            Foreground="{StaticResource TextSecondaryBrush}"
                            VerticalAlignment="Center" />
-                <ComboBox x:Name="PreferredMonitorCombo"
-                          Grid.Column="2"
-                          Classes="bc-combo"
-                          HorizontalAlignment="Stretch"
-                          SelectionChanged="OnMonitorSelectionChanged" />
+                <Button Grid.Column="1"
+                        Classes="bc-btn"
+                        Height="24"
+                        Padding="9,0"
+                        FontSize="10"
+                        Content="Aggiorna Display"
+                        Click="OnRefreshMonitorsClick" />
+                <Button Grid.Column="3"
+                        Classes="bc-btn"
+                        Height="24"
+                        Padding="9,0"
+                        FontSize="10"
+                        Content="Identifica Monitor"
+                        Click="OnIdentifyMonitorsClick" />
               </Grid>
+
+              <ComboBox x:Name="PreferredMonitorCombo"
+                        Classes="bc-combo"
+                        HorizontalAlignment="Stretch"
+                        SelectionChanged="OnMonitorSelectionChanged" />
 
               <CheckBox x:Name="EscClosesOutputCheckBox"
                         Classes="bc-check"
-                        Content="Tasto ESC chiude immediatamente la finestra Output Live (consigliato)" />
+                        Content="Combinazione Shift + ESC chiude la finestra Output Live"
+                        IsCheckedChanged="OnFormControlChanged" />
+            </StackPanel>
+          </Border>
+
+          <!-- Grafica e Transizioni (DSK / PiP) — spostato dal deck principale -->
+          <Border Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="12,10">
+            <StackPanel Spacing="9">
+              <TextBlock Text="GRAFICA E TRANSIZIONI (DSK / PiP)"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+
+              <Grid ColumnDefinitions="*,10,*,10,*">
+                <!-- Fade DSK -->
+                <StackPanel Grid.Column="0" Spacing="5">
+                  <TextBlock Text="FADE DSK (ms)"
+                             FontSize="9.5"
+                             FontWeight="Bold"
+                             LetterSpacing="0.6"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                  <Grid ColumnDefinitions="*,3,*,3,*">
+                    <Button x:Name="DskFade200Btn" Grid.Column="0" Classes="bc-seg" Height="28" Content="200" Click="OnSelectDskFade200" />
+                    <Button x:Name="DskFade350Btn" Grid.Column="2" Classes="bc-seg" Height="28" Content="350" Click="OnSelectDskFade350" />
+                    <Button x:Name="DskFade600Btn" Grid.Column="4" Classes="bc-seg" Height="28" Content="600" Click="OnSelectDskFade600" />
+                  </Grid>
+                </StackPanel>
+
+                <!-- Fade PiP -->
+                <StackPanel Grid.Column="2" Spacing="5">
+                  <TextBlock Text="FADE PiP (ms)"
+                             FontSize="9.5"
+                             FontWeight="Bold"
+                             LetterSpacing="0.6"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                  <Grid ColumnDefinitions="*,3,*,3,*">
+                    <Button x:Name="PipFade200Btn" Grid.Column="0" Classes="bc-seg" Height="28" Content="200" Click="OnSelectPipFade200" />
+                    <Button x:Name="PipFade300Btn" Grid.Column="2" Classes="bc-seg" Height="28" Content="300" Click="OnSelectPipFade300" />
+                    <Button x:Name="PipFade500Btn" Grid.Column="4" Classes="bc-seg" Height="28" Content="500" Click="OnSelectPipFade500" />
+                  </Grid>
+                </StackPanel>
+
+                <!-- Bordo Riquadro PiP -->
+                <StackPanel Grid.Column="4" Spacing="5">
+                  <TextBlock Text="BORDO RIQUADRO PiP"
+                             FontSize="9.5"
+                             FontWeight="Bold"
+                             LetterSpacing="0.6"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                  <Grid ColumnDefinitions="*,4,*">
+                    <Button x:Name="PipBorder0Btn" Grid.Column="0" Classes="bc-seg" Height="28" Content="0 px" Click="OnSelectPipBorder0" />
+                    <Button x:Name="PipBorder2Btn" Grid.Column="2" Classes="bc-seg" Height="28" Content="2 px" Click="OnSelectPipBorder2" />
+                  </Grid>
+                </StackPanel>
+              </Grid>
             </StackPanel>
           </Border>
 
@@ -213,28 +294,33 @@
                          Foreground="{StaticResource WarningAmberBrush}"
                          TextWrapping="Wrap" />
 
-              <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,6,Auto">
+              <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,8,Auto">
                 <CheckBox x:Name="StageShowClockCheckBox"
                           Grid.Row="0" Grid.Column="0"
                           Classes="bc-check"
-                          Content="Orologio" />
+                          Content="Orologio"
+                          IsCheckedChanged="OnFormControlChanged" />
                 <CheckBox x:Name="StageShowKhTimerCheckBox"
                           Grid.Row="0" Grid.Column="1"
                           Classes="bc-check"
-                          Content="Countdown KH Timer" />
+                          Content="Countdown KH Timer"
+                          IsCheckedChanged="OnFormControlChanged" />
                 <CheckBox x:Name="StageShowProgramPreviewCheckBox"
                           Grid.Row="0" Grid.Column="2"
                           Classes="bc-check"
-                          Content="Anteprima PGM" />
+                          Content="Anteprima PGM"
+                          IsCheckedChanged="OnFormControlChanged" />
 
                 <CheckBox x:Name="StageShowPartTitleCheckBox"
                           Grid.Row="2" Grid.Column="0"
                           Classes="bc-check"
-                          Content="Titolo Parte" />
+                          Content="Titolo Parte"
+                          IsCheckedChanged="OnFormControlChanged" />
                 <CheckBox x:Name="StageClock24hCheckBox"
                           Grid.Row="2" Grid.Column="1"
                           Classes="bc-check"
-                          Content="Formato 24h" />
+                          Content="Formato 24h"
+                          IsCheckedChanged="OnFormControlChanged" />
               </Grid>
             </StackPanel>
           </Border>
@@ -246,18 +332,30 @@
         <!-- =============================================================== -->
         <StackPanel x:Name="AudioTabPanel" Spacing="10" IsVisible="False">
 
-          <!-- Dispositivi WASAPI predefiniti -->
+          <!-- Dispositivi WASAPI + Aggiorna Dispositivi (asincrono) -->
           <Border Background="{StaticResource BgPanelBrush}"
                   BorderBrush="{StaticResource BorderBrush}"
                   BorderThickness="1"
                   CornerRadius="2"
                   Padding="12,10">
-            <StackPanel Spacing="9">
-              <TextBlock Text="USCITE AUDIO WASAPI PREDEFINITE ALL'AVVIO"
-                         FontSize="10"
-                         FontWeight="Bold"
-                         LetterSpacing="0.7"
-                         Foreground="{StaticResource TextSecondaryBrush}" />
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0"
+                           Text="USCITE AUDIO WASAPI"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           LetterSpacing="0.7"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <Button x:Name="RefreshAudioDevicesBtn"
+                        Grid.Column="1"
+                        Classes="bc-btn"
+                        Height="24"
+                        Padding="10,0"
+                        FontSize="10"
+                        Content="Aggiorna Dispositivi"
+                        Click="OnRefreshAudioDevicesClick" />
+              </Grid>
 
               <Grid ColumnDefinitions="150,10,*" RowDefinitions="Auto,8,Auto">
                 <TextBlock Grid.Row="0" Grid.Column="0"
@@ -269,7 +367,8 @@
                 <ComboBox x:Name="DefaultMasterDeviceCombo"
                           Grid.Row="0" Grid.Column="2"
                           Classes="bc-combo"
-                          HorizontalAlignment="Stretch" />
+                          HorizontalAlignment="Stretch"
+                          SelectionChanged="OnFormSelectionChanged" />
 
                 <TextBlock Grid.Row="2" Grid.Column="0"
                            Text="CUE OUT (CUFFIE)"
@@ -280,7 +379,8 @@
                 <ComboBox x:Name="DefaultCueDeviceCombo"
                           Grid.Row="2" Grid.Column="2"
                           Classes="bc-combo"
-                          HorizontalAlignment="Stretch" />
+                          HorizontalAlignment="Stretch"
+                          SelectionChanged="OnFormSelectionChanged" />
               </Grid>
             </StackPanel>
           </Border>
@@ -292,7 +392,7 @@
                   CornerRadius="2"
                   Padding="12,10">
             <StackPanel Spacing="7">
-              <TextBlock Text="SOGLIA MASTER SAFETY LIMITER (APPLICATA A CALDO)"
+              <TextBlock Text="SOGLIA MASTER SAFETY LIMITER"
                          FontSize="10"
                          FontWeight="Bold"
                          LetterSpacing="0.7"
@@ -303,7 +403,29 @@
                 <Button x:Name="Lim20Btn" Grid.Column="4" Classes="bc-seg" Height="30" Content="-2.0 dBFS" Click="OnSelectLim20" />
                 <Button x:Name="Lim30Btn" Grid.Column="6" Classes="bc-seg" Height="30" Content="-3.0 dBFS" Click="OnSelectLim30" />
               </Grid>
-              <TextBlock Text="Protezione soft-brickwall sul bus PGM Master verso l'impianto PA di sala (default: -1.0 dBFS)."
+              <TextBlock Text="Protezione soft-brickwall sul bus PGM Master verso l'impianto di sala (default: -1.0 dBFS)."
+                         FontSize="10"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+            </StackPanel>
+          </Border>
+
+          <!-- Tono di riferimento 1kHz (spostato dal mixer principale) -->
+          <Border Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="12,10">
+            <StackPanel Spacing="6">
+              <TextBlock Text="GENERATORE TEST AUDIO"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+              <ToggleButton x:Name="TestToneToggleSwitch"
+                            Classes="bc-switch amber-switch"
+                            Content="1kHz TONE (-20 dBFS su Test Bars)"
+                            IsChecked="{Binding IsTestToneEnabled, Mode=TwoWay}" />
+              <TextBlock Text="Inietta un segnale sinusoidale di taratura a 1 kHz sulla sorgente TEST BARS per allineamento mixer esterno."
                          FontSize="10"
                          Foreground="{StaticResource TextSecondaryBrush}" />
             </StackPanel>
@@ -315,10 +437,11 @@
                   BorderThickness="1"
                   CornerRadius="2"
                   Padding="12,10">
-            <StackPanel Spacing="5">
+            <StackPanel Spacing="6">
               <CheckBox x:Name="DefaultAfvCheckBox"
                         Classes="bc-check"
-                        Content="AFV (Audio Follows Video) attivo di default all'avvio e su Nuovo Progetto" />
+                        Content="AFV (Audio Follows Video) attivo di default all'avvio e su Nuovo Progetto"
+                        IsCheckedChanged="OnFormControlChanged" />
               <TextBlock Text="Sincronizza automaticamente l'audio della sorgente con CUT, FADE e FTB."
                          FontSize="10"
                          Foreground="{StaticResource TextSecondaryBrush}" />
@@ -332,20 +455,21 @@
         <!-- =============================================================== -->
         <StackPanel x:Name="KhTimerTabPanel" Spacing="10" IsVisible="False">
 
-          <!-- Stato live connessione -->
+          <!-- Stato live connessione (senza duplicazione di "Disconnesso") -->
           <Border Background="{StaticResource BgPanelBrush}"
                   BorderBrush="{StaticResource BorderBrush}"
                   BorderThickness="1"
                   CornerRadius="2"
                   Padding="12,10">
             <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0" Spacing="3">
-                <TextBlock Text="STATO CONNESSIONE KH TIMER (HTTP)"
+              <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="STATO CONNESSIONE KH TIMER"
                            FontSize="10"
                            FontWeight="Bold"
                            LetterSpacing="0.7"
                            Foreground="{StaticResource TextSecondaryBrush}" />
                 <TextBlock Text="{Binding KhTimerStatusDetail}"
+                           IsVisible="{Binding ShowKhTimerStatusDetail}"
                            FontSize="11.5"
                            Foreground="{StaticResource TextPrimaryBrush}"
                            TextWrapping="Wrap" />
@@ -377,6 +501,12 @@
                   CornerRadius="2"
                   Padding="12,10">
             <StackPanel Spacing="9">
+              <TextBlock Text="CREDENZIALI DI CONNESSIONE"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+
               <Grid ColumnDefinitions="130,10,*" RowDefinitions="Auto,8,Auto">
                 <TextBlock Grid.Row="0" Grid.Column="0"
                            Text="INDIRIZZO SERVER"
@@ -389,7 +519,8 @@
                          Grid.Row="0" Grid.Column="2"
                          Classes="bc-input"
                          FontFamily="{StaticResource MonoFont}"
-                         Watermark="http://192.168.0.20:8080 oppure link QR /pair?t=..." />
+                         Watermark="http://192.168.0.20:8080 oppure link QR di abbinamento"
+                         TextChanged="OnFormTextChanged" />
 
                 <TextBlock Grid.Row="2" Grid.Column="0"
                            Text="PIN SESSIONE"
@@ -404,12 +535,12 @@
                          FontFamily="{StaticResource MonoFont}"
                          PasswordChar="•"
                          MaxLength="64"
-                         Watermark="Solo in RAM per la sessione (non richiesto con link QR)" />
+                         Watermark="Inserisci PIN (non richiesto con link QR)" />
               </Grid>
 
               <Grid ColumnDefinitions="*,Auto,8,Auto">
                 <TextBlock Grid.Column="0"
-                           Text="Sicurezza: PIN e cookie kht_sid restano solo in RAM e non vengono mai scritti su disco."
+                           Text="PIN e sessione restano solo in RAM e non vengono salvati su disco."
                            FontSize="9.5"
                            Foreground="{StaticResource TextSecondaryBrush}"
                            TextWrapping="Wrap"
@@ -431,21 +562,39 @@
                         IsEnabled="{Binding CanConnectKhTimer}"
                         Click="OnKhTimerConnectClick" />
               </Grid>
-
-              <CheckBox x:Name="ShowKhTimerOnProgramCheckBox"
-                        Classes="bc-check"
-                        Content="Mostra overlay timer su Program (PGM)" />
             </StackPanel>
           </Border>
 
-          <!-- Riepilogo Programma /api/program -->
+          <!-- Card separata per Overlay su Program (PGM) -->
+          <Border Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="12,10">
+            <StackPanel Spacing="6">
+              <TextBlock Text="OVERLAY VIDEO IN ONDA"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+              <ToggleButton x:Name="ShowKhTimerOnProgramSwitch"
+                            Classes="bc-switch"
+                            Content="Mostra overlay timer su Program (PGM)"
+                            IsCheckedChanged="OnFormControlChanged" />
+              <TextBlock Text="Visualizza il badge countdown direttamente sopra l'uscita video principale quando KH Timer è connesso."
+                         FontSize="10"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+            </StackPanel>
+          </Border>
+
+          <!-- Riepilogo Programma Sincronizzato -->
           <Border Background="{StaticResource BgPanelBrush}"
                   BorderBrush="{StaticResource BorderBrush}"
                   BorderThickness="1"
                   CornerRadius="2"
                   Padding="12,9">
             <StackPanel Spacing="3">
-              <TextBlock Text="PROGRAMMA SINCRONIZZATO (/api/program)"
+              <TextBlock Text="PROGRAMMA SINCRONIZZATO"
                          FontSize="9.5"
                          FontWeight="Bold"
                          LetterSpacing="0.7"
@@ -483,21 +632,21 @@
                        TextWrapping="Wrap" />
           </Border>
 
-          <!-- Controlli Server & Sicurezza -->
+          <!-- Controlli Server & Sicurezza con ToggleSwitch evidente -->
           <Border Background="{StaticResource BgPanelBrush}"
                   BorderBrush="{StaticResource BorderBrush}"
                   BorderThickness="1"
                   CornerRadius="2"
-                  Padding="12,10">
-            <StackPanel Spacing="9">
+                  Padding="12,11">
+            <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto,8,86,10,Auto">
-                <CheckBox x:Name="WebRemoteEnableCheckBox"
-                          Grid.Column="0"
-                          Classes="bc-check"
-                          FontWeight="Bold"
-                          Content="Attiva Server Web-Remote (LAN)"
-                          IsEnabled="{Binding CanControlWebRemote}"
-                          IsCheckedChanged="OnWebRemoteEnableChanged" />
+                <ToggleButton x:Name="WebRemoteEnableSwitch"
+                              Grid.Column="0"
+                              Classes="bc-switch"
+                              FontWeight="Bold"
+                              Content="Attiva Server Web-Remote (LAN)"
+                              IsEnabled="{Binding CanControlWebRemote}"
+                              IsCheckedChanged="OnWebRemoteEnableChanged" />
 
                 <TextBlock Grid.Column="1"
                            Text="PORTA"
@@ -528,22 +677,24 @@
 
               <Border Height="1" Background="{StaticResource BorderSubtleBrush}" />
 
-              <CheckBox x:Name="WebRemoteAllowCommandsCheckBox"
-                        Classes="bc-check"
-                        Content="Consenti Comandi Regia (Remote Control)"
-                        IsEnabled="{Binding CanControlWebRemote}"
-                        IsCheckedChanged="OnWebRemoteAllowCommandsChanged" />
-              <TextBlock Text="Di default è attivo solo il Tally Light in sola lettura. Abilita solo se vuoi usare smartphone/tablet come telecomando."
-                         FontSize="9.5"
-                         Foreground="{StaticResource TextSecondaryBrush}"
-                         TextWrapping="Wrap"
-                         Margin="24,-4,0,0" />
+              <!-- Opzioni secondarie disabilitate visivamente quando il server è SPENTO -->
+              <StackPanel x:Name="WebRemoteSecondaryOptionsPanel"
+                          Spacing="8">
+                <CheckBox x:Name="WebRemoteAllowCommandsCheckBox"
+                          Classes="bc-check"
+                          Content="Consenti Comandi Regia (Remote Control)"
+                          IsCheckedChanged="OnWebRemoteAllowCommandsChanged" />
+                <TextBlock Text="Di default è attivo solo il Tally Light in sola lettura. Abilita solo se vuoi usare smartphone/tablet come telecomando."
+                           FontSize="9.5"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           TextWrapping="Wrap"
+                           Margin="24,-4,0,0" />
 
-              <CheckBox x:Name="WebRemoteIncludePipCheckBox"
-                        Classes="bc-check"
-                        Content="Includi PiP / LIS nel Tally (LIVE rosso anche per sorgente nel riquadro PiP)"
-                        IsEnabled="{Binding CanControlWebRemote}"
-                        IsCheckedChanged="OnWebRemoteIncludePipChanged" />
+                <CheckBox x:Name="WebRemoteIncludePipCheckBox"
+                          Classes="bc-check"
+                          Content="Includi PiP / LIS nel Tally (LIVE rosso anche per sorgente nel riquadro PiP)"
+                          IsCheckedChanged="OnWebRemoteIncludePipChanged" />
+              </StackPanel>
             </StackPanel>
           </Border>
 
@@ -653,7 +804,7 @@
                   </Border>
                 </Grid>
 
-                <TextBlock Text="PIN, sessioni e token QR non vengono mai scritti su settings.json e si rigenerano ad ogni avvio del server."
+                <TextBlock Text="PIN, sessioni e token QR restano solo in RAM e si rigenerano ad ogni avvio del server."
                            FontSize="9.5"
                            Foreground="{StaticResource TextSecondaryBrush}"
                            TextWrapping="Wrap" />
@@ -686,12 +837,13 @@
                   BorderThickness="1"
                   CornerRadius="2"
                   Padding="12,10">
-            <StackPanel Spacing="9">
+            <StackPanel Spacing="10">
               <CheckBox x:Name="ConfirmOnCloseCheckBox"
                         Classes="bc-check"
-                        Content="Chiedi conferma alla chiusura se il progetto ha modifiche non salvate" />
+                        Content="Chiedi conferma alla chiusura se il progetto ha modifiche non salvate"
+                        IsCheckedChanged="OnFormControlChanged" />
 
-              <Grid ColumnDefinitions="165,8,*,6,Auto">
+              <Grid ColumnDefinitions="150,8,*,6,Auto">
                 <TextBlock Grid.Column="0"
                            Text="CARTELLA PROGETTI"
                            FontSize="10"
@@ -704,7 +856,8 @@
                          Classes="bc-input"
                          FontFamily="{StaticResource MonoFont}"
                          FontSize="10.5"
-                         Watermark="(Predefinita di sistema)" />
+                         Watermark="(Predefinita di sistema)"
+                         TextChanged="OnFormTextChanged" />
                 <Button Grid.Column="4"
                         Classes="bc-btn"
                         Height="28"
@@ -716,64 +869,150 @@
             </StackPanel>
           </Border>
 
-          <!-- Riepilogo scorciatoie tastiera -->
+          <!-- Griglia a 2 colonne pulita con veri Keycap Broadcast -->
           <Border Background="{StaticResource BgPanelBrush}"
                   BorderBrush="{StaticResource BorderBrush}"
                   BorderThickness="1"
                   CornerRadius="2"
-                  Padding="12,9">
-            <StackPanel Spacing="6">
+                  Padding="12,10">
+            <StackPanel Spacing="8">
               <TextBlock Text="SCORCIATOIE TASTIERA BROADCAST"
                          FontSize="10"
                          FontWeight="Bold"
                          LetterSpacing="0.7"
                          Foreground="{StaticResource TextSecondaryBrush}" />
 
-              <Grid ColumnDefinitions="130,*,130,*" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,2,0,0">
-                <TextBlock Grid.Row="0" Grid.Column="0" Text="Spazio" FontFamily="{StaticResource MonoFont}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
-                <TextBlock Grid.Row="0" Grid.Column="1" Text="Transizione FADE" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+              <Grid ColumnDefinitions="*,16,*" RowDefinitions="Auto,8,Auto,8,Auto,8,Auto">
+                <!-- Riga 0 -->
+                <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="126,*">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="INVIO" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="Taglio immediato CUT" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                </Grid>
 
-                <TextBlock Grid.Row="0" Grid.Column="2" Text="Ctrl + L" FontFamily="{StaticResource MonoFont}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource WarningAmberBrush}" Margin="0,2" />
-                <TextBlock Grid.Row="0" Grid.Column="3" Text="Attiva/Disattiva SAFE LOCK" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+                <Grid Grid.Row="0" Grid.Column="2" ColumnDefinitions="134,*">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="Ctrl" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource WarningAmberBrush}" />
+                    </Border>
+                    <TextBlock Text="+" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="L" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource WarningAmberBrush}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="Attiva/Disattiva SAFE LOCK" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                </Grid>
 
-                <TextBlock Grid.Row="1" Grid.Column="0" Text="Invio" FontFamily="{StaticResource MonoFont}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
-                <TextBlock Grid.Row="1" Grid.Column="1" Text="Taglio immediato CUT" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+                <!-- Riga 1 -->
+                <Grid Grid.Row="2" Grid.Column="0" ColumnDefinitions="126,*">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="SPAZIO" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="Transizione FADE" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                </Grid>
 
-                <TextBlock Grid.Row="1" Grid.Column="2" Text="Ctrl + S / Shift+S" FontFamily="{StaticResource MonoFont}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
-                <TextBlock Grid.Row="1" Grid.Column="3" Text="Salva / Salva come" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+                <Grid Grid.Row="2" Grid.Column="2" ColumnDefinitions="134,*">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="Ctrl" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    </Border>
+                    <TextBlock Text="+" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="S" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="Salva progetto" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                </Grid>
 
-                <TextBlock Grid.Row="2" Grid.Column="0" Text="F12" FontFamily="{StaticResource MonoFont}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource WarningAmberBrush}" Margin="0,2" />
-                <TextBlock Grid.Row="2" Grid.Column="1" Text="Emergenza FTB (Nero)" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+                <!-- Riga 2 -->
+                <Grid Grid.Row="4" Grid.Column="0" ColumnDefinitions="126,*">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="F12" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource WarningAmberBrush}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="Emergenza FTB (Nero)" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                </Grid>
 
-                <TextBlock Grid.Row="2" Grid.Column="2" Text="Ctrl + O / N" FontFamily="{StaticResource MonoFont}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2" />
-                <TextBlock Grid.Row="2" Grid.Column="3" Text="Apri / Nuovo progetto" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+                <Grid Grid.Row="4" Grid.Column="2" ColumnDefinitions="134,*">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="Ctrl" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    </Border>
+                    <TextBlock Text="+" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="Shift" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    </Border>
+                    <TextBlock Text="+" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="S" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="Salva progetto come..." FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                </Grid>
 
-                <TextBlock Grid.Row="3" Grid.Column="0" Text="ESC" FontFamily="{StaticResource MonoFont}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource ProgramRedBrush}" Margin="0,2" />
-                <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Text="Chiude finestra Output Live fullscreen (se abilitato in tab Video)" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+                <!-- Riga 3 -->
+                <Grid Grid.Row="6" Grid.Column="0" ColumnDefinitions="126,*">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="Shift" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource ProgramRedBrush}" />
+                    </Border>
+                    <TextBlock Text="+" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="ESC" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource ProgramRedBrush}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="Chiude Output Live" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                </Grid>
+
+                <Grid Grid.Row="6" Grid.Column="2" ColumnDefinitions="134,*">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="Ctrl" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    </Border>
+                    <TextBlock Text="+" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <Border Classes="bc-keycap">
+                      <TextBlock Text="O / N" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="Apri / Nuovo progetto" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                </Grid>
               </Grid>
             </StackPanel>
           </Border>
 
-          <!-- Cartelle diagnostica e impostazioni -->
+          <!-- Card dedicata DIAGNOSTICA E FILE (50% / 50%) -->
           <Border Background="{StaticResource BgPanelBrush}"
                   BorderBrush="{StaticResource BorderBrush}"
                   BorderThickness="1"
                   CornerRadius="2"
-                  Padding="12,9">
-            <Grid ColumnDefinitions="*,8,*">
-              <Button Grid.Column="0"
-                      Classes="bc-btn"
-                      Height="30"
-                      FontSize="10.5"
-                      Content="Apri cartella impostazioni"
-                      Click="OnOpenSettingsFolderClick" />
-              <Button Grid.Column="2"
-                      Classes="bc-btn"
-                      Height="30"
-                      FontSize="10.5"
-                      Content="Apri cartella logs"
-                      Click="OnOpenLogsFolderClick" />
-            </Grid>
+                  Padding="12,10">
+            <StackPanel Spacing="8">
+              <TextBlock Text="DIAGNOSTICA E FILE"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+              <Grid ColumnDefinitions="*,10,*">
+                <Button Grid.Column="0"
+                        Classes="bc-btn"
+                        Height="30"
+                        FontSize="10.5"
+                        Content="Apri cartella impostazioni"
+                        Click="OnOpenSettingsFolderClick" />
+                <Button Grid.Column="2"
+                        Classes="bc-btn"
+                        Height="30"
+                        FontSize="10.5"
+                        Content="Apri cartella logs"
+                        Click="OnOpenLogsFolderClick" />
+              </Grid>
+            </StackPanel>
           </Border>
 
         </StackPanel>
@@ -781,15 +1020,16 @@
       </Grid>
     </ScrollViewer>
 
-    <!-- Footer -->
+    <!-- Footer coerente con stato HasUnsavedChanges -->
     <Border Grid.Row="3"
             Background="{StaticResource BgPanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="0,1,0,0"
-            Padding="12,0">
+            Padding="14,0">
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock x:Name="FooterInfoText"
                    Grid.Column="0"
+                   Text="✓ Tutte le modifiche salvate"
                    FontSize="10.5"
                    Foreground="{StaticResource TextSecondaryBrush}"
                    VerticalAlignment="Center"
@@ -797,17 +1037,19 @@
 
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button Classes="bc-btn"
-                  Height="28"
-                  MinWidth="84"
+                  Height="30"
+                  MinWidth="88"
                   FontSize="11"
                   Content="Chiudi"
                   IsCancel="True"
                   Click="OnCancelClick" />
-          <Button Classes="bc-btn-confirm"
-                  Height="28"
-                  MinWidth="140"
+          <Button x:Name="SaveSettingsBtn"
+                  Classes="bc-btn"
+                  Height="30"
+                  MinWidth="148"
                   FontSize="11"
-                  Content="Salva Impostazioni"
+                  Content="Salvato"
+                  IsEnabled="False"
                   Click="OnSaveClick" />
         </StackPanel>
       </Grid>

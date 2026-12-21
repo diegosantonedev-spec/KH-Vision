@@ -1,10 +1,11 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="using:KHvision.App"
         xmlns:vm="using:KHvision.App.ViewModels"
         x:Class="KHvision.App.Views.WebRemoteDialog"
         x:DataType="vm:MainWindowViewModel"
         Title="KHvision — Web Remote &amp; Tally Light"
-        Icon="avares://KHvision.App/Assets/branding/windows_app_icon.png"
+        Icon="{x:Static app:BrandAssetCache.AppWindowIcon}"
         Width="560"
         Height="530"
         CanResize="False"
@@ -21,7 +22,7 @@
             Padding="12,0">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Image Source="avares://KHvision.App/Assets/branding/logo_white_trimmed.png"
+          <Image Source="{x:Static app:BrandAssetCache.LogoWhiteBitmap}"
                  Height="15"
                  Stretch="Uniform"
                  VerticalAlignment="Center" />

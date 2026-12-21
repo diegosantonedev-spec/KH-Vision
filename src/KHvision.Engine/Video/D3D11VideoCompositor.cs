@@ -108,11 +108,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private int _outputWidth;
     private int _outputHeight;
 
-    // Comandi sincronizzati per Attach/Resize/Detach dell'OutputWindow
+    // Comandi sincronizzati non bloccanti per Attach/Resize/Detach dell'OutputWindow
     private OutputCommandKind _pendingOutputCmd = OutputCommandKind.None;
     private nint _pendingHwnd;
     private int _pendingWidth;
     private int _pendingHeight;
+    private volatile bool _detachRequested;
+    private volatile int _outputLifecycleGeneration;
+    private int _activeSwapChainGeneration;
     private readonly ManualResetEventSlim _detachCompletedEvent = new(true);
     private readonly ManualResetEventSlim _disposalsDrainedEvent = new(true);
 
@@ -1936,6 +1939,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
         lock (_outputCmdLock)
         {
+            _detachRequested = false;
+            Interlocked.Increment(ref _outputLifecycleGeneration);
             _pendingHwnd = hwnd;
             _pendingWidth = Math.Max(1, width);
             _pendingHeight = Math.Max(1, height);
@@ -1972,20 +1977,40 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     public void DetachOutputWindow()
     {
+        // Accoda il rilascio SwapChain sul thread compositor senza mai bloccare il thread UI (< 1 ms)
+        DetachOutputWindowCore(waitForCompletion: false);
+    }
+
+    private void DetachOutputWindowCore(bool waitForCompletion)
+    {
+        _detachRequested = true;
+        Interlocked.Increment(ref _outputLifecycleGeneration);
+
         if (!_running)
         {
-            ReleaseOutputSwapChain();
+            if (waitForCompletion)
+            {
+                ReleaseOutputSwapChain();
+            }
+
             return;
         }
 
         lock (_outputCmdLock)
         {
-            _detachCompletedEvent.Reset();
+            if (waitForCompletion)
+            {
+                _detachCompletedEvent.Reset();
+            }
+
             _pendingHwnd = nint.Zero;
             _pendingOutputCmd = OutputCommandKind.Detach;
         }
 
-        _detachCompletedEvent.Wait(500);
+        if (waitForCompletion)
+        {
+            _detachCompletedEvent.Wait(500);
+        }
     }
 
     public bool TryCopyPreviewFrame(Span<byte> destinationBgra, ref long lastSequence, out PreviewFrameData frameInfo)
@@ -2574,8 +2599,12 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             UpdateUiPreviewReadback(ctx);
         }
 
-        // 4. Presentazione Zero-Copy sulla OutputWindow SwapChain (se agganciata)
-        if (_outputBackBufferRtv is not null && _outputWidth > 0 && _outputHeight > 0)
+        // 4. Presentazione Zero-Copy sulla OutputWindow SwapChain (se agganciata e non in fase di detach)
+        if (_outputBackBufferRtv is not null &&
+            !_detachRequested &&
+            _activeSwapChainGeneration == _outputLifecycleGeneration &&
+            _outputWidth > 0 &&
+            _outputHeight > 0)
         {
             ComputeAspectFitRect(_canvasWidth, _canvasHeight, _outputWidth, _outputHeight, out float left, out float top, out float w, out float h);
 
@@ -3065,9 +3094,23 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             return false;
         }
 
+        if (_detachRequested || _activeSwapChainGeneration != _outputLifecycleGeneration)
+        {
+            ReleaseOutputSwapChain();
+            _detachCompletedEvent.Set();
+            return false;
+        }
+
         try
         {
             var hr = _outputSwapChain.Present(1, PresentFlags.None);
+            if (_detachRequested || _activeSwapChainGeneration != _outputLifecycleGeneration)
+            {
+                ReleaseOutputSwapChain();
+                _detachCompletedEvent.Set();
+                return false;
+            }
+
             if (hr.Code == DxgiStatusOccluded)
             {
                 // Finestra momentaneamente occlusa (es. UAC / blocco schermo): non rilasciare SwapChain
@@ -3087,6 +3130,13 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
         catch (SharpGen.Runtime.SharpGenException ex)
         {
+            if (_detachRequested || _activeSwapChainGeneration != _outputLifecycleGeneration)
+            {
+                ReleaseOutputSwapChain();
+                _detachCompletedEvent.Set();
+                return false;
+            }
+
             string reason = FormatDxgiError("Present", ex.ResultCode.Code);
             _logger.Error("DXGI", reason, ex);
             ReleaseOutputSwapChain();
@@ -3095,6 +3145,13 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
         catch (Exception ex)
         {
+            if (_detachRequested || _activeSwapChainGeneration != _outputLifecycleGeneration)
+            {
+                ReleaseOutputSwapChain();
+                _detachCompletedEvent.Set();
+                return false;
+            }
+
             string reason = $"Errore Present SwapChain: {ex.Message}";
             _logger.Error("DXGI", reason, ex);
             ReleaseOutputSwapChain();
@@ -3109,6 +3166,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         nint hwnd;
         int width;
         int height;
+        int lifecycleGen;
 
         lock (_outputCmdLock)
         {
@@ -3116,13 +3174,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             hwnd = _pendingHwnd;
             width = _pendingWidth;
             height = _pendingHeight;
+            lifecycleGen = _outputLifecycleGeneration;
             _pendingOutputCmd = OutputCommandKind.None;
         }
 
         switch (cmd)
         {
             case OutputCommandKind.Attach:
-                AttachSwapChainInternal(hwnd, width, height);
+                AttachSwapChainInternal(hwnd, width, height, lifecycleGen);
                 break;
 
             case OutputCommandKind.Resize:
@@ -3136,10 +3195,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
     }
 
-    private void AttachSwapChainInternal(nint hwnd, int width, int height)
+    private void AttachSwapChainInternal(nint hwnd, int width, int height, int lifecycleGen)
     {
         if (hwnd == _currentOutputHwnd && _outputSwapChain is not null)
         {
+            _activeSwapChainGeneration = lifecycleGen;
             ResizeSwapChainInternal(width, height);
             return;
         }
@@ -3176,6 +3236,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             _currentOutputHwnd = hwnd;
             _outputWidth = Math.Max(1, width);
             _outputHeight = Math.Max(1, height);
+            _activeSwapChainGeneration = lifecycleGen;
             _logger.Info("DXGI", $"Output SwapChain agganciata: {_outputWidth}x{_outputHeight} (HWND=0x{hwnd:X})");
         }
         catch (SharpGen.Runtime.SharpGenException ex)
@@ -3357,6 +3418,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     private void ReleaseOutputSwapChain()
     {
+        if (_outputSwapChain is null && _outputBackBufferRtv is null && _currentOutputHwnd == nint.Zero)
+        {
+            return;
+        }
+
         _deviceManager.Context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
         _outputBackBufferRtv?.Dispose();
         _outputBackBufferRtv = null;
@@ -3489,6 +3555,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
 
         _disposed = true;
+        DetachOutputWindowCore(waitForCompletion: true);
         Stop();
         ReleaseOutputSwapChain();
 

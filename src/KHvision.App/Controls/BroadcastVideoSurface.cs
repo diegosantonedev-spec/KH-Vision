@@ -140,7 +140,7 @@ public sealed class BroadcastVideoSurface : Control
 
     private void DrawSafeSlateThumbnail(DrawingContext context, Rect frame, InputSource source)
     {
-        Bitmap? slate = BrandingAssets.SafeSlateBitmap;
+        Bitmap? slate = BrandAssetCache.SafeSlateBitmap;
         if (slate is not null && slate.PixelSize.Width > 0 && slate.PixelSize.Height > 0)
         {
             var src = new Rect(0, 0, slate.PixelSize.Width, slate.PixelSize.Height);

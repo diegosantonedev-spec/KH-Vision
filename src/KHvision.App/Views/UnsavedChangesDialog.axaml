@@ -1,8 +1,9 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="using:KHvision.App"
         x:Class="KHvision.App.Views.UnsavedChangesDialog"
         Title="KHvision — Modifiche non salvate"
-        Icon="avares://KHvision.App/Assets/branding/windows_app_icon.png"
+        Icon="{x:Static app:BrandAssetCache.AppWindowIcon}"
         Width="450"
         Height="182"
         CanResize="False"
@@ -17,7 +18,7 @@
             BorderThickness="0,0,0,1"
             Padding="12,0">
       <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <Image Source="avares://KHvision.App/Assets/branding/logo_white_trimmed.png"
+        <Image Source="{x:Static app:BrandAssetCache.LogoWhiteBitmap}"
                Height="15"
                Stretch="Uniform"
                VerticalAlignment="Center" />
@@ -39,7 +40,7 @@
                  FontWeight="SemiBold"
                  Foreground="{StaticResource TextPrimaryBrush}"
                  TextWrapping="Wrap" />
-      <TextBlock Text="Salvare il file progetto .khv.json prima di procedere?"
+      <TextBlock Text="Salvare il file progetto .khv prima di procedere?"
                  FontSize="11.5"
                  Foreground="{StaticResource TextSecondaryBrush}"
                  TextWrapping="Wrap" />

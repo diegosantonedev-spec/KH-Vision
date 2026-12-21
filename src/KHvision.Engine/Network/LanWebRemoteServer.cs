@@ -120,27 +120,38 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
         WebRemoteSettings normalized = settings.Clone().Normalize();
         await StopAsync().ConfigureAwait(false);
 
-        TcpListener? listener = null;
-        try
+        // Esegue socket bind e NetworkInterface.GetAllNetworkInterfaces() su ThreadPool (zero freeze sul thread UI)
+        (TcpListener? listener, string lanIp, string? bindError) = await Task.Run(() =>
         {
-            listener = new TcpListener(IPAddress.Any, normalized.Port);
-            listener.Start(backlog: 32);
-        }
-        catch (Exception ex)
-        {
+            TcpListener? created = null;
             try
             {
-                listener?.Stop();
+                created = new TcpListener(IPAddress.Any, normalized.Port);
+                created.Start(backlog: 32);
+                string detectedIp = DetectBestLanIpv4Address();
+                return (created, detectedIp, (string?)null);
             }
-            catch
+            catch (Exception ex)
             {
-                // Ignora errori chiusura listener fallito
+                try
+                {
+                    created?.Stop();
+                }
+                catch
+                {
+                    // Ignora errori chiusura listener fallito
+                }
+
+                string errMsg = ex is SocketException sockEx && sockEx.SocketErrorCode == SocketError.AddressAlreadyInUse
+                    ? $"Porta {normalized.Port} già occupata da un'altra applicazione."
+                    : $"Impossibile avviare il server sulla porta {normalized.Port}: {ex.Message}";
+                return ((TcpListener?)null, "127.0.0.1", errMsg);
             }
+        }).ConfigureAwait(false);
 
-            string errMsg = ex is SocketException sockEx && sockEx.SocketErrorCode == SocketError.AddressAlreadyInUse
-                ? $"Porta {normalized.Port} già occupata da un'altra applicazione."
-                : $"Impossibile avviare il server sulla porta {normalized.Port}: {ex.Message}";
-
+        if (listener is null)
+        {
+            string errMsg = bindError ?? $"Impossibile avviare il server sulla porta {normalized.Port}.";
             _logger.Warn("WebRemote", errMsg);
 
             WebRemoteStatus errorStatus = new(
@@ -161,7 +172,6 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
             return;
         }
 
-        string lanIp = DetectBestLanIpv4Address();
         string pin = GenerateSixDigitPin();
         string bootstrapToken = GenerateUrlSafeToken(24);
         var cts = new CancellationTokenSource();

@@ -29,6 +29,7 @@ public sealed class D3D11SwapChainHost : NativeControlHost
     private const uint WmRButtonDown = 0x0204;
 
     private const nint VkEscape = 0x1B;
+    private const int VkShift = 0x10;
     private const int GwlPUserData = -21;
     private const int BlackBrush = 4;
 
@@ -175,7 +176,7 @@ public sealed class D3D11SwapChainHost : NativeControlHost
 
             case WmKeyDown:
             case WmSysKeyDown:
-                if (wParam == VkEscape)
+                if (wParam == VkEscape && (NativeWin32.GetKeyState(VkShift) & 0x8000) != 0)
                 {
                     var host = ResolveHost(hWnd);
                     if (host is not null)
@@ -294,6 +295,9 @@ public sealed class D3D11SwapChainHost : NativeControlHost
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool GetClientRect(nint hWnd, out Win32Rect lpRect);
+
+        [DllImport("user32.dll")]
+        public static extern short GetKeyState(int nVirtKey);
 
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
         public static extern nint SetWindowLongPtrW(nint hWnd, int nIndex, nint dwNewLong);

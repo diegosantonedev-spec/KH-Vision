@@ -34,10 +34,15 @@ public interface IAudioEngine : IDisposable
 
     IReadOnlyList<AudioDeviceInfo> GetOutputDevices();
     IReadOnlyList<AudioDeviceInfo> RefreshDevices();
+    Task<IReadOnlyList<AudioDeviceInfo>> RefreshDevicesAsync(CancellationToken ct = default);
+    IReadOnlyList<AudioCaptureDeviceInfo> GetCachedCaptureDevices();
     IReadOnlyList<AudioCaptureDeviceInfo> GetCaptureDevices();
+    Task<IReadOnlyList<AudioCaptureDeviceInfo>> GetCaptureDevicesAsync(CancellationToken ct = default);
 
     bool SetMasterOutputDevice(string? deviceId);
     bool SetCueOutputDevice(string? deviceId);
+    Task<bool> SetMasterOutputDeviceAsync(string? deviceId, CancellationToken ct = default);
+    Task<bool> SetCueOutputDeviceAsync(string? deviceId, CancellationToken ct = default);
 
     AudioChannelState GetChannelState(AudioBusType bus);
     void SetVolume(AudioBusType bus, double volume);

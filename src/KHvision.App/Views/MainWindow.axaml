@@ -1,12 +1,13 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="using:KHvision.App"
         xmlns:vm="using:KHvision.App.ViewModels"
         xmlns:models="using:KHvision.Core.Models"
         xmlns:controls="using:KHvision.App.Controls"
         x:Class="KHvision.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding WindowTitle}"
-        Icon="avares://KHvision.App/Assets/branding/windows_app_icon.png"
+        Icon="{x:Static app:BrandAssetCache.AppWindowIcon}"
         Width="1360"
         Height="752"
         MinWidth="1180"
@@ -26,71 +27,92 @@
             Padding="12,0">
       <Grid ColumnDefinitions="Auto,*,Auto">
 
-        <!-- Brand ufficiale KH Vision + versione + Comandi Progetto (.khv.json) -->
-        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="7">
-          <Image Source="avares://KHvision.App/Assets/branding/logo_white_trimmed.png"
-                 Height="20"
+        <!-- SINISTRA: Logo KHvision + Menu File compatto + Nome Progetto cliccabile -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+          <Image Source="{x:Static app:BrandAssetCache.LogoWhiteBitmap}"
+                 Height="19"
                  Stretch="Uniform"
-                 VerticalAlignment="Center"
-                 Margin="0,0,2,0" />
-          <Border Background="{StaticResource BgSurfaceBrush}"
-                  BorderBrush="{StaticResource BorderBrush}"
-                  BorderThickness="1"
-                  CornerRadius="2"
-                  Padding="6,2"
-                  VerticalAlignment="Center">
-            <TextBlock Text="{Binding AppVersionBadge}"
-                       FontFamily="{StaticResource MonoFont}"
-                       FontSize="10"
-                       Foreground="{StaticResource TextSecondaryBrush}" />
-          </Border>
+                 VerticalAlignment="Center" />
 
-          <Border Width="1" Height="20" Background="{StaticResource BorderBrush}" Margin="3,0" />
+          <Border Width="1" Height="18" Background="{StaticResource BorderBrush}" />
 
-          <Button Classes="bc-topbar-btn"
-                  Content="NUOVO"
-                  IsEnabled="{Binding IsNotSafeLocked}"
-                  ToolTip.Tip="Nuovo progetto pulito (Ctrl+N)"
-                  Command="{Binding RequestNewProjectCommand}" />
-          <Button Classes="bc-topbar-btn"
-                  Content="APRI"
-                  IsEnabled="{Binding IsNotSafeLocked}"
-                  ToolTip.Tip="Apri progetto .khv.json (Ctrl+O)"
-                  Command="{Binding RequestOpenProjectCommand}" />
           <Button Classes="bc-topbar-btn"
                   Classes.is-dirty="{Binding IsDirty}"
-                  Content="SALVA"
-                  ToolTip.Tip="Salva progetto corrente (Ctrl+S)"
-                  Command="{Binding RequestSaveProjectCommand}" />
-          <Button Classes="bc-topbar-btn"
-                  Content="SALVA COME"
-                  ToolTip.Tip="Salva progetto con nuovo nome (Ctrl+Shift+S)"
-                  Command="{Binding RequestSaveProjectAsCommand}" />
+                  Height="26"
+                  Padding="9,0"
+                  ToolTip.Tip="Menu Progetto (Nuovo, Apri, Salva, Salva come)">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Path Data="M1,2.5 H11 M1,6 H11 M1,9.5 H11"
+                    Stroke="{Binding $parent[Button].Foreground}"
+                    StrokeThickness="1.4"
+                    Width="12"
+                    Height="12"
+                    Stretch="Uniform"
+                    VerticalAlignment="Center" />
+              <TextBlock Text="File"
+                         FontFamily="{StaticResource UiFont}"
+                         FontSize="11.5"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center" />
+              <Border Width="5"
+                      Height="5"
+                      CornerRadius="3"
+                      IsVisible="{Binding IsDirty}"
+                      Background="{StaticResource WarningAmberBrush}"
+                      VerticalAlignment="Center" />
+            </StackPanel>
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                <MenuItem Header="Nuovo progetto"
+                          InputGesture="Ctrl+N"
+                          IsEnabled="{Binding IsNotSafeLocked}"
+                          Command="{Binding RequestNewProjectCommand}" />
+                <MenuItem Header="Apri progetto..."
+                          InputGesture="Ctrl+O"
+                          IsEnabled="{Binding IsNotSafeLocked}"
+                          Command="{Binding RequestOpenProjectCommand}" />
+                <Separator />
+                <MenuItem Header="Salva"
+                          InputGesture="Ctrl+S"
+                          Command="{Binding RequestSaveProjectCommand}" />
+                <MenuItem Header="Salva come..."
+                          InputGesture="Ctrl+Shift+S"
+                          Command="{Binding RequestSaveProjectAsCommand}" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+
+          <!-- Nome progetto cliccabile per rinominare -->
+          <Button Classes="bc-project-name"
+                  IsEnabled="{Binding IsNotSafeLocked}"
+                  ToolTip.Tip="Clicca per rinominare il progetto"
+                  Command="{Binding RequestRenameProjectCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <TextBlock Text="{Binding ProjectTitleBadge}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="11"
+                         Foreground="{StaticResource TextPrimaryBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         MaxWidth="190"
+                         VerticalAlignment="Center" />
+              <TextBlock Text="✎"
+                         FontSize="10"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         Opacity="0.7"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
         </StackPanel>
 
-        <!-- Nome progetto attivo (+ asterisco se modificato) -->
-        <Border Grid.Column="1"
-                HorizontalAlignment="Left"
-                VerticalAlignment="Center"
-                Margin="10,0"
-                Background="{StaticResource BgMainBrush}"
-                BorderBrush="{StaticResource BorderSubtleBrush}"
-                BorderThickness="1"
-                CornerRadius="2"
-                Padding="7,2">
-          <TextBlock Text="{Binding ProjectTitleBadge}"
-                     FontFamily="{StaticResource MonoFont}"
-                     FontSize="10.5"
-                     Foreground="{StaticResource TextSecondaryBrush}"
-                     TextTrimming="CharacterEllipsis"
-                     MaxWidth="150"
-                     ToolTip.Tip="{Binding CurrentProjectPath}" />
-        </Border>
+        <!-- CENTRO: Indicatori / dialoghi rapidi KH TIMER e REMOTE -->
+        <StackPanel Grid.Column="1"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="8"
+                    Margin="12,0">
 
-        <!-- Widget KH TIMER + IMPOSTAZIONI + Monitor Output + SAFE LOCK + OUTPUT LIVE -->
-        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-
-          <!-- Widget Compatto KH TIMER (click per connessione HTTP + PIN / QR e overlay PGM) -->
+          <!-- Widget Compatto KH TIMER -->
           <Button Classes="bc-khtimer-widget"
                   Classes.is-connected="{Binding IsKhTimerConnected}"
                   Classes.is-warning="{Binding IsKhTimerWarning}"
@@ -120,13 +142,13 @@
                          IsVisible="{Binding KhTimerWidgetSubText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                          FontSize="10"
                          Opacity="0.86"
-                         MaxWidth="128"
+                         MaxWidth="136"
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center" />
             </StackPanel>
           </Button>
 
-          <!-- Badge Compatto Web-Remote & Tally Light (sempre apribile anche in SAFE LOCK per QR/PIN) -->
+          <!-- Badge Compatto Web-Remote & Tally Light -->
           <Button Classes="bc-remote-widget"
                   Classes.is-running="{Binding IsWebRemoteRunning}"
                   ToolTip.Tip="{Binding WebRemoteTooltipText}"
@@ -137,49 +159,28 @@
                        FontWeight="Bold"
                        VerticalAlignment="Center" />
           </Button>
+        </StackPanel>
+
+        <!-- DESTRA (ZONA CRITICA): IMPOSTAZIONI | SAFE LOCK | PALCO | OUTPUT LIVE -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
 
           <!-- Pulsante IMPOSTAZIONI centralizzato (protetto da SAFE LOCK) -->
           <Button Classes="bc-topbar-btn"
                   Height="28"
+                  Padding="10,0"
                   Content="IMPOSTAZIONI"
                   IsEnabled="{Binding IsNotSafeLocked}"
-                  ToolTip.Tip="Impostazioni macchina (Video 50/60 Hz, Audio, KH Timer, Scorciatoie) — bloccato in SAFE LOCK"
+                  ToolTip.Tip="Impostazioni di sistema (Video, Monitor, Audio WASAPI, KH Timer, Remote) — bloccato in SAFE LOCK"
                   Command="{Binding RequestOpenSettingsCommand}" />
 
-          <Border Width="1" Height="20" Background="{StaticResource BorderBrush}" Margin="1,0" />
-
-          <ComboBox Classes="bc-combo"
-                    Width="156"
-                    IsEnabled="{Binding IsNotSafeLocked}"
-                    ToolTip.Tip="Selettore Monitor Output Fullscreen"
-                    ItemsSource="{Binding AvailableMonitors}"
-                    SelectedItem="{Binding SelectedMonitor}">
-            <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="models:MonitorInfo">
-                <TextBlock Text="{Binding DisplayLabel}"
-                           FontFamily="{StaticResource MonoFont}"
-                           FontSize="11" />
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
-
-          <Button Classes="bc-btn"
-                  Height="28"
-                  Padding="7,0"
-                  FontSize="10.5"
-                  Content="Aggiorna"
-                  IsEnabled="{Binding IsNotSafeLocked}"
-                  ToolTip.Tip="Aggiorna elenco monitor rilevati"
-                  Command="{Binding RefreshMonitorsCommand}" />
-
-          <Border Width="1" Height="20" Background="{StaticResource BorderBrush}" Margin="1,0" />
+          <Border Width="1" Height="20" Background="{StaticResource BorderBrush}" Margin="2,0" />
 
           <!-- Modalità Blocco Operatore (SAFE LOCK — Ctrl+L) -->
           <ToggleButton Classes="bc-safelock-btn"
                         Height="28"
                         MinWidth="88"
                         IsChecked="{Binding IsSafeLocked, Mode=TwoWay}"
-                        ToolTip.Tip="Modalità blocco operatore SAFE LOCK (Ctrl+L): blocca rimozioni/configurazioni critiche mantenendo operativi i comandi live">
+                        ToolTip.Tip="Modalità blocco operatore SAFE LOCK (Ctrl+L): blocca configurazioni critiche mantenendo operativi i comandi live">
             <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
               <Path Data="M3,6 V4 A2.5,2.5 0 0 1 8,4 V6 M2,6 H9 V11 H2 Z"
                     Stroke="{Binding $parent[ToggleButton].Foreground}"
@@ -210,22 +211,24 @@
                        VerticalAlignment="Center" />
           </ToggleButton>
 
+          <!-- Interruttore di sicurezza OUTPUT LIVE (Display & risoluzione nel ToolTip) -->
           <ToggleButton Classes="bc-live-toggle"
-                        Height="28"
-                        MinWidth="132"
+                        Height="30"
+                        MinWidth="146"
                         IsEnabled="{Binding IsNotSafeLocked}"
-                        ToolTip.Tip="Attiva/Disattiva uscita Fullscreen su Monitor Output (sblocca SAFE LOCK se bloccato)"
+                        ToolTip.Tip="{Binding OutputLiveTooltipText}"
                         IsChecked="{Binding IsOutputLive, Mode=TwoWay}">
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Border Width="7"
-                      Height="7"
-                      CornerRadius="1"
-                      Background="{StaticResource TextPrimaryBrush}"
+            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+              <Border Width="8"
+                      Height="8"
+                      CornerRadius="4"
+                      Background="{Binding $parent[ToggleButton].Foreground}"
                       VerticalAlignment="Center" />
               <TextBlock Text="{Binding OutputLiveLabel}"
                          FontFamily="{StaticResource MonoFont}"
                          FontSize="10.5"
                          FontWeight="Bold"
+                         LetterSpacing="0.4"
                          VerticalAlignment="Center" />
             </StackPanel>
           </ToggleButton>
@@ -311,19 +314,47 @@
                          VerticalAlignment="Center" />
             </Border>
 
-            <!-- CUT + FADE + Durata -->
-            <StackPanel Grid.Row="1" Margin="8,10,8,8" Spacing="8" VerticalAlignment="Center">
+            <!-- CUT + FADE + Durata compatta -->
+            <StackPanel Grid.Row="1" Margin="8,10,8,8" Spacing="9" VerticalAlignment="Center">
               <Button Classes="bc-transition"
-                      Content="CUT"
-                      Height="44"
-                      Command="{Binding CutCommand}" />
+                      Height="48"
+                      Padding="8,4"
+                      Command="{Binding CutCommand}">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="CUT"
+                             FontSize="14.5"
+                             FontWeight="Bold"
+                             LetterSpacing="0.8"
+                             HorizontalAlignment="Center" />
+                  <Border Classes="bc-shortcut-badge" HorizontalAlignment="Center">
+                    <TextBlock Text="INVIO"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="8.5"
+                               Foreground="{StaticResource TextSecondaryBrush}" />
+                  </Border>
+                </StackPanel>
+              </Button>
 
               <StackPanel Spacing="4">
                 <Button Classes="bc-transition"
                         Classes.active-fade="{Binding IsTransitioning}"
-                        Content="FADE"
-                        Height="44"
-                        Command="{Binding FadeCommand}" />
+                        Height="48"
+                        Padding="8,4"
+                        Command="{Binding FadeCommand}">
+                  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="FADE"
+                               FontSize="14.5"
+                               FontWeight="Bold"
+                               LetterSpacing="0.8"
+                               HorizontalAlignment="Center" />
+                    <Border Classes="bc-shortcut-badge" HorizontalAlignment="Center">
+                      <TextBlock Text="SPAZIO"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="8.5"
+                                 Foreground="{StaticResource TextSecondaryBrush}" />
+                    </Border>
+                  </StackPanel>
+                </Button>
 
                 <!-- Indicatore avanzamento dissolvenza -->
                 <ProgressBar Minimum="0"
@@ -336,7 +367,7 @@
               </StackPanel>
 
               <StackPanel Spacing="4" Margin="0,2,0,0">
-                <TextBlock Text="FADE DURATION"
+                <TextBlock Text="FADE (ms)"
                            FontSize="9"
                            FontWeight="SemiBold"
                            LetterSpacing="0.7"
@@ -346,27 +377,25 @@
                   <Button Grid.Column="0"
                           Classes="bc-seg"
                           Classes.selected="{Binding IsFade300Selected}"
+                          Height="24"
                           Content="300"
                           Command="{Binding SetFadeDurationCommand}"
                           CommandParameter="300" />
                   <Button Grid.Column="2"
                           Classes="bc-seg"
                           Classes.selected="{Binding IsFade500Selected}"
+                          Height="24"
                           Content="500"
                           Command="{Binding SetFadeDurationCommand}"
                           CommandParameter="500" />
                   <Button Grid.Column="4"
                           Classes="bc-seg"
                           Classes.selected="{Binding IsFade1000Selected}"
+                          Height="24"
                           Content="1000"
                           Command="{Binding SetFadeDurationCommand}"
                           CommandParameter="1000" />
                 </Grid>
-                <TextBlock Text="ms"
-                           FontFamily="{StaticResource MonoFont}"
-                           FontSize="9"
-                           Foreground="{StaticResource TextSecondaryBrush}"
-                           HorizontalAlignment="Center" />
               </StackPanel>
             </StackPanel>
 
@@ -374,7 +403,7 @@
             <Border Grid.Row="2"
                     BorderBrush="{StaticResource BorderBrush}"
                     BorderThickness="0,1,0,0"
-                    Padding="8,6">
+                    Padding="8,7">
               <StackPanel Spacing="5">
                 <StackPanel Spacing="2">
                   <Button Classes="bc-dsk-onair"
@@ -405,22 +434,32 @@
                                Height="2"
                                CornerRadius="1"
                                Background="{StaticResource BgMainBrush}"
-                               Foreground="{StaticResource WarningAmberBrush}" />
+                               Foreground="{StaticResource ProgramRedBrush}" />
                 </StackPanel>
 
                 <Button Classes="bc-ftb"
                         Classes.ftb-active="{Binding IsFadeToBlack}"
                         Classes.ftb-blink="{Binding IsFtbBlinkLit}"
-                        Height="38"
+                        Height="40"
+                        Padding="8,4"
                         Command="{Binding ToggleFtbCommand}">
-                  <StackPanel HorizontalAlignment="Center" Spacing="1">
-                    <TextBlock Text="FTB"
-                               FontSize="13"
-                               FontWeight="Bold"
-                               HorizontalAlignment="Center" />
+                  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="2">
+                    <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                      <TextBlock Text="FTB"
+                                 FontSize="13"
+                                 FontWeight="Bold"
+                                 VerticalAlignment="Center" />
+                      <Border Classes="bc-shortcut-badge" VerticalAlignment="Center">
+                        <TextBlock Text="F12"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   FontSize="8.5"
+                                   Foreground="{StaticResource WarningAmberBrush}" />
+                      </Border>
+                    </StackPanel>
                     <TextBlock Text="FADE TO BLACK"
-                               FontSize="8.5"
+                               FontSize="8"
                                LetterSpacing="0.5"
+                               Opacity="0.85"
                                HorizontalAlignment="Center" />
                   </StackPanel>
                 </Button>
@@ -496,12 +535,17 @@
       <!-- ................................................................... -->
       <Grid Grid.Row="2" ColumnDefinitions="7*,8,3*">
 
-        <!-- SINISTRA (70%): BARRA MEDIA TRANSPORT + DECK SORGENTI INPUT -->
-        <Grid Grid.Column="0" RowDefinitions="34,6,*">
+        <!-- SINISTRA (70%): BARRA CONTESTUALE (VISIBILE SOLO SE ATTIVA) + DECK SORGENTI INPUT -->
+        <Grid Grid.Column="0" RowDefinitions="Auto,*">
 
-          <!-- BARRA COMPATTA MEDIA TRANSPORT (34px, stile hardware, zero salti di layout) -->
-          <Border Grid.Row="0"
-                  Classes="deck-panel bc-transport-bar"
+          <!-- Contenitore contestuale 34px: collassa a 0px quando non c'è una sorgente attiva -->
+          <Grid Grid.Row="0"
+                Height="34"
+                Margin="0,0,0,6"
+                IsVisible="{Binding HasAnyContextualBar}">
+
+          <!-- BARRA COMPATTA MEDIA TRANSPORT (visibile solo quando un video è attivo in PVW/PGM) -->
+          <Border Classes="deck-panel bc-transport-bar"
                   Padding="8,0"
                   IsVisible="{Binding ShowMediaTransportBar}"
                   IsEnabled="{Binding HasActiveMediaTransport}">
@@ -666,9 +710,8 @@
             </Grid>
           </Border>
 
-          <!-- BARRA CONTESTUALE COMPATTA CATTURA FINESTRA / APP (WGC, stesso slot fisso 34px) -->
-          <Border Grid.Row="0"
-                  Classes="deck-panel"
+          <!-- BARRA CONTESTUALE COMPATTA CATTURA FINESTRA / APP (WGC) -->
+          <Border Classes="deck-panel"
                   Padding="8,0"
                   IsVisible="{Binding HasActiveWindowCaptureBar}">
             <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto">
@@ -759,9 +802,8 @@
             </Grid>
           </Border>
 
-          <!-- BARRA CONTESTUALE COMPATTA TELECAMERA / CAPTURE CARD HDMI (stesso slot fisso 34px) -->
-          <Border Grid.Row="0"
-                  Classes="deck-panel"
+          <!-- BARRA CONTESTUALE COMPATTA TELECAMERA / CAPTURE CARD HDMI -->
+          <Border Classes="deck-panel"
                   Padding="8,0"
                   IsVisible="{Binding HasActiveCameraBar}">
             <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto">
@@ -893,9 +935,8 @@
             </Grid>
           </Border>
 
-          <!-- BARRA CONTESTUALE COMPATTA IMMAGINE (stesso slot fisso 34px) -->
-          <Border Grid.Row="0"
-                  Classes="deck-panel"
+          <!-- BARRA CONTESTUALE COMPATTA IMMAGINE -->
+          <Border Classes="deck-panel"
                   Padding="8,0"
                   IsVisible="{Binding HasActiveImageBar}">
             <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
@@ -957,8 +998,10 @@
             </Grid>
           </Border>
 
-          <!-- DECK SORGENTI INPUT | AUDIO / BGM | DSK OVERLAY -->
-          <Border Grid.Row="2" Classes="deck-panel">
+          </Grid>
+
+          <!-- DECK SORGENTI INPUT | AUDIO / BGM | DSK OVERLAY | PiP / LIS -->
+          <Border Grid.Row="1" Classes="deck-panel">
             <Grid RowDefinitions="30,*">
               <Border Grid.Row="0"
                       Background="{StaticResource BgMainBrush}"
@@ -974,39 +1017,29 @@
                     <Button Classes="bc-deck-tab"
                             Classes.selected="{Binding IsBgmTabSelected}"
                             Command="{Binding SelectBgmTabCommand}">
-                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                        <Border Width="6"
-                                Height="6"
-                                CornerRadius="1"
-                                IsVisible="{Binding IsAnyBgmPlaying}"
-                                Background="{StaticResource PreviewGreenBrush}"
-                                VerticalAlignment="Center" />
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Border Classes="bc-tab-tally"
+                                Classes.is-playing="{Binding IsAnyBgmPlaying}" />
                         <TextBlock Text="{Binding BgmTabLabel}" VerticalAlignment="Center" />
                       </StackPanel>
                     </Button>
                     <Button Classes="bc-deck-tab"
                             Classes.selected="{Binding IsDskTabSelected}"
                             Command="{Binding SelectDskTabCommand}">
-                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                        <Border Width="6"
-                                Height="6"
-                                CornerRadius="1"
-                                IsVisible="{Binding IsDskOnAir}"
-                                Background="{StaticResource ProgramRedBrush}"
-                                VerticalAlignment="Center" />
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Border Classes="bc-tab-tally"
+                                Classes.is-onair="{Binding IsDskOnAir}"
+                                ToolTip.Tip="Stato DSK ON AIR (grigio = OFF, rosso = ON AIR)" />
                         <TextBlock Text="DSK OVERLAY" VerticalAlignment="Center" />
                       </StackPanel>
                     </Button>
                     <Button Classes="bc-deck-tab"
                             Classes.selected="{Binding IsPipTabSelected}"
                             Command="{Binding SelectPipTabCommand}">
-                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                        <Border Width="6"
-                                Height="6"
-                                CornerRadius="1"
-                                IsVisible="{Binding IsPipOnAir}"
-                                Background="{StaticResource WarningAmberBrush}"
-                                VerticalAlignment="Center" />
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Border Classes="bc-tab-tally"
+                                Classes.is-onair="{Binding IsPipOnAir}"
+                                ToolTip.Tip="Stato PiP / LIS ON AIR (grigio = OFF, rosso = ON AIR)" />
                         <TextBlock Text="PiP / LIS" VerticalAlignment="Center" />
                       </StackPanel>
                     </Button>
@@ -1078,38 +1111,6 @@
                             IsEnabled="{Binding IsNotSafeLocked}"
                             Command="{Binding RequestAddAudioCommand}" />
                   </StackPanel>
-
-                  <!-- Badge Header Tab DSK OVERLAY -->
-                  <Border Grid.Column="2"
-                          IsVisible="{Binding IsDskTabSelected}"
-                          Background="{StaticResource BgSurfaceBrush}"
-                          BorderBrush="{StaticResource BorderBrush}"
-                          BorderThickness="1"
-                          CornerRadius="2"
-                          Padding="7,2"
-                          VerticalAlignment="Center">
-                    <TextBlock Text="{Binding DskStatusBadge}"
-                               FontFamily="{StaticResource MonoFont}"
-                               FontSize="9.5"
-                               FontWeight="Bold"
-                               Foreground="{StaticResource TextPrimaryBrush}" />
-                  </Border>
-
-                  <!-- Badge Header Tab PiP / LIS -->
-                  <Border Grid.Column="2"
-                          IsVisible="{Binding IsPipTabSelected}"
-                          Background="{StaticResource BgSurfaceBrush}"
-                          BorderBrush="{StaticResource BorderBrush}"
-                          BorderThickness="1"
-                          CornerRadius="2"
-                          Padding="7,2"
-                          VerticalAlignment="Center">
-                    <TextBlock Text="{Binding PipStatusBadge}"
-                               FontFamily="{StaticResource MonoFont}"
-                               FontSize="9.5"
-                               FontWeight="Bold"
-                               Foreground="{StaticResource TextPrimaryBrush}" />
-                  </Border>
                 </Grid>
               </Border>
 
@@ -1449,86 +1450,46 @@
               <!-- TAB 3: PANNELLO COMPATTO DSK / OVERLAY GPU + SCALETTA PRESET -->
               <Grid Grid.Row="1"
                     IsVisible="{Binding IsDskTabSelected}"
-                    ColumnDefinitions="156,8,*,8,246"
+                    ColumnDefinitions="142,8,*,8,236"
                     Margin="8,6">
 
-                <!-- Colonna Sinistra: Tipo Overlay + Durata Fade + DSK ON AIR -->
+                <!-- Colonna Sinistra: Selezione Tipo Overlay (senza voragini vuote; Fade spostato in Impostazioni) -->
                 <Border Grid.Column="0"
                         Background="{StaticResource BgMainBrush}"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="2"
                         Padding="8">
-                  <Grid RowDefinitions="Auto,*,Auto">
-                    <StackPanel Grid.Row="0" Spacing="5">
-                      <TextBlock Text="TIPO OVERLAY DSK"
-                                 FontSize="9"
-                                 FontWeight="Bold"
-                                 LetterSpacing="0.7"
-                                 Foreground="{StaticResource TextSecondaryBrush}" />
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="TIPO OVERLAY"
+                               FontSize="9"
+                               FontWeight="Bold"
+                               LetterSpacing="0.7"
+                               Foreground="{StaticResource TextSecondaryBrush}" />
+                    <StackPanel Spacing="5">
                       <Button Classes="bc-seg"
                               Classes.selected="{Binding IsDskLowerThirdSelected}"
+                              Height="28"
                               Content="Lower Third"
                               Command="{Binding SetDskOverlayKindCommand}"
                               CommandParameter="LowerThird" />
                       <Button Classes="bc-seg"
                               Classes.selected="{Binding IsDskNoticeBannerSelected}"
+                              Height="28"
                               Content="Avviso Sala"
                               Command="{Binding SetDskOverlayKindCommand}"
                               CommandParameter="NoticeBanner" />
                       <Button Classes="bc-seg"
                               Classes.selected="{Binding IsDskEventLogoSelected}"
+                              Height="28"
                               Content="Logo Evento"
                               Command="{Binding SetDskOverlayKindCommand}"
                               CommandParameter="EventLogo" />
                     </StackPanel>
-
-                    <StackPanel Grid.Row="1" Spacing="4" VerticalAlignment="Center" Margin="0,6">
-                      <TextBlock Text="FADE DSK (ms)"
-                                 FontSize="9"
-                                 FontWeight="Bold"
-                                 LetterSpacing="0.7"
-                                 Foreground="{StaticResource TextSecondaryBrush}" />
-                      <Grid ColumnDefinitions="*,3,*,3,*">
-                        <Button Grid.Column="0"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsDskFade200Selected}"
-                                Content="200"
-                                Command="{Binding SetDskFadeDurationCommand}"
-                                CommandParameter="200" />
-                        <Button Grid.Column="2"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsDskFade350Selected}"
-                                Content="350"
-                                Command="{Binding SetDskFadeDurationCommand}"
-                                CommandParameter="350" />
-                        <Button Grid.Column="4"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsDskFade600Selected}"
-                                Content="600"
-                                Command="{Binding SetDskFadeDurationCommand}"
-                                CommandParameter="600" />
-                      </Grid>
-                    </StackPanel>
-
-                    <StackPanel Grid.Row="2" Spacing="3">
-                      <Button Classes="bc-dsk-onair"
-                              Classes.is-onair="{Binding IsDskOnAir}"
-                              Height="34"
-                              Content="{Binding DskOnAirButtonLabel}"
-                              Command="{Binding ToggleDskOnAirCommand}" />
-                      <ProgressBar Minimum="0"
-                                   Maximum="1"
-                                   Value="{Binding DskFadeProgress}"
-                                   Height="3"
-                                   CornerRadius="1"
-                                   Background="{StaticResource BgPanelBrush}"
-                                   Foreground="{StaticResource ProgramRedBrush}" />
-                    </StackPanel>
-                  </Grid>
+                  </StackPanel>
                 </Border>
 
-                <!-- Colonna Destra: Editor Contestuale (Lower Third / Avviso Sala / Logo Evento) -->
+                <!-- Colonna Centrale: Editor Contestuale (Lower Third / Avviso Sala / Logo Evento) -->
                 <Border Grid.Column="2"
                         Background="{StaticResource BgMainBrush}"
                         BorderBrush="{StaticResource BorderBrush}"
@@ -1538,237 +1499,392 @@
                   <Grid>
 
                     <!-- MODALITÀ TESTUALE: LOWER THIRD / AVVISO SALA -->
-                    <Grid IsVisible="{Binding IsDskTextModeSelected}"
-                          RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
-                      <TextBlock Grid.Row="0"
-                                 Text="{Binding DskTitleFieldLabel}"
-                                 FontSize="9.5"
-                                 FontWeight="Bold"
-                                 LetterSpacing="0.6"
-                                 Foreground="{StaticResource TextSecondaryBrush}"
-                                 Margin="0,0,0,3" />
-                      <TextBox Grid.Row="1"
-                               Classes="bc-input"
-                               Text="{Binding DskTitle, Mode=TwoWay}"
-                               Watermark="Es. Nome Oratore o Titolo Discorso..."
-                               Margin="0,0,0,8" />
+                    <StackPanel IsVisible="{Binding IsDskTextModeSelected}"
+                                Spacing="10">
+                      <StackPanel Spacing="4">
+                        <TextBlock Text="{Binding DskTitleFieldLabel}"
+                                   FontSize="9.5"
+                                   FontWeight="Bold"
+                                   LetterSpacing="0.6"
+                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                        <TextBox Classes="bc-input"
+                                 Text="{Binding DskTitle, Mode=TwoWay}"
+                                 Watermark="{Binding DskTitleWatermark}" />
+                      </StackPanel>
 
-                      <TextBlock Grid.Row="2"
-                                 Text="{Binding DskSubtitleFieldLabel}"
-                                 FontSize="9.5"
-                                 FontWeight="Bold"
-                                 LetterSpacing="0.6"
-                                 Foreground="{StaticResource TextSecondaryBrush}"
-                                 Margin="0,0,0,3" />
-                      <TextBox Grid.Row="3"
-                               Classes="bc-input"
-                               Text="{Binding DskSubtitle, Mode=TwoWay}"
-                               Watermark="Es. Congregazione, Scrittura biblica o avviso di sala..." />
+                      <StackPanel Spacing="4">
+                        <TextBlock Text="{Binding DskSubtitleFieldLabel}"
+                                   FontSize="9.5"
+                                   FontWeight="Bold"
+                                   LetterSpacing="0.6"
+                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                        <TextBox Classes="bc-input"
+                                 Text="{Binding DskSubtitle, Mode=TwoWay}"
+                                 Watermark="{Binding DskSubtitleWatermark}" />
+                      </StackPanel>
 
-                      <Grid Grid.Row="5" ColumnDefinitions="*,14,Auto" Margin="0,8,0,0">
-                        <StackPanel Grid.Column="0" Spacing="3">
-                          <TextBlock Text="POSIZIONE SAFE-AREA"
+                      <Grid ColumnDefinitions="Auto,16,Auto">
+                        <!-- Selettore Posizione Grafico (3 posizioni) -->
+                        <StackPanel Grid.Column="0" Spacing="4">
+                          <TextBlock Text="POSIZIONE"
                                      FontSize="9"
                                      FontWeight="Bold"
                                      LetterSpacing="0.6"
                                      Foreground="{StaticResource TextSecondaryBrush}" />
-                          <Grid ColumnDefinitions="*,4,*,4,*">
-                            <Button Grid.Column="0"
-                                    Classes="bc-seg"
+
+                          <!-- Grafica 3 posizioni per Lower Third (Basso SX / Centro / DX) -->
+                          <StackPanel IsVisible="{Binding IsDskLowerThirdSelected}"
+                                      Orientation="Horizontal"
+                                      Spacing="5">
+                            <Button Classes="bc-pos-cell"
                                     Classes.selected="{Binding IsDskPosLeftSelected}"
-                                    Content="{Binding DskPosLeftLabel}"
+                                    Width="48"
+                                    Height="28"
+                                    ToolTip.Tip="Basso Sinistra"
                                     Command="{Binding SetDskPositionCommand}"
-                                    CommandParameter="Left" />
-                            <Button Grid.Column="2"
-                                    Classes="bc-seg"
+                                    CommandParameter="Left">
+                              <Border Classes="pos-indicator"
+                                      Width="22"
+                                      Height="6"
+                                      CornerRadius="1"
+                                      Background="#8E95A2"
+                                      HorizontalAlignment="Left"
+                                      VerticalAlignment="Bottom"
+                                      Margin="2" />
+                            </Button>
+                            <Button Classes="bc-pos-cell"
                                     Classes.selected="{Binding IsDskPosCenterSelected}"
-                                    Content="{Binding DskPosCenterLabel}"
+                                    Width="48"
+                                    Height="28"
+                                    ToolTip.Tip="Basso Centro"
                                     Command="{Binding SetDskPositionCommand}"
-                                    CommandParameter="Center" />
-                            <Button Grid.Column="4"
-                                    Classes="bc-seg"
+                                    CommandParameter="Center">
+                              <Border Classes="pos-indicator"
+                                      Width="24"
+                                      Height="6"
+                                      CornerRadius="1"
+                                      Background="#8E95A2"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Bottom"
+                                      Margin="2" />
+                            </Button>
+                            <Button Classes="bc-pos-cell"
                                     Classes.selected="{Binding IsDskPosRightSelected}"
-                                    Content="{Binding DskPosRightLabel}"
+                                    Width="48"
+                                    Height="28"
+                                    ToolTip.Tip="Basso Destra"
                                     Command="{Binding SetDskPositionCommand}"
-                                    CommandParameter="Right" />
-                          </Grid>
+                                    CommandParameter="Right">
+                              <Border Classes="pos-indicator"
+                                      Width="22"
+                                      Height="6"
+                                      CornerRadius="1"
+                                      Background="#8E95A2"
+                                      HorizontalAlignment="Right"
+                                      VerticalAlignment="Bottom"
+                                      Margin="2" />
+                            </Button>
+                          </StackPanel>
+
+                          <!-- Grafica 3 posizioni per Avviso Sala (Basso SX / Basso Centro / Alto) -->
+                          <StackPanel IsVisible="{Binding IsDskNoticeBannerSelected}"
+                                      Orientation="Horizontal"
+                                      Spacing="5">
+                            <Button Classes="bc-pos-cell"
+                                    Classes.selected="{Binding IsDskPosLeftSelected}"
+                                    Width="48"
+                                    Height="28"
+                                    ToolTip.Tip="Fascia in basso (allineata a sinistra)"
+                                    Command="{Binding SetDskPositionCommand}"
+                                    CommandParameter="Left">
+                              <Border Classes="pos-indicator"
+                                      Height="6"
+                                      CornerRadius="1"
+                                      Background="#8E95A2"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Bottom"
+                                      Margin="2,2,8,2" />
+                            </Button>
+                            <Button Classes="bc-pos-cell"
+                                    Classes.selected="{Binding IsDskPosCenterSelected}"
+                                    Width="48"
+                                    Height="28"
+                                    ToolTip.Tip="Fascia in basso (centrata)"
+                                    Command="{Binding SetDskPositionCommand}"
+                                    CommandParameter="Center">
+                              <Border Classes="pos-indicator"
+                                      Height="6"
+                                      CornerRadius="1"
+                                      Background="#8E95A2"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Bottom"
+                                      Margin="4,2,4,2" />
+                            </Button>
+                            <Button Classes="bc-pos-cell"
+                                    Classes.selected="{Binding IsDskPosRightSelected}"
+                                    Width="48"
+                                    Height="28"
+                                    ToolTip.Tip="Fascia in alto"
+                                    Command="{Binding SetDskPositionCommand}"
+                                    CommandParameter="Right">
+                              <Border Classes="pos-indicator"
+                                      Height="6"
+                                      CornerRadius="1"
+                                      Background="#8E95A2"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Top"
+                                      Margin="2" />
+                            </Button>
+                          </StackPanel>
                         </StackPanel>
 
-                        <StackPanel Grid.Column="2" Spacing="3">
+                        <!-- Swatch Colore Reali -->
+                        <StackPanel Grid.Column="2" Spacing="4">
                           <TextBlock Text="ACCENTO"
                                      FontSize="9"
                                      FontWeight="Bold"
                                      LetterSpacing="0.6"
                                      Foreground="{StaticResource TextSecondaryBrush}" />
-                          <StackPanel Orientation="Horizontal" Spacing="4">
-                            <Button Classes="bc-seg"
+                          <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Button Classes="bc-swatch"
                                     Classes.selected="{Binding IsDskAccentWhiteSelected}"
-                                    Width="42"
-                                    Content="BNC"
-                                    ToolTip.Tip="Accento neutro chiaro (#E6E8EC)"
+                                    ToolTip.Tip="Bianco neutro (#E6E8EC)"
                                     Command="{Binding SetDskAccentColorCommand}"
-                                    CommandParameter="#E6E8EC" />
-                            <Button Classes="bc-seg"
+                                    CommandParameter="#E6E8EC">
+                              <Border Background="#E6E8EC" CornerRadius="1" />
+                            </Button>
+                            <Button Classes="bc-swatch"
                                     Classes.selected="{Binding IsDskAccentBlueSelected}"
-                                    Width="42"
-                                    Content="BLU"
-                                    ToolTip.Tip="Accento blu broadcast (#3B82F6)"
+                                    ToolTip.Tip="Blu broadcast (#3B82F6)"
                                     Command="{Binding SetDskAccentColorCommand}"
-                                    CommandParameter="#3B82F6" />
-                            <Button Classes="bc-seg"
+                                    CommandParameter="#3B82F6">
+                              <Border Background="#3B82F6" CornerRadius="1" />
+                            </Button>
+                            <Button Classes="bc-swatch"
                                     Classes.selected="{Binding IsDskAccentGreenSelected}"
-                                    Width="42"
-                                    Content="VRD"
-                                    ToolTip.Tip="Accento verde (#22C55E)"
+                                    ToolTip.Tip="Verde (#22C55E)"
                                     Command="{Binding SetDskAccentColorCommand}"
-                                    CommandParameter="#22C55E" />
-                            <Button Classes="bc-seg"
+                                    CommandParameter="#22C55E">
+                              <Border Background="#22C55E" CornerRadius="1" />
+                            </Button>
+                            <Button Classes="bc-swatch"
                                     Classes.selected="{Binding IsDskAccentAmberSelected}"
-                                    Width="42"
-                                    Content="AMB"
-                                    ToolTip.Tip="Accento ambra (#F59E0B)"
+                                    ToolTip.Tip="Ambra (#F59E0B)"
                                     Command="{Binding SetDskAccentColorCommand}"
-                                    CommandParameter="#F59E0B" />
+                                    CommandParameter="#F59E0B">
+                              <Border Background="#F59E0B" CornerRadius="1" />
+                            </Button>
                           </StackPanel>
                         </StackPanel>
                       </Grid>
-                    </Grid>
+                    </StackPanel>
 
-                    <!-- MODALITÀ LOGO EVENTO (BUG) -->
-                    <Grid IsVisible="{Binding IsDskEventLogoSelected}"
-                          RowDefinitions="Auto,Auto,Auto,*">
-                      <TextBlock Grid.Row="0"
-                                 Text="IMMAGINE LOGO EVENTO (PNG TRASPARENTE · MARGINE SAFE-AREA 5%)"
-                                 FontSize="9.5"
-                                 FontWeight="Bold"
-                                 LetterSpacing="0.6"
-                                 Foreground="{StaticResource TextSecondaryBrush}"
-                                 Margin="0,0,0,5" />
-
-                      <Grid Grid.Row="1" ColumnDefinitions="*,6,Auto,4,Auto,4,Auto" Margin="0,0,0,10">
+                    <!-- MODALITÀ LOGO EVENTO (BUG) con Mini-Preview 64x64 + Griglia Angoli 2x2 -->
+                    <StackPanel IsVisible="{Binding IsDskEventLogoSelected}"
+                                Spacing="10">
+                      <Grid ColumnDefinitions="64,10,*">
+                        <!-- Mini-preview PNG 64x64 su scacchiera trasparente -->
                         <Border Grid.Column="0"
-                                Background="{StaticResource BgPanelBrush}"
+                                Width="64"
+                                Height="64"
                                 BorderBrush="{StaticResource BorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="2"
-                                Padding="8,0"
-                                Height="26">
-                          <TextBlock Text="{Binding DskLogoDisplayName}"
-                                     FontFamily="{StaticResource MonoFont}"
-                                     FontSize="10.5"
-                                     Foreground="{StaticResource TextPrimaryBrush}"
-                                     TextTrimming="CharacterEllipsis"
-                                     VerticalAlignment="Center" />
+                                ClipToBounds="True">
+                          <Border.Background>
+                            <DrawingBrush TileMode="Tile" SourceRect="0,0,16,16" DestinationRect="0,0,16,16">
+                              <DrawingBrush.Drawing>
+                                <DrawingGroup>
+                                  <GeometryDrawing Brush="#181A1E" Geometry="M 0,0 L 16,0 L 16,16 L 0,16 Z" />
+                                  <GeometryDrawing Brush="#262A33" Geometry="M 0,0 L 8,0 L 8,8 L 0,8 Z M 8,8 L 16,8 L 16,16 L 8,16 Z" />
+                                </DrawingGroup>
+                              </DrawingBrush.Drawing>
+                            </DrawingBrush>
+                          </Border.Background>
+                          <Grid>
+                            <Image Source="{Binding DskLogoPreviewBitmap}"
+                                   IsVisible="{Binding HasDskLogoPreview}"
+                                   Stretch="Uniform"
+                                   Margin="4" />
+                            <TextBlock Text="PNG"
+                                       IsVisible="{Binding !HasDskLogoPreview}"
+                                       FontFamily="{StaticResource MonoFont}"
+                                       FontSize="10"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       Opacity="0.6"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                          </Grid>
                         </Border>
-                        <Button Grid.Column="2"
-                                Classes="bc-btn"
-                                Height="26"
-                                Padding="9,0"
-                                FontSize="10.5"
-                                Content="Scegli PNG..."
-                                Command="{Binding RequestPickDskLogoCommand}" />
-                        <Button Grid.Column="4"
-                                Classes="bc-btn"
-                                Height="26"
-                                Padding="8,0"
-                                FontSize="10.5"
-                                Content="Logo KHvision"
-                                Command="{Binding UseOfficialDskLogoCommand}" />
-                        <Button Grid.Column="6"
-                                Classes="bc-btn"
-                                Height="26"
-                                Padding="8,0"
-                                FontSize="10.5"
-                                Content="Rimuovi"
-                                Command="{Binding ClearDskLogoCommand}" />
+
+                        <!-- File path + Scegli PNG + Menu compatto -->
+                        <StackPanel Grid.Column="2" Spacing="5" VerticalAlignment="Center">
+                          <TextBlock Text="FILE LOGO EVENTO (PNG TRASPARENTE)"
+                                     FontSize="9"
+                                     FontWeight="Bold"
+                                     LetterSpacing="0.6"
+                                     Foreground="{StaticResource TextSecondaryBrush}" />
+                          <Grid ColumnDefinitions="*,6,Auto,4,Auto">
+                            <Border Grid.Column="0"
+                                    Background="{StaticResource BgPanelBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="2"
+                                    Padding="8,0"
+                                    Height="26">
+                              <TextBlock Text="{Binding DskLogoDisplayName}"
+                                         FontFamily="{StaticResource MonoFont}"
+                                         FontSize="10.5"
+                                         Foreground="{StaticResource TextPrimaryBrush}"
+                                         TextTrimming="CharacterEllipsis"
+                                         VerticalAlignment="Center" />
+                            </Border>
+                            <Button Grid.Column="2"
+                                    Classes="bc-btn"
+                                    Height="26"
+                                    Padding="9,0"
+                                    FontSize="10.5"
+                                    Content="Scegli PNG..."
+                                    Command="{Binding RequestPickDskLogoCommand}" />
+                            <Button Grid.Column="4"
+                                    Classes="bc-btn"
+                                    Height="26"
+                                    Width="28"
+                                    Padding="0"
+                                    FontSize="11"
+                                    Content="▾"
+                                    ToolTip.Tip="Altre opzioni logo (Logo KHvision / Rimuovi)">
+                              <Button.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                  <MenuItem Header="Usa Logo ufficiale KHvision"
+                                            Command="{Binding UseOfficialDskLogoCommand}" />
+                                  <Separator />
+                                  <MenuItem Header="Rimuovi logo"
+                                            Command="{Binding ClearDskLogoCommand}" />
+                                </MenuFlyout>
+                              </Button.Flyout>
+                            </Button>
+                          </Grid>
+                        </StackPanel>
                       </Grid>
 
-                      <StackPanel Grid.Row="2" Spacing="4" Margin="0,0,0,10">
-                        <TextBlock Text="ANGOLO SAFE-AREA"
-                                   FontSize="9"
-                                   FontWeight="Bold"
-                                   LetterSpacing="0.6"
-                                   Foreground="{StaticResource TextSecondaryBrush}" />
-                        <Grid ColumnDefinitions="*,4,*,4,*,4,*">
-                          <Button Grid.Column="0"
-                                  Classes="bc-seg"
-                                  Classes.selected="{Binding IsDskCornerTopRightSelected}"
-                                  Content="Alto Dx"
-                                  Command="{Binding SetDskLogoCornerCommand}"
-                                  CommandParameter="TopRight" />
-                          <Button Grid.Column="2"
-                                  Classes="bc-seg"
-                                  Classes.selected="{Binding IsDskCornerTopLeftSelected}"
-                                  Content="Alto Sx"
-                                  Command="{Binding SetDskLogoCornerCommand}"
-                                  CommandParameter="TopLeft" />
-                          <Button Grid.Column="4"
-                                  Classes="bc-seg"
-                                  Classes.selected="{Binding IsDskCornerBottomRightSelected}"
-                                  Content="Basso Dx"
-                                  Command="{Binding SetDskLogoCornerCommand}"
-                                  CommandParameter="BottomRight" />
-                          <Button Grid.Column="6"
-                                  Classes="bc-seg"
-                                  Classes.selected="{Binding IsDskCornerBottomLeftSelected}"
-                                  Content="Basso Sx"
-                                  Command="{Binding SetDskLogoCornerCommand}"
-                                  CommandParameter="BottomLeft" />
-                        </Grid>
-                      </StackPanel>
+                      <!-- Angolo 2x2 Visuale + Slider Scala & Opacità -->
+                      <Grid ColumnDefinitions="Auto,14,*">
+                        <StackPanel Grid.Column="0" Spacing="4">
+                          <TextBlock Text="ANGOLO"
+                                     FontSize="9"
+                                     FontWeight="Bold"
+                                     LetterSpacing="0.6"
+                                     Foreground="{StaticResource TextSecondaryBrush}" />
+                          <Border Background="{StaticResource BgPanelBrush}"
+                                  BorderBrush="{StaticResource BorderBrush}"
+                                  BorderThickness="1"
+                                  CornerRadius="3"
+                                  Width="104"
+                                  Height="60"
+                                  Padding="4">
+                            <Grid ColumnDefinitions="*,4,*" RowDefinitions="*,4,*">
+                              <Button Grid.Row="0" Grid.Column="0"
+                                      Classes="bc-pos-cell"
+                                      Classes.selected="{Binding IsDskCornerTopLeftSelected}"
+                                      ToolTip.Tip="Alto Sinistra"
+                                      Command="{Binding SetDskLogoCornerCommand}"
+                                      CommandParameter="TopLeft">
+                                <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2" />
+                              </Button>
+                              <Button Grid.Row="0" Grid.Column="2"
+                                      Classes="bc-pos-cell"
+                                      Classes.selected="{Binding IsDskCornerTopRightSelected}"
+                                      ToolTip.Tip="Alto Destra"
+                                      Command="{Binding SetDskLogoCornerCommand}"
+                                      CommandParameter="TopRight">
+                                <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="2" />
+                              </Button>
+                              <Button Grid.Row="2" Grid.Column="0"
+                                      Classes="bc-pos-cell"
+                                      Classes.selected="{Binding IsDskCornerBottomLeftSelected}"
+                                      ToolTip.Tip="Basso Sinistra"
+                                      Command="{Binding SetDskLogoCornerCommand}"
+                                      CommandParameter="BottomLeft">
+                                <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="2" />
+                              </Button>
+                              <Button Grid.Row="2" Grid.Column="2"
+                                      Classes="bc-pos-cell"
+                                      Classes.selected="{Binding IsDskCornerBottomRightSelected}"
+                                      ToolTip.Tip="Basso Destra"
+                                      Command="{Binding SetDskLogoCornerCommand}"
+                                      CommandParameter="BottomRight">
+                                <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="2" />
+                              </Button>
+                            </Grid>
+                          </Border>
+                        </StackPanel>
 
-                      <Grid Grid.Row="3" ColumnDefinitions="*,16,*" VerticalAlignment="Center">
-                        <StackPanel Grid.Column="0" Spacing="2">
-                          <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Text="SCALA (5–25%)"
+                        <StackPanel Grid.Column="2" Spacing="8" VerticalAlignment="Center">
+                          <Grid ColumnDefinitions="64,*,40">
+                            <TextBlock Grid.Column="0"
+                                       Text="SCALA"
                                        FontSize="9"
                                        FontWeight="Bold"
                                        LetterSpacing="0.6"
-                                       Foreground="{StaticResource TextSecondaryBrush}" />
-                            <TextBlock Grid.Column="1"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center" />
+                            <Slider Grid.Column="1"
+                                    Classes="bc-slider"
+                                    Minimum="5"
+                                    Maximum="25"
+                                    Value="{Binding DskLogoScalePercent, Mode=TwoWay}"
+                                    ToolTip.Tip="Scala Logo (5–25%) — doppio clic per reset (14%)"
+                                    DoubleTapped="OnDskLogoScaleDoubleTapped" />
+                            <TextBlock Grid.Column="2"
                                        Text="{Binding DskLogoScaleLabel}"
                                        FontFamily="{StaticResource MonoFont}"
                                        FontSize="10"
-                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       TextAlignment="Right"
+                                       VerticalAlignment="Center" />
                           </Grid>
-                          <Slider Classes="bc-seek"
-                                  Minimum="5"
-                                  Maximum="25"
-                                  Value="{Binding DskLogoScalePercent, Mode=TwoWay}" />
-                        </StackPanel>
 
-                        <StackPanel Grid.Column="2" Spacing="2">
-                          <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Text="OPACITÀ (10–100%)"
+                          <Grid ColumnDefinitions="64,*,40">
+                            <TextBlock Grid.Column="0"
+                                       Text="OPACITÀ"
                                        FontSize="9"
                                        FontWeight="Bold"
                                        LetterSpacing="0.6"
-                                       Foreground="{StaticResource TextSecondaryBrush}" />
-                            <TextBlock Grid.Column="1"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center" />
+                            <Slider Grid.Column="1"
+                                    Classes="bc-slider"
+                                    Minimum="10"
+                                    Maximum="100"
+                                    Value="{Binding DskLogoOpacityPercent, Mode=TwoWay}"
+                                    ToolTip.Tip="Opacità Logo (10–100%) — doppio clic per reset (90%)"
+                                    DoubleTapped="OnDskLogoOpacityDoubleTapped" />
+                            <TextBlock Grid.Column="2"
                                        Text="{Binding DskLogoOpacityLabel}"
                                        FontFamily="{StaticResource MonoFont}"
                                        FontSize="10"
-                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       TextAlignment="Right"
+                                       VerticalAlignment="Center" />
                           </Grid>
-                          <Slider Classes="bc-seek"
-                                  Minimum="10"
-                                  Maximum="100"
-                                  Value="{Binding DskLogoOpacityPercent, Mode=TwoWay}" />
                         </StackPanel>
                       </Grid>
-                    </Grid>
+                    </StackPanel>
 
                   </Grid>
                 </Border>
 
-                <!-- Colonna Destra (Col 4): Scaletta Preset DSK + Importa da KH Timer -->
+                <!-- Colonna Destra (Col 4, 236px): Scaletta Preset DSK + DSK ON AIR fisso in basso -->
                 <Border Grid.Column="4"
                         Background="{StaticResource BgMainBrush}"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="2"
-                        Padding="7,6">
-                  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="5">
+                        Padding="8,7">
+                  <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="6">
                     <!-- Header Preset + pulsante Importa da KH Timer -->
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="4">
                       <TextBlock Grid.Column="0"
@@ -1786,7 +1902,7 @@
                               FontSize="8.5"
                               Content="Importa KH Timer"
                               IsEnabled="{Binding CanImportKhTimerPresets}"
-                              ToolTip.Tip="Importa automaticamente le parti del programma da KH Timer (/api/program) come preset Lower Third"
+                              ToolTip.Tip="Importa automaticamente le parti del programma da KH Timer come preset Lower Third"
                               Command="{Binding ImportDskPresetsFromKhTimerCommand}" />
                     </Grid>
 
@@ -1839,14 +1955,14 @@
                                  IsHitTestVisible="False" />
                     </Grid>
 
-                    <!-- Azioni Preset: + Salva | Aggiorna | Elimina (protette in SAFE LOCK) -->
+                    <!-- Azioni Preset: + Salva | Aggiorna | Elimina (Aggiorna/Elimina attivi solo su selezione) -->
                     <Grid Grid.Row="2" ColumnDefinitions="*,4,Auto,4,Auto">
                       <Button Grid.Column="0"
                               Classes="bc-btn"
                               Height="22"
                               Padding="5,0"
                               FontSize="9.5"
-                              Content="+ Salva Preset"
+                              Content="+ Salva"
                               IsEnabled="{Binding CanModifyDskPresets}"
                               ToolTip.Tip="Salva il contenuto corrente dell'editor come nuovo preset DSK"
                               Command="{Binding SaveNewDskPresetCommand}" />
@@ -1869,6 +1985,27 @@
                               ToolTip.Tip="Elimina il preset selezionato"
                               Command="{Binding DeleteSelectedDskPresetCommand}" />
                     </Grid>
+
+                    <!-- DSK ON AIR fisso in basso a destra (identica posizione di PiP ON AIR) -->
+                    <Border Grid.Row="3"
+                            BorderBrush="{StaticResource BorderSubtleBrush}"
+                            BorderThickness="0,1,0,0"
+                            Padding="0,6,0,0">
+                      <StackPanel Spacing="3">
+                        <Button Classes="bc-dsk-onair"
+                                Classes.is-onair="{Binding IsDskOnAir}"
+                                Height="34"
+                                Content="{Binding DskOnAirButtonLabel}"
+                                Command="{Binding ToggleDskOnAirCommand}" />
+                        <ProgressBar Minimum="0"
+                                     Maximum="1"
+                                     Value="{Binding DskFadeProgress}"
+                                     Height="3"
+                                     CornerRadius="1"
+                                     Background="{StaticResource BgPanelBrush}"
+                                     Foreground="{StaticResource ProgramRedBrush}" />
+                      </StackPanel>
+                    </Border>
                   </Grid>
                 </Border>
               </Grid>
@@ -1876,325 +2013,348 @@
               <!-- TAB 4: PANNELLO COMPATTO PiP / LIS (PICTURE-IN-PICTURE HARDWARE D3D11) -->
               <Grid Grid.Row="1"
                     IsVisible="{Binding IsPipTabSelected}"
-                    ColumnDefinitions="1.05*,8,1.15*,8,154"
+                    ColumnDefinitions="*,8,1.15*,8,236"
                     Margin="8,6">
 
-                <!-- Colonna Sinistra: Sorgente PiP + Preset Posizione + Scala -->
+                <!-- Colonna Sinistra: Sorgente PiP + Griglia Visuale 2x2 + Scala -->
                 <Border Grid.Column="0"
                         Background="{StaticResource BgMainBrush}"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="2"
-                        Padding="9,7">
-                  <Grid RowDefinitions="Auto,Auto,Auto,*">
-                    <TextBlock Grid.Row="0"
-                               Text="SORGENTE PiP / LIS (SOLO VIDEO · NO AUDIO)"
-                               FontSize="9"
-                               FontWeight="Bold"
-                               LetterSpacing="0.7"
-                               Foreground="{StaticResource TextSecondaryBrush}"
-                               Margin="0,0,0,4" />
-
-                    <ComboBox Grid.Row="1"
-                              Classes="bc-combo"
-                              HorizontalAlignment="Stretch"
-                              IsEnabled="{Binding IsNotSafeLocked}"
-                              ToolTip.Tip="Scegli la sorgente video/camera/app/immagine da visualizzare nel riquadro PiP (bloccato in SAFE LOCK)"
-                              ItemsSource="{Binding PipSourceOptions}"
-                              SelectedItem="{Binding SelectedPipSourceOption, Mode=TwoWay}"
-                              Margin="0,0,0,8">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:PipSourceOption">
-                          <TextBlock Text="{Binding DisplayLabel}"
-                                     FontFamily="{StaticResource MonoFont}"
-                                     FontSize="10.5"
-                                     TextTrimming="CharacterEllipsis" />
-                        </DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
-
-                    <StackPanel Grid.Row="2" Spacing="4" Margin="0,0,0,8">
-                      <TextBlock Text="POSIZIONE SAFE-AREA"
+                        Padding="10,8">
+                  <StackPanel Spacing="10">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="SORGENTE PiP / LIS (SOLO VIDEO)"
                                  FontSize="9"
                                  FontWeight="Bold"
-                                 LetterSpacing="0.6"
+                                 LetterSpacing="0.7"
                                  Foreground="{StaticResource TextSecondaryBrush}" />
-                      <Grid ColumnDefinitions="*,4,*,4,*,4,*">
-                        <Button Grid.Column="0"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsPipCornerTopLeftSelected}"
+                      <ComboBox Classes="bc-combo"
+                                HorizontalAlignment="Stretch"
                                 IsEnabled="{Binding IsNotSafeLocked}"
-                                Content="Alto SX"
-                                Command="{Binding SetPipCornerCommand}"
-                                CommandParameter="TopLeft" />
-                        <Button Grid.Column="2"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsPipCornerTopRightSelected}"
-                                IsEnabled="{Binding IsNotSafeLocked}"
-                                Content="Alto DX"
-                                Command="{Binding SetPipCornerCommand}"
-                                CommandParameter="TopRight" />
-                        <Button Grid.Column="4"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsPipCornerBottomLeftSelected}"
-                                IsEnabled="{Binding IsNotSafeLocked}"
-                                Content="Basso SX"
-                                Command="{Binding SetPipCornerCommand}"
-                                CommandParameter="BottomLeft" />
-                        <Button Grid.Column="6"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsPipCornerBottomRightSelected}"
-                                IsEnabled="{Binding IsNotSafeLocked}"
-                                Content="Basso DX"
-                                Command="{Binding SetPipCornerCommand}"
-                                CommandParameter="BottomRight" />
-                      </Grid>
+                                ToolTip.Tip="Scegli la sorgente video/camera/app/immagine da visualizzare nel riquadro PiP (bloccato in SAFE LOCK)"
+                                ItemsSource="{Binding PipSourceOptions}"
+                                SelectedItem="{Binding SelectedPipSourceOption, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate x:DataType="vm:PipSourceOption">
+                            <TextBlock Text="{Binding DisplayLabel}"
+                                       FontFamily="{StaticResource MonoFont}"
+                                       FontSize="10.5"
+                                       TextTrimming="CharacterEllipsis" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
                     </StackPanel>
 
-                    <StackPanel Grid.Row="3" Spacing="2" VerticalAlignment="Center">
-                      <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Text="SCALA RIQUADRO (15–50%)"
+                    <!-- Griglia Posizione 2x2 Visuale + Scala -->
+                    <Grid ColumnDefinitions="Auto,12,*">
+                      <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Text="POSIZIONE"
                                    FontSize="9"
                                    FontWeight="Bold"
                                    LetterSpacing="0.6"
                                    Foreground="{StaticResource TextSecondaryBrush}" />
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding PipScaleLabel}"
-                                   FontFamily="{StaticResource MonoFont}"
-                                   FontSize="10"
-                                   FontWeight="Bold"
-                                   Foreground="{StaticResource TextPrimaryBrush}" />
-                      </Grid>
-                      <Slider Classes="bc-seek"
-                              Minimum="15"
-                              Maximum="50"
-                              TickFrequency="1"
-                              IsSnapToTickEnabled="True"
-                              IsEnabled="{Binding IsNotSafeLocked}"
-                              Value="{Binding PipScalePercent, Mode=TwoWay}" />
-                    </StackPanel>
-                  </Grid>
+                        <Border Background="{StaticResource BgPanelBrush}"
+                                BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                Width="104"
+                                Height="60"
+                                Padding="4">
+                          <Grid ColumnDefinitions="*,4,*" RowDefinitions="*,4,*">
+                            <Button Grid.Row="0" Grid.Column="0"
+                                    Classes="bc-pos-cell"
+                                    Classes.selected="{Binding IsPipCornerTopLeftSelected}"
+                                    IsEnabled="{Binding IsNotSafeLocked}"
+                                    ToolTip.Tip="Alto Sinistra"
+                                    Command="{Binding SetPipCornerCommand}"
+                                    CommandParameter="TopLeft">
+                              <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2" />
+                            </Button>
+                            <Button Grid.Row="0" Grid.Column="2"
+                                    Classes="bc-pos-cell"
+                                    Classes.selected="{Binding IsPipCornerTopRightSelected}"
+                                    IsEnabled="{Binding IsNotSafeLocked}"
+                                    ToolTip.Tip="Alto Destra"
+                                    Command="{Binding SetPipCornerCommand}"
+                                    CommandParameter="TopRight">
+                              <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="2" />
+                            </Button>
+                            <Button Grid.Row="2" Grid.Column="0"
+                                    Classes="bc-pos-cell"
+                                    Classes.selected="{Binding IsPipCornerBottomLeftSelected}"
+                                    IsEnabled="{Binding IsNotSafeLocked}"
+                                    ToolTip.Tip="Basso Sinistra"
+                                    Command="{Binding SetPipCornerCommand}"
+                                    CommandParameter="BottomLeft">
+                              <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="2" />
+                            </Button>
+                            <Button Grid.Row="2" Grid.Column="2"
+                                    Classes="bc-pos-cell"
+                                    Classes.selected="{Binding IsPipCornerBottomRightSelected}"
+                                    IsEnabled="{Binding IsNotSafeLocked}"
+                                    ToolTip.Tip="Basso Destra"
+                                    Command="{Binding SetPipCornerCommand}"
+                                    CommandParameter="BottomRight">
+                              <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="2" />
+                            </Button>
+                          </Grid>
+                        </Border>
+                      </StackPanel>
+
+                      <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="SCALA RIQUADRO"
+                                     FontSize="9"
+                                     FontWeight="Bold"
+                                     LetterSpacing="0.6"
+                                     Foreground="{StaticResource TextSecondaryBrush}" />
+                          <TextBlock Grid.Column="1"
+                                     Text="{Binding PipScaleLabel}"
+                                     FontFamily="{StaticResource MonoFont}"
+                                     FontSize="10.5"
+                                     FontWeight="Bold"
+                                     Foreground="{StaticResource TextPrimaryBrush}" />
+                        </Grid>
+                        <Slider Classes="bc-slider"
+                                Minimum="15"
+                                Maximum="50"
+                                TickFrequency="1"
+                                IsSnapToTickEnabled="True"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                Value="{Binding PipScalePercent, Mode=TwoWay}"
+                                ToolTip.Tip="Scala riquadro (15–50%) — doppio clic per reset (28%)"
+                                DoubleTapped="OnPipScaleDoubleTapped" />
+                      </StackPanel>
+                    </Grid>
+                  </StackPanel>
                 </Border>
 
-                <!-- Colonna Centrale: Preset rapido LIS Verticale + 4 Slider Crop UV -->
+                <!-- Colonna Centrale: Selettore Segmentato Ritaglio (16:9 | LIS Verticale | 1:1) + 4 Slider Broadcast -->
                 <Border Grid.Column="2"
                         Background="{StaticResource BgMainBrush}"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="2"
-                        Padding="9,7">
-                  <Grid RowDefinitions="Auto,*">
-                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,5,Auto" Margin="0,0,0,7">
+                        Padding="10,8">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                       <TextBlock Grid.Column="0"
-                                 Text="RITAGLIO CROP UV (PROPORZIONI PRESERVATE)"
+                                 Text="RITAGLIO (CROP)"
                                  FontSize="9"
                                  FontWeight="Bold"
                                  LetterSpacing="0.6"
                                  Foreground="{StaticResource TextSecondaryBrush}"
                                  VerticalAlignment="Center" />
-                      <Button Grid.Column="1"
-                              Classes="bc-btn-confirm"
-                              Height="22"
-                              Padding="8,0"
-                              FontFamily="{StaticResource MonoFont}"
-                              FontSize="9"
-                              Content="LIS Verticale"
-                              IsEnabled="{Binding IsNotSafeLocked}"
-                              ToolTip.Tip="Preset 1-clic Lingua dei Segni (Crop SX/DX 25%, Basso DX, Scala 26%, Bordo 2px)"
-                              Command="{Binding ApplyPipLisVerticalPresetCommand}" />
-                      <Button Grid.Column="3"
-                              Classes="bc-btn"
-                              Height="22"
-                              Padding="7,0"
-                              FontFamily="{StaticResource MonoFont}"
-                              FontSize="9"
-                              Content="Reset Crop"
-                              IsEnabled="{Binding IsNotSafeLocked}"
-                              ToolTip.Tip="Azzera tutti i ritagli Crop (0%)"
-                              Command="{Binding ResetPipCropCommand}" />
+                      <Grid Grid.Column="2" ColumnDefinitions="Auto,3,Auto,3,Auto">
+                        <Button Grid.Column="0"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipCrop16x9Selected}"
+                                Height="23"
+                                Padding="8,0"
+                                FontSize="9.5"
+                                Content="16:9"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                ToolTip.Tip="Nessun ritaglio (formato nativo 16:9)"
+                                Command="{Binding ApplyPipCropPresetCommand}"
+                                CommandParameter="16:9" />
+                        <Button Grid.Column="2"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipCropLisSelected}"
+                                Height="23"
+                                Padding="8,0"
+                                FontSize="9.5"
+                                Content="LIS Verticale"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                ToolTip.Tip="Preset Lingua dei Segni (Crop SX/DX 25%, Basso DX, Scala 26%)"
+                                Command="{Binding ApplyPipCropPresetCommand}"
+                                CommandParameter="LIS" />
+                        <Button Grid.Column="4"
+                                Classes="bc-seg"
+                                Classes.selected="{Binding IsPipCrop1x1Selected}"
+                                Height="23"
+                                Padding="8,0"
+                                FontSize="9.5"
+                                Content="1:1"
+                                IsEnabled="{Binding IsNotSafeLocked}"
+                                ToolTip.Tip="Ritaglio quadrato 1:1 (Crop SX/DX 22%)"
+                                Command="{Binding ApplyPipCropPresetCommand}"
+                                CommandParameter="1:1" />
+                      </Grid>
                     </Grid>
 
-                    <Grid Grid.Row="1"
-                          ColumnDefinitions="58,*,34,12,58,*,34"
-                          RowDefinitions="*,*"
-                          VerticalAlignment="Center">
+                    <Grid ColumnDefinitions="34,*,36,12,34,*,36"
+                          RowDefinitions="Auto,10,Auto">
                       <!-- Crop SX -->
                       <TextBlock Grid.Row="0" Grid.Column="0"
-                                 Text="CROP SX"
+                                 Text="SX"
                                  FontFamily="{StaticResource MonoFont}"
-                                 FontSize="9"
+                                 FontSize="9.5"
                                  FontWeight="Bold"
                                  Foreground="{StaticResource TextSecondaryBrush}"
                                  VerticalAlignment="Center" />
                       <Slider Grid.Row="0" Grid.Column="1"
-                              Classes="bc-seek"
+                              Classes="bc-slider"
                               Minimum="0"
                               Maximum="45"
                               TickFrequency="1"
                               IsSnapToTickEnabled="True"
                               IsEnabled="{Binding IsNotSafeLocked}"
-                              Value="{Binding PipCropLeftPercent, Mode=TwoWay}" />
+                              Value="{Binding PipCropLeftPercent, Mode=TwoWay}"
+                              ToolTip.Tip="Ritaglio sinistro — doppio clic per 0%"
+                              DoubleTapped="OnPipCropLeftDoubleTapped" />
                       <TextBlock Grid.Row="0" Grid.Column="2"
                                  Text="{Binding PipCropLeftLabel}"
                                  FontFamily="{StaticResource MonoFont}"
-                                 FontSize="9.5"
+                                 FontSize="10"
                                  Foreground="{StaticResource TextPrimaryBrush}"
                                  TextAlignment="Right"
                                  VerticalAlignment="Center" />
 
                       <!-- Crop DX -->
                       <TextBlock Grid.Row="0" Grid.Column="4"
-                                 Text="CROP DX"
+                                 Text="DX"
                                  FontFamily="{StaticResource MonoFont}"
-                                 FontSize="9"
+                                 FontSize="9.5"
                                  FontWeight="Bold"
                                  Foreground="{StaticResource TextSecondaryBrush}"
                                  VerticalAlignment="Center" />
                       <Slider Grid.Row="0" Grid.Column="5"
-                              Classes="bc-seek"
+                              Classes="bc-slider"
                               Minimum="0"
                               Maximum="45"
                               TickFrequency="1"
                               IsSnapToTickEnabled="True"
                               IsEnabled="{Binding IsNotSafeLocked}"
-                              Value="{Binding PipCropRightPercent, Mode=TwoWay}" />
+                              Value="{Binding PipCropRightPercent, Mode=TwoWay}"
+                              ToolTip.Tip="Ritaglio destro — doppio clic per 0%"
+                              DoubleTapped="OnPipCropRightDoubleTapped" />
                       <TextBlock Grid.Row="0" Grid.Column="6"
                                  Text="{Binding PipCropRightLabel}"
                                  FontFamily="{StaticResource MonoFont}"
-                                 FontSize="9.5"
+                                 FontSize="10"
                                  Foreground="{StaticResource TextPrimaryBrush}"
                                  TextAlignment="Right"
                                  VerticalAlignment="Center" />
 
-                      <!-- Crop Alto -->
-                      <TextBlock Grid.Row="1" Grid.Column="0"
-                                 Text="CROP SU"
+                      <!-- Crop SU -->
+                      <TextBlock Grid.Row="2" Grid.Column="0"
+                                 Text="SU"
                                  FontFamily="{StaticResource MonoFont}"
-                                 FontSize="9"
+                                 FontSize="9.5"
                                  FontWeight="Bold"
                                  Foreground="{StaticResource TextSecondaryBrush}"
                                  VerticalAlignment="Center" />
-                      <Slider Grid.Row="1" Grid.Column="1"
-                              Classes="bc-seek"
+                      <Slider Grid.Row="2" Grid.Column="1"
+                              Classes="bc-slider"
                               Minimum="0"
                               Maximum="45"
                               TickFrequency="1"
                               IsSnapToTickEnabled="True"
                               IsEnabled="{Binding IsNotSafeLocked}"
-                              Value="{Binding PipCropTopPercent, Mode=TwoWay}" />
-                      <TextBlock Grid.Row="1" Grid.Column="2"
+                              Value="{Binding PipCropTopPercent, Mode=TwoWay}"
+                              ToolTip.Tip="Ritaglio superiore — doppio clic per 0%"
+                              DoubleTapped="OnPipCropTopDoubleTapped" />
+                      <TextBlock Grid.Row="2" Grid.Column="2"
                                  Text="{Binding PipCropTopLabel}"
                                  FontFamily="{StaticResource MonoFont}"
-                                 FontSize="9.5"
+                                 FontSize="10"
                                  Foreground="{StaticResource TextPrimaryBrush}"
                                  TextAlignment="Right"
                                  VerticalAlignment="Center" />
 
-                      <!-- Crop Basso -->
-                      <TextBlock Grid.Row="1" Grid.Column="4"
-                                 Text="CROP GIÙ"
+                      <!-- Crop GIÙ -->
+                      <TextBlock Grid.Row="2" Grid.Column="4"
+                                 Text="GIÙ"
                                  FontFamily="{StaticResource MonoFont}"
-                                 FontSize="9"
+                                 FontSize="9.5"
                                  FontWeight="Bold"
                                  Foreground="{StaticResource TextSecondaryBrush}"
                                  VerticalAlignment="Center" />
-                      <Slider Grid.Row="1" Grid.Column="5"
-                              Classes="bc-seek"
+                      <Slider Grid.Row="2" Grid.Column="5"
+                              Classes="bc-slider"
                               Minimum="0"
                               Maximum="45"
                               TickFrequency="1"
                               IsSnapToTickEnabled="True"
                               IsEnabled="{Binding IsNotSafeLocked}"
-                              Value="{Binding PipCropBottomPercent, Mode=TwoWay}" />
-                      <TextBlock Grid.Row="1" Grid.Column="6"
+                              Value="{Binding PipCropBottomPercent, Mode=TwoWay}"
+                              ToolTip.Tip="Ritaglio inferiore — doppio clic per 0%"
+                              DoubleTapped="OnPipCropBottomDoubleTapped" />
+                      <TextBlock Grid.Row="2" Grid.Column="6"
                                  Text="{Binding PipCropBottomLabel}"
                                  FontFamily="{StaticResource MonoFont}"
-                                 FontSize="9.5"
+                                 FontSize="10"
                                  Foreground="{StaticResource TextPrimaryBrush}"
                                  TextAlignment="Right"
                                  VerticalAlignment="Center" />
                     </Grid>
-                  </Grid>
+                  </StackPanel>
                 </Border>
 
-                <!-- Colonna Destra: Bordo (0/2px) + Fade (200/300/500ms) + PiP ON AIR -->
+                <!-- Colonna Destra (Col 4, 236px): Info Grafica + PiP ON AIR fisso in basso (stessa posizione di DSK) -->
                 <Border Grid.Column="4"
                         Background="{StaticResource BgMainBrush}"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="2"
                         Padding="8,7">
-                  <Grid RowDefinitions="Auto,*,Auto">
-                    <StackPanel Grid.Row="0" Spacing="4">
-                      <TextBlock Text="BORDO RIQUADRO"
+                  <Grid RowDefinitions="*,Auto" RowSpacing="6">
+                    <StackPanel Grid.Row="0" Spacing="8">
+                      <TextBlock Text="GEOMETRIA &amp; STILE"
                                  FontSize="9"
                                  FontWeight="Bold"
                                  LetterSpacing="0.7"
                                  Foreground="{StaticResource TextSecondaryBrush}" />
-                      <Grid ColumnDefinitions="*,4,*">
-                        <Button Grid.Column="0"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsPipBorder0Selected}"
-                                IsEnabled="{Binding IsNotSafeLocked}"
-                                Content="0 px"
-                                Command="{Binding SetPipBorderThicknessCommand}"
-                                CommandParameter="0" />
-                        <Button Grid.Column="2"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsPipBorder2Selected}"
-                                IsEnabled="{Binding IsNotSafeLocked}"
-                                Content="2 px"
-                                Command="{Binding SetPipBorderThicknessCommand}"
-                                CommandParameter="2" />
-                      </Grid>
+
+                      <Border Background="{StaticResource BgPanelBrush}"
+                              BorderBrush="{StaticResource BorderSubtleBrush}"
+                              BorderThickness="1"
+                              CornerRadius="2"
+                              Padding="8,6">
+                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,4,Auto,4,Auto">
+                          <TextBlock Grid.Row="0" Grid.Column="0" Text="Posizione" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
+                          <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding PipCornerDisplayLabel}" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+
+                          <TextBlock Grid.Row="2" Grid.Column="0" Text="Bordo" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
+                          <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding PipBorderDisplayLabel}" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+
+                          <TextBlock Grid.Row="4" Grid.Column="0" Text="Fade PiP" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
+                          <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding PipFadeDisplayLabel}" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                        </Grid>
+                      </Border>
+
+                      <Button Classes="bc-btn"
+                              Height="24"
+                              FontSize="9.5"
+                              Content="Bordo &amp; Fade in Impostazioni..."
+                              IsEnabled="{Binding IsNotSafeLocked}"
+                              ToolTip.Tip="Configura spessore bordo e durata fade PiP/DSK in Impostazioni > Video"
+                              Command="{Binding RequestOpenVideoSettingsCommand}" />
                     </StackPanel>
 
-                    <StackPanel Grid.Row="1" Spacing="4" VerticalAlignment="Center" Margin="0,6">
-                      <TextBlock Text="FADE PiP (ms)"
-                                 FontSize="9"
-                                 FontWeight="Bold"
-                                 LetterSpacing="0.7"
-                                 Foreground="{StaticResource TextSecondaryBrush}" />
-                      <Grid ColumnDefinitions="*,3,*,3,*">
-                        <Button Grid.Column="0"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsPipFade200Selected}"
-                                IsEnabled="{Binding IsNotSafeLocked}"
-                                Content="200"
-                                Command="{Binding SetPipFadeDurationCommand}"
-                                CommandParameter="200" />
-                        <Button Grid.Column="2"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsPipFade300Selected}"
-                                IsEnabled="{Binding IsNotSafeLocked}"
-                                Content="300"
-                                Command="{Binding SetPipFadeDurationCommand}"
-                                CommandParameter="300" />
-                        <Button Grid.Column="4"
-                                Classes="bc-seg"
-                                Classes.selected="{Binding IsPipFade500Selected}"
-                                IsEnabled="{Binding IsNotSafeLocked}"
-                                Content="500"
-                                Command="{Binding SetPipFadeDurationCommand}"
-                                CommandParameter="500" />
-                      </Grid>
-                    </StackPanel>
-
-                    <StackPanel Grid.Row="2" Spacing="3">
-                      <Button Classes="bc-pip-onair"
-                              Classes.is-onair="{Binding IsPipOnAir}"
-                              Height="34"
-                              Content="{Binding PipOnAirButtonLabel}"
-                              ToolTip.Tip="Attiva/Disattiva PiP / LIS in onda (sempre operativo anche con SAFE LOCK attivo)"
-                              Command="{Binding TogglePipOnAirCommand}" />
-                      <ProgressBar Minimum="0"
-                                   Maximum="1"
-                                   Value="{Binding PipFadeProgress}"
-                                   Height="3"
-                                   CornerRadius="1"
-                                   Background="{StaticResource BgPanelBrush}"
-                                   Foreground="{StaticResource WarningAmberBrush}" />
-                    </StackPanel>
+                    <!-- PiP ON AIR fisso in basso a destra (identica posizione e stile rosso pieno di DSK ON AIR) -->
+                    <Border Grid.Row="1"
+                            BorderBrush="{StaticResource BorderSubtleBrush}"
+                            BorderThickness="0,1,0,0"
+                            Padding="0,6,0,0">
+                      <StackPanel Spacing="3">
+                        <Button Classes="bc-pip-onair"
+                                Classes.is-onair="{Binding IsPipOnAir}"
+                                Height="34"
+                                Content="{Binding PipOnAirButtonLabel}"
+                                ToolTip.Tip="Attiva/Disattiva PiP / LIS in onda (sempre operativo anche con SAFE LOCK attivo)"
+                                Command="{Binding TogglePipOnAirCommand}" />
+                        <ProgressBar Minimum="0"
+                                     Maximum="1"
+                                     Value="{Binding PipFadeProgress}"
+                                     Height="3"
+                                     CornerRadius="1"
+                                     Background="{StaticResource BgPanelBrush}"
+                                     Foreground="{StaticResource ProgramRedBrush}" />
+                      </StackPanel>
+                    </Border>
                   </Grid>
                 </Border>
               </Grid>
@@ -2203,15 +2363,15 @@
 
         </Grid>
 
-        <!-- DESTRA (30%): MIXER AUDIO WASAPI (ROUTING + PVW CUE / PGM MASTER) -->
+        <!-- DESTRA (30%): MIXER AUDIO PULITO (FADER MASSIMIZZATI + TRIM SORGENTE ATTIVA + INGRANAGGIO AUDIO) -->
         <Border Grid.Column="2" Classes="deck-panel">
-          <Grid RowDefinitions="30,Auto,*">
-            <!-- Header Mixer + 1kHz TONE + Refresh -->
+          <Grid RowDefinitions="30,*">
+            <!-- Header Mixer + ingranaggio diretto a Impostazioni > AUDIO -->
             <Border Grid.Row="0"
                     Background="{StaticResource BgMainBrush}"
                     BorderBrush="{StaticResource BorderBrush}"
                     BorderThickness="0,0,0,1"
-                    Padding="8,0">
+                    Padding="9,0,6,0">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0"
                            Text="AUDIO MIXER"
@@ -2221,79 +2381,24 @@
                            Foreground="{StaticResource TextPrimaryBrush}"
                            VerticalAlignment="Center" />
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                  <ToggleButton Classes="bc-tone-btn"
-                                Content="1kHz TONE"
-                                IsEnabled="{Binding IsNotSafeLocked}"
-                                ToolTip.Tip="Inietta tono di riferimento 1 kHz (-20 dBFS) sulla sorgente TEST BARS"
-                                IsChecked="{Binding IsTestToneEnabled, Mode=TwoWay}" />
-                  <Button Classes="bc-btn"
-                          Height="21"
-                          Padding="6,0"
-                          FontSize="10"
-                          Content="Refresh"
-                          IsEnabled="{Binding IsNotSafeLocked}"
-                          ToolTip.Tip="Aggiorna elenco dispositivi di uscita WASAPI"
-                          Command="{Binding RefreshAudioDevicesCommand}" />
-                </StackPanel>
+                <Button Grid.Column="1"
+                        Classes="bc-icon-btn"
+                        IsEnabled="{Binding IsNotSafeLocked}"
+                        ToolTip.Tip="Impostazioni Audio WASAPI (PGM OUT, CUE OUT, 1kHz Tone, Limiter)"
+                        Command="{Binding RequestOpenAudioSettingsCommand}">
+                  <Path Data="M7.5,2.2 L8.5,2.2 L8.8,3.6 C9.2,3.7 9.6,3.9 10,4.2 L11.3,3.6 L12.1,4.4 L11.5,5.7 C11.8,6.1 12,6.5 12.1,6.9 L13.5,7.2 L13.5,8.2 L12.1,8.5 C12,8.9 11.8,9.3 11.5,9.7 L12.1,11 L11.3,11.8 L10,11.2 C9.6,11.5 9.2,11.7 8.8,11.8 L8.5,13.2 L7.5,13.2 L7.2,11.8 C6.8,11.7 6.4,11.5 6,11.2 L4.7,11.8 L3.9,11 L4.5,9.7 C4.2,9.3 4,8.9 3.9,8.5 L2.5,8.2 L2.5,7.2 L3.9,6.9 C4,6.5 4.2,6.1 4.5,5.7 L3.9,4.4 L4.7,3.6 L6,4.2 C6.4,3.9 6.8,3.7 7.2,3.6 Z M8,5.6 A2.1,2.1 0 1 0 8,9.8 A2.1,2.1 0 1 0 8,5.6 Z"
+                        Fill="{Binding $parent[Button].Foreground}"
+                        Width="13"
+                        Height="13"
+                        Stretch="Uniform"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center" />
+                </Button>
               </Grid>
             </Border>
 
-            <!-- Barra compatta Routing Dispositivi WASAPI (PGM OUT / CUE OUT) -->
-            <Border Grid.Row="1"
-                    Background="#14161A"
-                    BorderBrush="{StaticResource BorderSubtleBrush}"
-                    BorderThickness="0,0,0,1"
-                    Padding="8,5">
-              <Grid RowDefinitions="Auto,4,Auto" ColumnDefinitions="56,*">
-                <TextBlock Grid.Row="0" Grid.Column="0"
-                           Text="PGM OUT"
-                           FontFamily="{StaticResource MonoFont}"
-                           FontSize="9.5"
-                           FontWeight="Bold"
-                           Foreground="{StaticResource ProgramRedBrush}"
-                           VerticalAlignment="Center" />
-                <ComboBox Grid.Row="0" Grid.Column="1"
-                          Classes="bc-audio-combo"
-                          IsEnabled="{Binding IsNotSafeLocked}"
-                          HorizontalAlignment="Stretch"
-                          ItemsSource="{Binding MasterAudioDevices}"
-                          SelectedItem="{Binding SelectedMasterAudioDevice}">
-                  <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="models:AudioDeviceInfo">
-                      <TextBlock Text="{Binding DisplayLabel}"
-                                 FontSize="10.5"
-                                 TextTrimming="CharacterEllipsis" />
-                    </DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
-
-                <TextBlock Grid.Row="2" Grid.Column="0"
-                           Text="CUE OUT"
-                           FontFamily="{StaticResource MonoFont}"
-                           FontSize="9.5"
-                           FontWeight="Bold"
-                           Foreground="{StaticResource PreviewGreenBrush}"
-                           VerticalAlignment="Center" />
-                <ComboBox Grid.Row="2" Grid.Column="1"
-                          Classes="bc-audio-combo"
-                          IsEnabled="{Binding IsNotSafeLocked}"
-                          HorizontalAlignment="Stretch"
-                          ItemsSource="{Binding CueAudioDevices}"
-                          SelectedItem="{Binding SelectedCueAudioDevice}">
-                  <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="models:AudioDeviceInfo">
-                      <TextBlock Text="{Binding DisplayLabel}"
-                                 FontSize="10.5"
-                                 TextTrimming="CharacterEllipsis" />
-                    </DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
-              </Grid>
-            </Border>
-
-            <!-- Strip verticali PVW (CUE) e PGM (MASTER) -->
-            <Grid Grid.Row="2" ColumnDefinitions="*,8,*" Margin="8,6,8,8">
+            <!-- Strip verticali ad alta escursione: PVW CUE | (TRIM SORGENTE) | PGM MASTER -->
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" Margin="8,8,8,8">
 
               <!-- STRIP 1: PVW (CUE) -->
               <Border Grid.Column="0"
@@ -2301,10 +2406,10 @@
                       BorderBrush="{StaticResource BorderBrush}"
                       BorderThickness="1"
                       CornerRadius="2"
-                      Padding="8,5">
+                      Padding="8,6">
                 <Grid RowDefinitions="Auto,Auto,*,Auto">
                   <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
-                    <Border Width="6" Height="6" CornerRadius="1" Background="{StaticResource PreviewGreenBrush}" VerticalAlignment="Center" />
+                    <Border Width="6" Height="6" CornerRadius="3" Background="{StaticResource PreviewGreenBrush}" VerticalAlignment="Center" />
                     <TextBlock Text="PVW · CUE"
                                FontSize="10"
                                FontWeight="Bold"
@@ -2314,19 +2419,22 @@
                   <TextBlock Grid.Row="1"
                              Text="{Binding PreviewAudioStrip.VolumeDbText}"
                              FontFamily="{StaticResource MonoFont}"
-                             FontSize="10"
+                             FontSize="10.5"
+                             FontWeight="SemiBold"
                              Foreground="{StaticResource TextPrimaryBrush}"
                              HorizontalAlignment="Center"
-                             Margin="0,2,0,2" />
+                             Margin="0,3,0,3" />
 
                   <Slider Grid.Row="2"
                           Classes="bc-fader"
                           Orientation="Vertical"
                           Minimum="0"
                           Maximum="100"
-                          Value="{Binding PreviewAudioStrip.VolumePercent, Mode=TwoWay}" />
+                          Value="{Binding PreviewAudioStrip.VolumePercent, Mode=TwoWay}"
+                          ToolTip.Tip="Volume cuffie CUE — doppio clic per 0.0 dB"
+                          DoubleTapped="OnPreviewFaderDoubleTapped" />
 
-                  <Grid Grid.Row="3" ColumnDefinitions="*,4,*" Margin="0,5,0,0">
+                  <Grid Grid.Row="3" ColumnDefinitions="*,4,*" Margin="0,6,0,0">
                     <ToggleButton Grid.Column="0"
                                   Classes="bc-mixer-btn mute-btn"
                                   Content="MUTE"
@@ -2339,17 +2447,68 @@
                 </Grid>
               </Border>
 
-              <!-- STRIP 2: PGM (MASTER) + LED LIM -->
-              <Border Grid.Column="2"
+              <!-- STRIP CONTESTUALE: TRIM RAPIDO SORGENTE ATTIVA (visibile quando video/camera ha audio) -->
+              <Border Grid.Column="1"
+                      IsVisible="{Binding HasContextualSourceAudio}"
+                      Width="96"
+                      Margin="6,0,0,0"
                       Background="{StaticResource BgMainBrush}"
                       BorderBrush="{StaticResource BorderBrush}"
                       BorderThickness="1"
                       CornerRadius="2"
-                      Padding="8,5">
+                      Padding="6,6">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                  <TextBlock Grid.Row="0"
+                             Text="{Binding ContextualSourceAudioName}"
+                             FontSize="9.5"
+                             FontWeight="Bold"
+                             Foreground="{StaticResource TextSecondaryBrush}"
+                             TextTrimming="CharacterEllipsis"
+                             HorizontalAlignment="Center"
+                             ToolTip.Tip="{Binding ContextualSourceAudioName}" />
+
+                  <TextBlock Grid.Row="1"
+                             Text="{Binding ContextualSourceGainText}"
+                             FontFamily="{StaticResource MonoFont}"
+                             FontSize="10"
+                             FontWeight="SemiBold"
+                             Foreground="{StaticResource WarningAmberBrush}"
+                             HorizontalAlignment="Center"
+                             Margin="0,3,0,3" />
+
+                  <Slider Grid.Row="2"
+                          Classes="bc-fader"
+                          Orientation="Vertical"
+                          Minimum="-24"
+                          Maximum="12"
+                          TickFrequency="0.5"
+                          IsSnapToTickEnabled="True"
+                          Value="{Binding ContextualSourceGainDb, Mode=TwoWay}"
+                          ToolTip.Tip="Gain / Trim sorgente (-24 .. +12 dB) — doppio clic per 0.0 dB"
+                          DoubleTapped="OnContextualGainDoubleTapped" />
+
+                  <Button Grid.Row="3"
+                          Classes="bc-deck-action"
+                          Classes.is-nonzero="{Binding IsContextualGainNonZero}"
+                          Margin="0,6,0,0"
+                          Content="0 dB"
+                          ToolTip.Tip="Ripristina Gain sorgente a 0.0 dB"
+                          Command="{Binding ResetContextualSourceGainCommand}" />
+                </Grid>
+              </Border>
+
+              <!-- STRIP 2: PGM (MASTER) + LED LIM (senza AFV) -->
+              <Border Grid.Column="2"
+                      Margin="6,0,0,0"
+                      Background="{StaticResource BgMainBrush}"
+                      BorderBrush="{StaticResource BorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="2"
+                      Padding="8,6">
                 <Grid RowDefinitions="Auto,Auto,*,Auto">
                   <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
                     <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5" VerticalAlignment="Center">
-                      <Border Width="6" Height="6" CornerRadius="1" Background="{StaticResource ProgramRedBrush}" VerticalAlignment="Center" />
+                      <Border Width="6" Height="6" CornerRadius="3" Background="{StaticResource ProgramRedBrush}" VerticalAlignment="Center" />
                       <TextBlock Text="PGM · MASTER"
                                  FontSize="10"
                                  FontWeight="Bold"
@@ -2370,28 +2529,26 @@
                   <TextBlock Grid.Row="1"
                              Text="{Binding ProgramAudioStrip.VolumeDbText}"
                              FontFamily="{StaticResource MonoFont}"
-                             FontSize="10"
+                             FontSize="10.5"
+                             FontWeight="SemiBold"
                              Foreground="{StaticResource TextPrimaryBrush}"
                              HorizontalAlignment="Center"
-                             Margin="0,2,0,2" />
+                             Margin="0,3,0,3" />
 
                   <Slider Grid.Row="2"
                           Classes="bc-fader"
                           Orientation="Vertical"
                           Minimum="0"
                           Maximum="100"
-                          Value="{Binding ProgramAudioStrip.VolumePercent, Mode=TwoWay}" />
+                          Value="{Binding ProgramAudioStrip.VolumePercent, Mode=TwoWay}"
+                          ToolTip.Tip="Volume Master PGM — doppio clic per 0.0 dB"
+                          DoubleTapped="OnProgramFaderDoubleTapped" />
 
-                  <Grid Grid.Row="3" ColumnDefinitions="*,4,*" Margin="0,5,0,0">
-                    <ToggleButton Grid.Column="0"
-                                  Classes="bc-mixer-btn mute-btn"
-                                  Content="MUTE"
-                                  IsChecked="{Binding ProgramAudioStrip.IsMuted, Mode=TwoWay}" />
-                    <ToggleButton Grid.Column="2"
-                                  Classes="bc-mixer-btn afv-btn"
-                                  Content="AFV"
-                                  IsChecked="{Binding ProgramAudioStrip.AudioFollowsVideo, Mode=TwoWay}" />
-                  </Grid>
+                  <ToggleButton Grid.Row="3"
+                                Classes="bc-mixer-btn mute-btn"
+                                Margin="0,6,0,0"
+                                Content="MUTE MASTER"
+                                IsChecked="{Binding ProgramAudioStrip.IsMuted, Mode=TwoWay}" />
                 </Grid>
               </Border>
 
@@ -2404,30 +2561,56 @@
     </Grid>
 
     <!-- ===================================================================== -->
-    <!-- ROW 2: BOTTOM STATUS BAR (24px)                                       -->
+    <!-- ROW 2: BOTTOM STATUS BAR ESSENZIALE (24px)                            -->
     <!-- ===================================================================== -->
     <Border Grid.Row="2"
             Background="{StaticResource BgPanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="0,1,0,0"
             Padding="10,0">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Border Width="6" Height="6" CornerRadius="1" Background="{StaticResource PreviewGreenBrush}" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding TelemetryStatusText}"
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+        <!-- Telemetria essenziale: Pallino stato · FPS · Drops · GPU/CPU % -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Border Classes="bc-health-dot"
+                  Classes.is-warning="{Binding IsStatusWarning}"
+                  Classes.is-error="{Binding HasFrameDrops}"
+                  ToolTip.Tip="{Binding StatusMessage}"
+                  VerticalAlignment="Center" />
+
+          <TextBlock Text="{Binding StatusFpsText}"
                      FontFamily="{StaticResource MonoFont}"
                      FontSize="10.5"
+                     FontWeight="SemiBold"
                      Foreground="{StaticResource TextPrimaryBrush}"
+                     VerticalAlignment="Center" />
+
+          <Border Width="1" Height="11" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
+
+          <TextBlock Classes="bc-drops-text"
+                     Classes.has-drops="{Binding HasFrameDrops}"
+                     Text="{Binding StatusDropsText}"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="10.5"
+                     VerticalAlignment="Center" />
+
+          <Border Width="1" Height="11" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
+
+          <TextBlock Text="{Binding StatusLoadText}"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="10.5"
+                     Foreground="{StaticResource TextSecondaryBrush}"
                      VerticalAlignment="Center" />
         </StackPanel>
 
+        <!-- Mostra avviso solo se è attivo un warning operativo (zero rumore a riposo) -->
         <TextBlock Grid.Column="1"
-                   Classes="bc-status-msg"
-                   Classes.is-warning="{Binding IsStatusWarning}"
+                   IsVisible="{Binding IsStatusWarning}"
                    Text="{Binding StatusMessage}"
                    FontSize="10.5"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource WarningAmberBrush}"
                    TextTrimming="CharacterEllipsis"
-                   Margin="18,0"
+                   Margin="16,0"
                    VerticalAlignment="Center" />
 
         <Border Grid.Column="2"
@@ -2443,23 +2626,15 @@
                      Foreground="{StaticResource WarningAmberBrush}" />
         </Border>
 
-        <TextBlock Grid.Column="3"
-                   Text="{Binding TargetOutputResolution}"
-                   FontFamily="{StaticResource MonoFont}"
-                   FontSize="10.5"
-                   Foreground="{StaticResource TextSecondaryBrush}"
-                   Margin="0,0,12,0"
-                   VerticalAlignment="Center" />
-
-        <Button Grid.Column="4"
+        <Button Grid.Column="3"
                 Classes="bc-status-btn"
                 Content="LOG / DIAG"
-                ToolTip.Tip="Apri pannello diagnostica (RAM, Handle OS, Texture D3D11, cartella logs)"
+                ToolTip.Tip="Apri pannello diagnostica (Engine, GPU, WASAPI, RAM, Handle OS, cartella logs)"
                 Margin="0,0,12,0"
                 VerticalAlignment="Center"
                 Command="{Binding RequestOpenDiagnosticsCommand}" />
 
-        <TextBlock Grid.Column="5"
+        <TextBlock Grid.Column="4"
                    Text="{Binding ClockText}"
                    FontFamily="{StaticResource MonoFont}"
                    FontSize="10.5"

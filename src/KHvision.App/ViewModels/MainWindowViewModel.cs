@@ -105,10 +105,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private MonitorInfo? _activeStageMonitor;
     private MonitorInfo? _disconnectedStageMonitor;
     private double _stageOvertimeBlinkAccumulator;
+    private Bitmap? _customDskLogoPreviewBitmap;
+    private long _lastCpuSampleWallMs;
+    private double _lastCpuTotalProcessorMs;
+    private int _lastCpuPercent;
     private bool _disposed;
 
     [ObservableProperty]
     private string? _currentProjectPath;
+
+    [ObservableProperty]
+    private string? _customProjectName;
 
     [ObservableProperty]
     private bool _isDirty;
@@ -251,6 +258,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private double _contextualSourceGainDb;
 
+    [ObservableProperty]
+    private string _contextualSourceAudioName = string.Empty;
+
     // Stato Barra Contestuale Immagine (per rinomina/info rapide)
     [ObservableProperty]
     private bool _hasActiveImageBar;
@@ -299,6 +309,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _dskLogoUseOfficialBrand;
+
+    [ObservableProperty]
+    private Bitmap? _dskLogoPreviewBitmap;
 
     [ObservableProperty]
     private DskLogoCorner _dskLogoCorner = DskLogoCorner.TopRight;
@@ -494,6 +507,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private string _telemetryStatusText = "Engine: D3D11 Hardware | Initializing...";
 
     [ObservableProperty]
+    private string _statusFpsText = "0.0 FPS";
+
+    [ObservableProperty]
+    private string _statusDropsText = "Drops: 0";
+
+    [ObservableProperty]
+    private bool _hasFrameDrops;
+
+    [ObservableProperty]
+    private string _statusLoadText = "GPU 0% · CPU 0%";
+
+    [ObservableProperty]
     private string _statusMessage = "Pronto · Compositor D3D11 + Audio WASAPI attivi";
 
     [ObservableProperty]
@@ -571,8 +596,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _audioEngine.BgmFollowsFtb = true;
         _audioEngine.SetLimiterCeilingDb(_appSettings.Audio.LimiterCeilingDb);
         _audioEngine.Start();
-        ApplyDefaultAudioDevicesFromSettings();
-        PopulateAudioDevices(announceStatus: false);
+        ApplyAudioDevicesToUi(_audioEngine.GetOutputDevices(), announceStatus: false);
+        _ = ApplyDefaultAudioDevicesFromSettingsAsync();
 
         KhTimerServerUrl = _appSettings.KhTimer.ServerUrl;
         ShowKhTimerOnProgram = _appSettings.KhTimer.ShowOverlayOnProgram;
@@ -621,7 +646,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public event Action? SaveProjectRequested;
     public event Action? SaveProjectAsRequested;
     public event Action? OpenDiagnosticsRequested;
-    public event Action? OpenSettingsRequested;
+    public event Action<int>? OpenSettingsRequested;
+    public event Action<string>? RenameProjectRequested;
     public event Action? OpenKhTimerRequested;
     public event Action? OpenWebRemoteRequested;
     public event Action? PickDskLogoRequested;
@@ -651,6 +677,30 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string PipCropRightLabel => $"{Math.Round(PipCropRightPercent):0}%";
     public string PipCropTopLabel => $"{Math.Round(PipCropTopPercent):0}%";
     public string PipCropBottomLabel => $"{Math.Round(PipCropBottomPercent):0}%";
+    public bool IsPipCrop16x9Selected =>
+        Math.Abs(PipCropLeftPercent) < 0.5 &&
+        Math.Abs(PipCropRightPercent) < 0.5 &&
+        Math.Abs(PipCropTopPercent) < 0.5 &&
+        Math.Abs(PipCropBottomPercent) < 0.5;
+    public bool IsPipCropLisSelected =>
+        Math.Abs(PipCropLeftPercent - 25.0) < 0.5 &&
+        Math.Abs(PipCropRightPercent - 25.0) < 0.5 &&
+        Math.Abs(PipCropTopPercent) < 0.5 &&
+        Math.Abs(PipCropBottomPercent) < 0.5;
+    public bool IsPipCrop1x1Selected =>
+        Math.Abs(PipCropLeftPercent - 22.0) < 0.5 &&
+        Math.Abs(PipCropRightPercent - 22.0) < 0.5 &&
+        Math.Abs(PipCropTopPercent) < 0.5 &&
+        Math.Abs(PipCropBottomPercent) < 0.5;
+    public string PipCornerDisplayLabel => PipCornerPreset switch
+    {
+        PipCornerPreset.TopLeft => "Alto SX",
+        PipCornerPreset.TopRight => "Alto DX",
+        PipCornerPreset.BottomLeft => "Basso SX",
+        _ => "Basso DX"
+    };
+    public string PipBorderDisplayLabel => PipBorderThicknessPx > 0 ? $"{PipBorderThicknessPx} px" : "Nessuno";
+    public string PipFadeDisplayLabel => $"{PipFadeDurationMs} ms";
 
     // Stato & Layout Monitor di Palco (Confidence Monitor)
     public string StageMonitorButtonLabel => IsStageMonitorWaitingReconnect
@@ -730,6 +780,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string DskSubtitleFieldLabel => DskActiveKind == DskOverlayKind.NoticeBanner
         ? "TESTO AVVISO SALA"
         : "SOTTOTITOLO (CONGREGAZIONE / SCRITTURA)";
+    public string DskTitleWatermark => DskActiveKind == DskOverlayKind.NoticeBanner
+        ? "Es. AVVISO, ATTENZIONE, SERVIZIO..."
+        : "Es. Nome Oratore o Titolo Discorso...";
+    public string DskSubtitleWatermark => DskActiveKind == DskOverlayKind.NoticeBanner
+        ? "Es. Spostare l'auto targata AB 123 CD o avviso di sala..."
+        : "Es. Congregazione, Ruolo o Scrittura biblica...";
+    public bool HasDskLogoPreview => DskLogoPreviewBitmap is not null;
     public string DskPosLeftLabel => DskActiveKind == DskOverlayKind.NoticeBanner ? "Basso Sx" : "Basso Sx";
     public string DskPosCenterLabel => DskActiveKind == DskOverlayKind.NoticeBanner ? "Basso Centro" : "Basso Centro";
     public string DskPosRightLabel => DskActiveKind == DskOverlayKind.NoticeBanner ? "Alto" : "Basso Dx";
@@ -780,9 +837,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool CanRegenerateWebRemotePin => IsNotSafeLocked && IsWebRemoteRunning && !IsWebRemoteBusy;
     public bool HasWebRemoteError => !string.IsNullOrWhiteSpace(WebRemoteErrorMessage);
 
-    public string ProjectDisplayName => string.IsNullOrWhiteSpace(CurrentProjectPath)
-        ? "Senza titolo"
-        : Path.GetFileName(CurrentProjectPath);
+    public bool ShowKhTimerStatusDetail =>
+        !string.IsNullOrWhiteSpace(KhTimerStatusDetail) &&
+        !string.Equals(KhTimerStatusDetail.Trim(), KhTimerStatusLabel.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    public string ProjectDisplayName
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(CustomProjectName))
+            {
+                return CustomProjectName;
+            }
+
+            return string.IsNullOrWhiteSpace(CurrentProjectPath)
+                ? "Senza titolo"
+                : Path.GetFileName(CurrentProjectPath);
+        }
+    }
 
     public string ProjectTitleBadge => IsDirty ? $"{ProjectDisplayName}*" : ProjectDisplayName;
     public string WindowTitle => $"KHvision — {ProjectTitleBadge}";
@@ -805,6 +877,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ? "HDMI ATTESA..."
         : (IsOutputLive ? "OUTPUT LIVE: ON" : "OUTPUT LIVE: OFF");
 
+    public string OutputLiveTooltipText => SelectedMonitor is not null
+        ? $"Output Live · Display {SelectedMonitor.Index} ({SelectedMonitor.ResolutionText}) — {SelectedMonitor.DeviceName}"
+        : "Output Live · Nessun monitor output rilevato (configura in Impostazioni > Video)";
+
     public string TargetOutputResolution => SelectedMonitor is not null
         ? $"Target Output: {SelectedMonitor.ResolutionText} (Display {SelectedMonitor.Index})"
         : "Target Output: Nessun monitor";
@@ -822,7 +898,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsEndActionLoop => TransportEndAction == MediaEndAction.Loop;
     public bool IsEndActionSafe => TransportEndAction == MediaEndAction.FadeToSafeSlate;
 
-    public bool ShowMediaTransportBar => !HasActiveWindowCaptureBar && !HasActiveCameraBar && !HasActiveImageBar;
+    public bool ShowMediaTransportBar => HasActiveMediaTransport;
+    public bool HasAnyContextualBar =>
+        HasActiveMediaTransport || HasActiveWindowCaptureBar || HasActiveCameraBar || HasActiveImageBar;
     public string WindowCaptureStatusText => IsWindowCaptureSignalLost ? "FINESTRA CHIUSA / OFFLINE" : "LIVE · WGC 60FPS";
     public string WindowCaptureCursorLabel => WindowCaptureCursorEnabled ? "CURSORE ON" : "CURSORE OFF";
     public bool CanToggleWindowCaptureCursor => !IsWindowCaptureSignalLost;
@@ -834,6 +912,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool CanReconnectCamera => !IsCameraReconnecting;
 
     public DiagnosticsSnapshot GetDiagnosticsSnapshot() => _switcherEngine.GetDiagnosticsSnapshot();
+
+    public string GetExtendedDiagnosticsSummary() => TelemetryStatusText;
 
     public void LogInfo(string category, string message) => _logger.Info(category, message);
     public void LogWarn(string category, string message) => _logger.Warn(category, message);
@@ -928,7 +1008,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _switcherEngine.GetCameraDevicesAsync(ct);
 
     public IReadOnlyList<AudioCaptureDeviceInfo> GetAudioCaptureDevices() =>
-        _audioEngine.GetCaptureDevices();
+        _audioEngine.GetCachedCaptureDevices();
+
+    public Task<IReadOnlyList<AudioCaptureDeviceInfo>> GetAudioCaptureDevicesAsync(CancellationToken ct = default) =>
+        _audioEngine.GetCaptureDevicesAsync(ct);
 
     public async Task ImportCameraAsync(
         CameraDeviceInfo device,
@@ -1100,6 +1183,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             RebuildPipSourceOptions();
 
             CurrentProjectPath = null;
+            CustomProjectName = null;
             IsDirty = false;
             SyncSwitcherState();
             UpdateMediaTransportState();
@@ -1116,10 +1200,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public ProjectDocument BuildProjectDocument(string targetFilePath)
     {
         string projName = Path.GetFileName(targetFilePath);
-        const string ext = ".khv.json";
-        if (projName.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+        const string legacyExt = ".khv.json";
+        const string primaryExt = ".khv";
+        if (projName.EndsWith(legacyExt, StringComparison.OrdinalIgnoreCase))
         {
-            projName = projName[..^ext.Length];
+            projName = projName[..^legacyExt.Length];
+        }
+        else if (projName.EndsWith(primaryExt, StringComparison.OrdinalIgnoreCase))
+        {
+            projName = projName[..^primaryExt.Length];
         }
         else
         {
@@ -1133,7 +1222,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var doc = new ProjectDocument
         {
             SchemaVersion = 1,
-            ProjectName = string.IsNullOrWhiteSpace(projName) ? "Progetto KHvision" : projName,
+            ProjectName = !string.IsNullOrWhiteSpace(CustomProjectName)
+                ? CustomProjectName
+                : (string.IsNullOrWhiteSpace(projName) ? "Progetto KHvision" : projName),
             SavedAtUtc = DateTime.UtcNow,
             OutputPreferences = new ProjectOutputPreferences
             {
@@ -1373,10 +1464,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             ApplyPreferredMonitorFromProject(doc.OutputPreferences, warnings);
 
-            // 3. Preferenze Audio WASAPI (dispositivi + fader/mute/AFV)
-            ApplyAudioPreferencesFromProject(doc.AudioPreferences, warnings);
+            // 3. Preferenze Audio WASAPI (dispositivi + fader/mute/AFV) — fuori dal thread UI
+            await ApplyAudioPreferencesFromProjectAsync(doc.AudioPreferences, warnings);
 
-            // 3b. Preferenze opzionali DSK & KH Timer (piena retrocompatibilità con file .khv.json Fase 5)
+            // 3b. Preferenze opzionali DSK & KH Timer (piena retrocompatibilità con file .khv / .khv.json)
             ApplyDskAndKhTimerPreferencesFromProject(filePath, doc.DskPreferences, doc.KhTimerPreferences, warnings);
 
             // 4. Pre-enumerazione finestre e telecamere una sola volta per caricamento rapido
@@ -1389,7 +1480,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 : null;
 
             IReadOnlyList<AudioCaptureDeviceInfo>? audioCaptures = doc.Sources.Any(s => s.Kind == ProjectSourceKind.Camera && !string.IsNullOrWhiteSpace(s.AudioCaptureDeviceId))
-                ? _audioEngine.GetCaptureDevices()
+                ? await _audioEngine.GetCaptureDevicesAsync()
                 : null;
 
             int nextSlot = Sources.Count > 0 ? Sources.Max(s => s.Source.SlotNumber) + 1 : 1;
@@ -1700,6 +1791,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             CurrentProjectPath = Path.GetFullPath(filePath);
+            string loadedStem = Path.GetFileName(filePath);
+            if (loadedStem.EndsWith(".khv.json", StringComparison.OrdinalIgnoreCase))
+            {
+                loadedStem = loadedStem[..^".khv.json".Length];
+            }
+            else if (loadedStem.EndsWith(".khv", StringComparison.OrdinalIgnoreCase))
+            {
+                loadedStem = loadedStem[..^".khv".Length];
+            }
+
+            CustomProjectName = !string.IsNullOrWhiteSpace(doc.ProjectName) &&
+                                !string.Equals(doc.ProjectName, "Nuovo Progetto", StringComparison.OrdinalIgnoreCase) &&
+                                !string.Equals(doc.ProjectName, "Progetto KHvision", StringComparison.OrdinalIgnoreCase) &&
+                                !string.Equals(doc.ProjectName, loadedStem, StringComparison.OrdinalIgnoreCase)
+                ? doc.ProjectName.Trim()
+                : null;
             IsDirty = relinkedPaths is { Count: > 0 };
             SyncSwitcherState();
             UpdateMediaTransportState();
@@ -1771,6 +1878,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(nameof(TargetOutputResolution));
+        OnPropertyChanged(nameof(OutputLiveTooltipText));
 
         // Watchdog HDMI/EDID:
         // 1. OUTPUT LIVE: se il monitor su cui stavamo trasmettendo è sparito -> parcheggia in sicurezza senza crash
@@ -1898,8 +2006,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _disconnectedLiveMonitor = null;
         IsOutputWaitingReconnect = false;
         SetOutputLiveWithoutEvent(false);
-        _logger.Info("Output", "Output LIVE interrotto tramite tasto ESC");
-        SetStatus("Output LIVE interrotto tramite tasto ESC");
+        _logger.Info("Output", "Output LIVE interrotto tramite Shift+ESC");
+        SetStatus("Output LIVE interrotto tramite Shift+ESC");
     }
 
     public void NotifyOutputClosedExternally()
@@ -1921,8 +2029,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _disconnectedStageMonitor = null;
         IsStageMonitorWaitingReconnect = false;
         SetStageMonitorLiveWithoutEvent(false);
-        _logger.Info("StageMonitor", "Monitor di Palco chiuso tramite tasto ESC");
-        SetStatus("Monitor di Palco disattivato tramite tasto ESC");
+        _logger.Info("StageMonitor", "Monitor di Palco chiuso tramite Shift+ESC");
+        SetStatus("Monitor di Palco disattivato tramite Shift+ESC");
     }
 
     public void NotifyStageMonitorClosedExternally()
@@ -2675,11 +2783,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         try
         {
-            _settingsService.Save(_appSettings);
+            _settingsService.EnqueueSave(_appSettings);
         }
         catch (Exception ex)
         {
-            _logger.Warn("Settings", $"Impossibile salvare {context}: {ex.Message}");
+            _logger.Warn("Settings", $"Impossibile accodare salvataggio {context}: {ex.Message}");
         }
     }
 
@@ -2944,7 +3052,96 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        OpenSettingsRequested?.Invoke();
+        OpenSettingsRequested?.Invoke(0);
+    }
+
+    [RelayCommand]
+    private void RequestOpenAudioSettings()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — sblocca la regia (Ctrl+L) per aprire Impostazioni Audio", isWarning: true);
+            return;
+        }
+
+        OpenSettingsRequested?.Invoke(1);
+    }
+
+    [RelayCommand]
+    private void RequestOpenVideoSettings()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — sblocca la regia (Ctrl+L) per aprire Impostazioni Video", isWarning: true);
+            return;
+        }
+
+        OpenSettingsRequested?.Invoke(0);
+    }
+
+    [RelayCommand]
+    private void RequestRenameProject()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — rinomina progetto bloccata", isWarning: true);
+            return;
+        }
+
+        RenameProjectRequested?.Invoke(ProjectDisplayName);
+    }
+
+    public void ApplyRenameProject(string newName)
+    {
+        string trimmed = newName.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return;
+        }
+
+        CustomProjectName = trimmed;
+        MarkDirty();
+        SetStatus($"Progetto rinominato: {trimmed}");
+    }
+
+    [RelayCommand]
+    private void ResetPreviewAudioStripVolume()
+    {
+        PreviewAudioStrip.VolumePercent = 75;
+    }
+
+    [RelayCommand]
+    private void ResetProgramAudioStripVolume()
+    {
+        ProgramAudioStrip.VolumePercent = 75;
+    }
+
+    public void ResetDskLogoScale()
+    {
+        DskLogoScalePercent = 14.0;
+    }
+
+    public void ResetDskLogoOpacity()
+    {
+        DskLogoOpacityPercent = 90.0;
+    }
+
+    public void ResetPipScale()
+    {
+        if (IsSafeLocked) return;
+        PipScalePercent = 28.0;
+    }
+
+    public void ResetPipCropSide(string side)
+    {
+        if (IsSafeLocked) return;
+        switch (side)
+        {
+            case "Left": PipCropLeftPercent = 0.0; break;
+            case "Right": PipCropRightPercent = 0.0; break;
+            case "Top": PipCropTopPercent = 0.0; break;
+            case "Bottom": PipCropBottomPercent = 0.0; break;
+        }
     }
 
     [RelayCommand]
@@ -3008,6 +3205,45 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             PipCornerPreset = preset;
             PushPipConfigToEngine(markDirty: true);
+        }
+    }
+
+    [RelayCommand]
+    private void ApplyPipCropPreset(string? presetKey)
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — modifica ritaglio PiP bloccata", isWarning: true);
+            return;
+        }
+
+        switch (presetKey)
+        {
+            case "LIS":
+                ApplyPipLisVerticalPreset();
+                return;
+
+            case "1:1":
+                _suppressPipCallbacks = true;
+                try
+                {
+                    PipCropLeftPercent = 22.0;
+                    PipCropRightPercent = 22.0;
+                    PipCropTopPercent = 0.0;
+                    PipCropBottomPercent = 0.0;
+                }
+                finally
+                {
+                    _suppressPipCallbacks = false;
+                }
+
+                PushPipConfigToEngine(markDirty: true);
+                SetStatus("Ritaglio PiP 1:1 (Quadrato) applicato");
+                return;
+
+            default:
+                ResetPipCrop();
+                return;
         }
     }
 
@@ -3316,6 +3552,41 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SetStatus($"Logo Evento DSK caricato: {Path.GetFileName(filePath)}");
     }
 
+    public void ApplyGraphicsSettings(int dskFadeDurationMs, int pipFadeDurationMs, int pipBorderThicknessPx)
+    {
+        if (IsSafeLocked)
+        {
+            return;
+        }
+
+        int clampedDsk = dskFadeDurationMs is 200 or 350 or 600 ? dskFadeDurationMs : 350;
+        if (DskFadeDurationMs != clampedDsk)
+        {
+            DskFadeDurationMs = clampedDsk;
+            _switcherEngine.SetDskFadeDuration(clampedDsk);
+            MarkDirty();
+        }
+
+        int clampedPipFade = pipFadeDurationMs is 200 or 300 or 500 ? pipFadeDurationMs : 300;
+        int clampedPipBorder = Math.Clamp(pipBorderThicknessPx, 0, 4);
+        bool pipChanged = PipFadeDurationMs != clampedPipFade || PipBorderThicknessPx != clampedPipBorder;
+        if (pipChanged)
+        {
+            _suppressPipCallbacks = true;
+            try
+            {
+                PipFadeDurationMs = clampedPipFade;
+                PipBorderThicknessPx = clampedPipBorder;
+            }
+            finally
+            {
+                _suppressPipCallbacks = false;
+            }
+
+            PushPipConfigToEngine(markDirty: true);
+        }
+    }
+
     public AppSettings GetCurrentAppSettings() => _appSettings.Clone().Normalize();
 
     public bool ApplyAppSettings(AppSettings updated, bool applyDefaultAudioDevicesNow = false)
@@ -3330,10 +3601,28 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         AppSettings normalized = updated.Clone().Normalize();
         _appSettings = normalized;
-        _settingsService.Save(normalized);
+        _settingsService.EnqueueSave(normalized);
 
         // Video: frequenza 50/60 Hz applicata subito a caldo senza ricreare la device GPU
         _switcherEngine.SetTargetFps(normalized.Video.TargetFps);
+
+        // Monitor Output Preferito: aggiorna subito la selezione attiva se disponibile
+        if (AvailableMonitors.Count > 0)
+        {
+            MonitorInfo? preferred = FindPreferredMonitorFromSettings(AvailableMonitors) ?? AvailableMonitors[0];
+            if (preferred is not null && (SelectedMonitor is null || !AreSamePhysicalMonitor(SelectedMonitor, preferred)))
+            {
+                _suppressMonitorDirty = true;
+                try
+                {
+                    SelectedMonitor = preferred;
+                }
+                finally
+                {
+                    _suppressMonitorDirty = false;
+                }
+            }
+        }
 
         // Audio: soglia Limiter Master applicata subito a caldo
         _audioEngine.SetLimiterCeilingDb(normalized.Audio.LimiterCeilingDb);
@@ -3341,8 +3630,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (applyDefaultAudioDevicesNow)
         {
-            ApplyDefaultAudioDevicesFromSettings();
-            PopulateAudioDevices(announceStatus: false);
+            _ = ApplyDefaultAudioDevicesFromSettingsAsync();
         }
 
         // KH Timer: URL server (mai PIN/cookie!) + overlay Program
@@ -3444,14 +3732,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 if (!string.Equals(_appSettings.KhTimer.ServerUrl, result.NormalizedServerUrl, StringComparison.OrdinalIgnoreCase))
                 {
                     _appSettings.KhTimer.ServerUrl = result.NormalizedServerUrl;
-                    try
-                    {
-                        _settingsService.Save(_appSettings);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.Warn("Settings", $"Impossibile salvare ServerUrl KH Timer: {ex.Message}");
-                    }
+                    SaveAppSettingsSilently("KhTimer.ServerUrl");
                 }
             }
 
@@ -3500,14 +3781,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (_appSettings.KhTimer.ShowOverlayOnProgram != enabled)
         {
             _appSettings.KhTimer.ShowOverlayOnProgram = enabled;
-            try
-            {
-                _settingsService.Save(_appSettings);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warn("Settings", $"Impossibile salvare preferenza overlay KH Timer: {ex.Message}");
-            }
+            SaveAppSettingsSilently("KhTimer.ShowOverlayOnProgram");
         }
 
         SetStatus(enabled
@@ -3528,7 +3802,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void RefreshAudioDevices()
+    private async Task RefreshAudioDevicesAsync()
     {
         if (IsSafeLocked)
         {
@@ -3536,8 +3810,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        PopulateAudioDevices(announceStatus: true);
+        await PopulateAudioDevicesAsync(announceStatus: true);
     }
+
+    public Task RefreshAudioDevicesInBackgroundAsync(CancellationToken ct = default) =>
+        PopulateAudioDevicesAsync(announceStatus: false, ct);
 
     [RelayCommand]
     private void RequestAddImage()
@@ -3855,6 +4132,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnSelectedMonitorChanged(MonitorInfo? value)
     {
         OnPropertyChanged(nameof(TargetOutputResolution));
+        OnPropertyChanged(nameof(OutputLiveTooltipText));
 
         if (!_suppressMonitorDirty && value is not null)
         {
@@ -3879,7 +4157,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             if (value is not null)
             {
                 _logger.Info("Output", $"Output LIVE spostato su Display {value.Index} ({value.DeviceName} {value.ResolutionText})");
-                SetStatus($"Output LIVE spostato su Display {value.Index} ({value.ResolutionText}) — ESC per chiudere");
+                SetStatus($"Output LIVE spostato su Display {value.Index} ({value.ResolutionText}) — Shift+ESC per chiudere");
             }
         }
     }
@@ -3933,7 +4211,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (value && SelectedMonitor is not null)
         {
             _logger.Info("Output", $"OUTPUT LIVE ATTIVO su Display {SelectedMonitor.Index} ({SelectedMonitor.DeviceName} {SelectedMonitor.ResolutionText})");
-            SetStatus($"OUTPUT LIVE ATTIVO (D3D11 SwapChain) su Display {SelectedMonitor.Index} ({SelectedMonitor.ResolutionText}) — Premi ESC per uscire");
+            SetStatus($"OUTPUT LIVE ATTIVO su Display {SelectedMonitor.Index} ({SelectedMonitor.ResolutionText}) — Premi Shift+ESC per uscire");
         }
         else
         {
@@ -4000,7 +4278,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         NotifyStageMonitorComputedProperties();
         StageMonitorLiveStateChanged?.Invoke(true, targetMonitor);
         _logger.Info("StageMonitor", $"MONITOR DI PALCO ATTIVO su Display {targetMonitor.Index} ({targetMonitor.DeviceName} {targetMonitor.ResolutionText})");
-        SetStatus($"MONITOR DI PALCO ATTIVO su Display {targetMonitor.Index} ({targetMonitor.ResolutionText}) — ESC per chiudere");
+        SetStatus($"MONITOR DI PALCO ATTIVO su Display {targetMonitor.Index} ({targetMonitor.ResolutionText}) — Shift+ESC per chiudere");
     }
 
     private MonitorInfo? ResolveTargetStageMonitor(out string? errorMessage)
@@ -4230,13 +4508,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (_audioEngine.SetMasterOutputDevice(value.Id))
-        {
-            MarkDirty();
-            SetStatus(value.IsDisabled
-                ? "Audio PGM OUT (Master) disabilitato"
-                : $"Audio PGM OUT (Master): {value.Name} ({value.SampleRate} Hz)");
-        }
+        _ = SwitchMasterAudioDeviceAsync(value);
     }
 
     partial void OnSelectedCueAudioDeviceChanged(AudioDeviceInfo? value)
@@ -4246,13 +4518,45 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (_audioEngine.SetCueOutputDevice(value.Id))
+        _ = SwitchCueAudioDeviceAsync(value);
+    }
+
+    private async Task SwitchMasterAudioDeviceAsync(AudioDeviceInfo target)
+    {
+        bool ok = await _audioEngine.SetMasterOutputDeviceAsync(target.Id);
+        if (_disposed || !ok)
         {
-            MarkDirty();
-            SetStatus(value.IsDisabled
-                ? "Audio CUE OUT (Monitor/Cuffie) disabilitato"
-                : $"Audio CUE OUT (Monitor/Cuffie): {value.Name}");
+            return;
         }
+
+        if (SelectedMasterAudioDevice?.Id != target.Id)
+        {
+            return;
+        }
+
+        MarkDirty();
+        SetStatus(target.IsDisabled
+            ? "Audio PGM OUT (Master) disabilitato"
+            : $"Audio PGM OUT (Master): {target.Name} ({target.SampleRate} Hz)");
+    }
+
+    private async Task SwitchCueAudioDeviceAsync(AudioDeviceInfo target)
+    {
+        bool ok = await _audioEngine.SetCueOutputDeviceAsync(target.Id);
+        if (_disposed || !ok)
+        {
+            return;
+        }
+
+        if (SelectedCueAudioDevice?.Id != target.Id)
+        {
+            return;
+        }
+
+        MarkDirty();
+        SetStatus(target.IsDisabled
+            ? "Audio CUE OUT (Monitor/Cuffie) disabilitato"
+            : $"Audio CUE OUT (Monitor/Cuffie): {target.Name}");
     }
 
     partial void OnIsTestToneEnabledChanged(bool value)
@@ -4342,6 +4646,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsPipCornerTopRightSelected));
         OnPropertyChanged(nameof(IsPipCornerBottomLeftSelected));
         OnPropertyChanged(nameof(IsPipCornerBottomRightSelected));
+        OnPropertyChanged(nameof(PipCornerDisplayLabel));
     }
 
     partial void OnPipScalePercentChanged(double value)
@@ -4358,6 +4663,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnPipCropLeftPercentChanged(double value)
     {
         OnPropertyChanged(nameof(PipCropLeftLabel));
+        NotifyPipCropPresetSelection();
         if (_suppressPipCallbacks || IsSafeLocked)
         {
             return;
@@ -4369,6 +4675,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnPipCropRightPercentChanged(double value)
     {
         OnPropertyChanged(nameof(PipCropRightLabel));
+        NotifyPipCropPresetSelection();
         if (_suppressPipCallbacks || IsSafeLocked)
         {
             return;
@@ -4380,6 +4687,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnPipCropTopPercentChanged(double value)
     {
         OnPropertyChanged(nameof(PipCropTopLabel));
+        NotifyPipCropPresetSelection();
         if (_suppressPipCallbacks || IsSafeLocked)
         {
             return;
@@ -4391,6 +4699,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnPipCropBottomPercentChanged(double value)
     {
         OnPropertyChanged(nameof(PipCropBottomLabel));
+        NotifyPipCropPresetSelection();
         if (_suppressPipCallbacks || IsSafeLocked)
         {
             return;
@@ -4399,10 +4708,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         PushPipConfigToEngine(markDirty: true);
     }
 
+    private void NotifyPipCropPresetSelection()
+    {
+        OnPropertyChanged(nameof(IsPipCrop16x9Selected));
+        OnPropertyChanged(nameof(IsPipCropLisSelected));
+        OnPropertyChanged(nameof(IsPipCrop1x1Selected));
+    }
+
     partial void OnPipBorderThicknessPxChanged(int value)
     {
         OnPropertyChanged(nameof(IsPipBorder0Selected));
         OnPropertyChanged(nameof(IsPipBorder2Selected));
+        OnPropertyChanged(nameof(PipBorderDisplayLabel));
     }
 
     partial void OnPipFadeDurationMsChanged(int value)
@@ -4410,6 +4727,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsPipFade200Selected));
         OnPropertyChanged(nameof(IsPipFade300Selected));
         OnPropertyChanged(nameof(IsPipFade500Selected));
+        OnPropertyChanged(nameof(PipFadeDisplayLabel));
     }
 
     partial void OnBgmFollowsFtbChanged(bool value)
@@ -4462,6 +4780,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnHasActiveImageBarChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowMediaTransportBar));
+        OnPropertyChanged(nameof(HasAnyContextualBar));
+    }
+
+    partial void OnHasActiveMediaTransportChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowMediaTransportBar));
+        OnPropertyChanged(nameof(HasAnyContextualBar));
     }
 
     partial void OnIsDskOnAirChanged(bool value)
@@ -4490,6 +4815,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsDskTextModeSelected));
         OnPropertyChanged(nameof(DskTitleFieldLabel));
         OnPropertyChanged(nameof(DskSubtitleFieldLabel));
+        OnPropertyChanged(nameof(DskTitleWatermark));
+        OnPropertyChanged(nameof(DskSubtitleWatermark));
         OnPropertyChanged(nameof(DskPosLeftLabel));
         OnPropertyChanged(nameof(DskPosCenterLabel));
         OnPropertyChanged(nameof(DskPosRightLabel));
@@ -4529,11 +4856,51 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnDskLogoImagePathChanged(string? value)
     {
         OnPropertyChanged(nameof(DskLogoDisplayName));
+        RefreshDskLogoPreviewBitmap();
     }
 
     partial void OnDskLogoUseOfficialBrandChanged(bool value)
     {
         OnPropertyChanged(nameof(DskLogoDisplayName));
+        RefreshDskLogoPreviewBitmap();
+    }
+
+    partial void OnDskLogoPreviewBitmapChanged(Bitmap? value)
+    {
+        OnPropertyChanged(nameof(HasDskLogoPreview));
+    }
+
+    private void RefreshDskLogoPreviewBitmap()
+    {
+        if (DskLogoUseOfficialBrand)
+        {
+            DskLogoPreviewBitmap = BrandAssetCache.LogoWhiteBitmap;
+            _customDskLogoPreviewBitmap?.Dispose();
+            _customDskLogoPreviewBitmap = null;
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(DskLogoImagePath) && File.Exists(DskLogoImagePath))
+        {
+            try
+            {
+                using FileStream stream = File.OpenRead(DskLogoImagePath);
+                var decoded = Bitmap.DecodeToWidth(stream, 128, BitmapInterpolationMode.HighQuality);
+                var previous = _customDskLogoPreviewBitmap;
+                _customDskLogoPreviewBitmap = decoded;
+                DskLogoPreviewBitmap = decoded;
+                previous?.Dispose();
+                return;
+            }
+            catch
+            {
+                // Ignora preview corrotta
+            }
+        }
+
+        DskLogoPreviewBitmap = null;
+        _customDskLogoPreviewBitmap?.Dispose();
+        _customDskLogoPreviewBitmap = null;
     }
 
     partial void OnDskLogoCornerChanged(DskLogoCorner value)
@@ -4754,7 +5121,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             or KhTimerConnectionStatus.RateLimited
             or KhTimerConnectionStatus.Error;
 
-        KhTimerStatusDetail = string.IsNullOrWhiteSpace(state.StatusMessage) ? "Disconnesso" : state.StatusMessage;
+        KhTimerStatusDetail = string.IsNullOrWhiteSpace(state.StatusMessage)
+            ? "Nessun server KH Timer connesso"
+            : state.StatusMessage;
+        OnPropertyChanged(nameof(ShowKhTimerStatusDetail));
 
         if (!state.IsConnected)
         {
@@ -4965,11 +5335,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnHasActiveWindowCaptureBarChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowMediaTransportBar));
+        OnPropertyChanged(nameof(HasAnyContextualBar));
     }
 
     partial void OnHasActiveCameraBarChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowMediaTransportBar));
+        OnPropertyChanged(nameof(HasAnyContextualBar));
     }
 
     partial void OnIsCameraBarSignalLostChanged(bool value)
@@ -5026,6 +5398,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     partial void OnCurrentProjectPathChanged(string? value)
+    {
+        OnPropertyChanged(nameof(ProjectDisplayName));
+        OnPropertyChanged(nameof(ProjectTitleBadge));
+        OnPropertyChanged(nameof(WindowTitle));
+    }
+
+    partial void OnCustomProjectNameChanged(string? value)
     {
         OnPropertyChanged(nameof(ProjectDisplayName));
         OnPropertyChanged(nameof(ProjectTitleBadge));
@@ -5359,9 +5738,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ApplyAudioPreferencesFromProject(ProjectAudioPreferences prefs, List<string> warnings)
+    private async Task ApplyAudioPreferencesFromProjectAsync(ProjectAudioPreferences prefs, List<string> warnings)
     {
-        PopulateAudioDevices(announceStatus: false);
+        await PopulateAudioDevicesAsync(announceStatus: false);
 
         // 1. Dispositivo PGM Master
         AudioDeviceInfo? targetMaster = MatchAudioDevice(MasterAudioDevices, prefs.MasterDeviceId, prefs.MasterDeviceName);
@@ -5402,8 +5781,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _suppressAudioDeviceEvents = false;
         }
 
-        _audioEngine.SetMasterOutputDevice(targetMaster.Id);
-        _audioEngine.SetCueOutputDevice(targetCue.Id);
+        await Task.WhenAll(
+            _audioEngine.SetMasterOutputDeviceAsync(targetMaster.Id),
+            _audioEngine.SetCueOutputDeviceAsync(targetCue.Id));
 
         // 3. Fader, Mute, AFV + BGM Segui FTB
         ProgramAudioStrip.ApplyState(prefs.PgmVolume, prefs.PgmMuted, prefs.PgmAfv);
@@ -5594,23 +5974,71 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         return monitors.FirstOrDefault(m => !m.IsPrimary);
     }
 
-    private void ApplyDefaultAudioDevicesFromSettings()
+    private async Task ApplyDefaultAudioDevicesFromSettingsAsync()
     {
-        if (!string.IsNullOrWhiteSpace(_appSettings.Audio.DefaultMasterDeviceId))
+        try
         {
-            _audioEngine.SetMasterOutputDevice(_appSettings.Audio.DefaultMasterDeviceId);
-        }
+            string? defaultMaster = _appSettings.Audio.DefaultMasterDeviceId;
+            string? defaultCue = _appSettings.Audio.DefaultCueDeviceId;
+            IReadOnlyList<AudioDeviceInfo> devices = _audioEngine.GetOutputDevices();
 
-        if (!string.IsNullOrWhiteSpace(_appSettings.Audio.DefaultCueDeviceId))
+            if (!string.IsNullOrWhiteSpace(defaultMaster))
+            {
+                await _audioEngine.SetMasterOutputDeviceAsync(defaultMaster);
+            }
+            else
+            {
+                AudioDeviceInfo? winDefault = devices.FirstOrDefault(d => d.IsDefault) ?? devices.FirstOrDefault();
+                if (winDefault is not null)
+                {
+                    await _audioEngine.SetMasterOutputDeviceAsync(winDefault.Id);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(defaultCue))
+            {
+                await _audioEngine.SetCueOutputDeviceAsync(defaultCue);
+            }
+            else
+            {
+                await _audioEngine.SetCueOutputDeviceAsync(AudioDeviceInfo.Disabled.Id);
+            }
+
+            if (!_disposed)
+            {
+                ApplyAudioDevicesToUi(_audioEngine.GetOutputDevices(), announceStatus: false);
+            }
+        }
+        catch (Exception ex)
         {
-            _audioEngine.SetCueOutputDevice(_appSettings.Audio.DefaultCueDeviceId);
+            _logger.Warn("WASAPI", $"Errore applicazione dispositivi audio predefiniti: {ex.Message}");
         }
     }
 
-    private void PopulateAudioDevices(bool announceStatus)
+    private async Task PopulateAudioDevicesAsync(bool announceStatus, CancellationToken ct = default)
     {
-        var devices = _audioEngine.RefreshDevices();
+        try
+        {
+            IReadOnlyList<AudioDeviceInfo> devices = await _audioEngine.RefreshDevicesAsync(ct);
+            if (_disposed || ct.IsCancellationRequested)
+            {
+                return;
+            }
 
+            ApplyAudioDevicesToUi(devices, announceStatus);
+        }
+        catch (OperationCanceledException)
+        {
+            // Aggiornamento annullato
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("WASAPI", $"Errore aggiornamento dispositivi audio: {ex.Message}");
+        }
+    }
+
+    private void ApplyAudioDevicesToUi(IReadOnlyList<AudioDeviceInfo> devices, bool announceStatus)
+    {
         string? activeMasterId = _audioEngine.ActiveMasterDevice?.Id;
         string activeCueId = _audioEngine.ActiveCueDevice.Id;
 
@@ -5778,6 +6206,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             _activeGainSourceId = source.Id;
             HasContextualSourceAudio = true;
+            ContextualSourceAudioName = source.Name;
             double gainDb = _audioEngine.GetSourceInputGainDb(source.Id);
             if (Math.Abs(ContextualSourceGainDb - gainDb) > 0.01)
             {
@@ -5796,6 +6225,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             _activeGainSourceId = null;
             HasContextualSourceAudio = false;
+            ContextualSourceAudioName = string.Empty;
             if (Math.Abs(ContextualSourceGainDb) > 0.01)
             {
                 _suppressGainCallbacks = true;
@@ -6056,6 +6486,48 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         TelemetryStatusText =
             $"Engine: {mode} | GPU: {t.GpuAdapterName} | {t.CanvasWidth}x{t.CanvasHeight} @ {fpsText} fps | Frame: {frameMsText} ms | Drops: {t.DroppedFrames} | {audioTag}";
+
+        // Telemetria essenziale per la Status Bar
+        StatusFpsText = $"{fpsText} FPS";
+        StatusDropsText = $"Drops: {t.DroppedFrames}";
+        HasFrameDrops = t.DroppedFrames > 0;
+
+        double frameBudgetMs = 1000.0 / Math.Max(1, _switcherEngine.TargetFps);
+        int gpuPct = Math.Clamp((int)Math.Round((t.FrameTimeMs / frameBudgetMs) * 100.0), 0, 100);
+        int cpuPct = SampleProcessCpuPercent();
+        StatusLoadText = $"GPU {gpuPct}% · CPU {cpuPct}%";
+    }
+
+    private int SampleProcessCpuPercent()
+    {
+        long nowWallMs = _clockWatch.ElapsedMilliseconds;
+        try
+        {
+            double procMs = Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds;
+            if (_lastCpuSampleWallMs > 0)
+            {
+                long wallDelta = nowWallMs - _lastCpuSampleWallMs;
+                if (wallDelta >= 250)
+                {
+                    double cpuDelta = procMs - _lastCpuTotalProcessorMs;
+                    double normalized = (cpuDelta / (wallDelta * Math.Max(1, Environment.ProcessorCount))) * 100.0;
+                    _lastCpuPercent = Math.Clamp((int)Math.Round(normalized), 0, 100);
+                    _lastCpuSampleWallMs = nowWallMs;
+                    _lastCpuTotalProcessorMs = procMs;
+                }
+            }
+            else
+            {
+                _lastCpuSampleWallMs = nowWallMs;
+                _lastCpuTotalProcessorMs = procMs;
+            }
+        }
+        catch
+        {
+            // Ignora errori OS transitori
+        }
+
+        return _lastCpuPercent;
     }
 
     private void SyncSwitcherState()
@@ -6182,6 +6654,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         WebRemoteQrBitmap?.Dispose();
         WebRemoteQrBitmap = null;
 
+        _customDskLogoPreviewBitmap?.Dispose();
+        _customDskLogoPreviewBitmap = null;
+        DskLogoPreviewBitmap = null;
+
         _khTimerConnector.Dispose();
 
         _switcherEngine.DetachOutputWindow();
@@ -6190,6 +6666,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _audioEngine.Stop();
         _audioEngine.Dispose();
+
+        _settingsService.FlushPendingSaves();
 
         foreach (var bgm in BgmTracks)
         {

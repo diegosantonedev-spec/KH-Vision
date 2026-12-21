@@ -36,6 +36,9 @@ public partial class App : Application
                 ?.InformationalVersion ?? "unknown";
             _logger.Info("App", $"Avvio KHvision v{version} | OS={Environment.OSVersion} | .NET={Environment.Version}");
 
+            // Pre-carica una sola volta in RAM icona finestra e loghi brand (zero decodifica ripetuta all'apertura finestre)
+            BrandAssetCache.Preload();
+
             var settingsService = new JsonAppSettingsService(_logger);
             AppSettings appSettings = settingsService.Load();
             var (canvasW, canvasH) = AppSettings.ParseCanvasPreset(appSettings.Video.CanvasPreset);
@@ -66,13 +69,23 @@ public partial class App : Application
                 appSettings,
                 _logger);
 
-            desktop.MainWindow = new MainWindow
+            var mainWindow = new MainWindow
             {
                 DataContext = mainViewModel
             };
 
+            string? startupProjectPath = ResolveStartupProjectPath(desktop.Args);
+            if (!string.IsNullOrWhiteSpace(startupProjectPath))
+            {
+                _logger.Info("App", $"Apertura automatica progetto da riga di comando: '{startupProjectPath}'");
+                mainWindow.QueueStartupProjectOpen(startupProjectPath);
+            }
+
+            desktop.MainWindow = mainWindow;
+
             desktop.Exit += (_, _) =>
             {
+                settingsService.FlushPendingSaves();
                 _logger?.Info("App", "Chiusura pulita KHvision completata");
                 _logger?.Dispose();
                 _logger = null;
@@ -80,6 +93,44 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static string? ResolveStartupProjectPath(string[]? args)
+    {
+        if (args is null || args.Length == 0)
+        {
+            return null;
+        }
+
+        foreach (string rawArg in args)
+        {
+            if (string.IsNullOrWhiteSpace(rawArg))
+            {
+                continue;
+            }
+
+            string candidate = rawArg.Trim().Trim('"');
+            if (!candidate.EndsWith(".khv", StringComparison.OrdinalIgnoreCase) &&
+                !candidate.EndsWith(".khv.json", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            try
+            {
+                string fullPath = Path.GetFullPath(candidate);
+                if (File.Exists(fullPath))
+                {
+                    return fullPath;
+                }
+            }
+            catch
+            {
+                // Ignora argomenti non validi
+            }
+        }
+
+        return null;
     }
 
     private static void RegisterGlobalExceptionHandlers(RotatingFileLogger logger)

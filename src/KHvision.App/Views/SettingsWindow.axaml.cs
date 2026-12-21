@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using KHvision.App.ViewModels;
 using KHvision.Core.Models;
@@ -9,8 +10,8 @@ using KHvision.Core.Models;
 namespace KHvision.App.Views;
 
 /// <summary>
-/// Finestra centralizzata Impostazioni di macchina (%AppData%\KHvision\settings.json) con 4 tab:
-/// Video (50/60 Hz, Canvas, Monitor, ESC), Audio (PGM/CUE, Limiter, AFV), KH Timer (HTTP + PIN/QR), Generale &amp; Scorciatoie.
+/// Finestra centralizzata Impostazioni di Sistema con 5 tab (Video, Audio, KH Timer, Web Remote &amp; Tally, Generale &amp; Scorciatoie).
+/// Traccia HasUnsavedChanges per rendere trasparente il salvataggio tramite EnqueueSave e applica le preferenze live.
 /// </summary>
 public partial class SettingsWindow : Window
 {
@@ -23,22 +24,177 @@ public partial class SettingsWindow : Window
     private int _selectedFps = 50;
     private string _selectedCanvasPreset = AppSettings.Canvas1080p;
     private double _selectedLimiterDb = -1.0;
+    private int _selectedDskFadeMs = 350;
+    private int _selectedPipFadeMs = 300;
+    private int _selectedPipBorderPx = 2;
+
     private bool _suppressWebRemoteCallbacks;
+    private bool _suppressDirtyTracking;
+    private bool _hasUnsavedChanges;
+    private SettingsFormSnapshot? _savedSnapshot;
+    private CancellationTokenSource? _bgRefreshCts;
 
     public SettingsWindow()
     {
         InitializeComponent();
     }
 
-    public SettingsWindow(MainWindowViewModel viewModel) : this()
+    public SettingsWindow(MainWindowViewModel viewModel, int initialTabIndex = 0) : this()
     {
         _viewModel = viewModel;
         DataContext = viewModel;
 
+        // Caricamento istantaneo usando esclusivamente gli elenchi già in cache (zero chiamate WASAPI/I/O bloccanti)
         LoadFromViewModel(viewModel);
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        Closed += (_, _) => viewModel.PropertyChanged -= OnViewModelPropertyChanged;
-        SelectTab(0);
+        Opened += OnSettingsWindowOpened;
+        Closed += OnSettingsWindowClosed;
+        SelectTab(Math.Clamp(initialTabIndex, 0, 4));
+    }
+
+    private void OnSettingsWindowOpened(object? sender, EventArgs e)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        // Aggiorna in background i dispositivi audio WASAPI senza bloccare il rendering di Avalonia
+        _bgRefreshCts?.Cancel();
+        _bgRefreshCts?.Dispose();
+        _bgRefreshCts = new CancellationTokenSource();
+        _ = RefreshAudioDeviceCombosInBackgroundAsync(_bgRefreshCts.Token, announceInFooter: false);
+    }
+
+    private void OnSettingsWindowClosed(object? sender, EventArgs e)
+    {
+        if (_viewModel is not null)
+        {
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+
+        _bgRefreshCts?.Cancel();
+        _bgRefreshCts?.Dispose();
+        _bgRefreshCts = null;
+    }
+
+    private async Task RefreshAudioDeviceCombosInBackgroundAsync(CancellationToken ct, bool announceInFooter)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _viewModel.RefreshAudioDevicesInBackgroundAsync(ct);
+            if (ct.IsCancellationRequested || !IsVisible)
+            {
+                return;
+            }
+
+            string? selectedMasterId = (DefaultMasterDeviceCombo.SelectedItem as AudioDeviceOption)?.DeviceId;
+            string? selectedCueId = (DefaultCueDeviceCombo.SelectedItem as AudioDeviceOption)?.DeviceId;
+
+            _suppressDirtyTracking = true;
+            try
+            {
+                PopulateAudioDeviceCombos(_viewModel, selectedMasterId, selectedCueId);
+            }
+            finally
+            {
+                _suppressDirtyTracking = false;
+            }
+
+            if (announceInFooter)
+            {
+                SetFooterFeedback($"Dispositivi WASAPI aggiornati ({_masterDeviceOptions.Count - 1} rilevati).", isAccent: false);
+            }
+        }
+        finally
+        {
+            if (RefreshAudioDevicesBtn is not null)
+            {
+                RefreshAudioDevicesBtn.IsEnabled = true;
+                RefreshAudioDevicesBtn.Content = "Aggiorna Dispositivi";
+            }
+        }
+    }
+
+    private void PopulateAudioDeviceCombos(MainWindowViewModel vm, string? selectedMasterId, string? selectedCueId)
+    {
+        var masterOptions = new List<AudioDeviceOption> { new(null, "Predefinito Windows") };
+        foreach (AudioDeviceInfo d in vm.MasterAudioDevices)
+        {
+            if (d.IsDisabled) continue;
+            masterOptions.Add(new AudioDeviceOption(d.Id, d.DisplayLabel));
+        }
+
+        _masterDeviceOptions.Clear();
+        _masterDeviceOptions.AddRange(masterOptions);
+        DefaultMasterDeviceCombo.ItemsSource = null;
+        DefaultMasterDeviceCombo.ItemsSource = _masterDeviceOptions;
+        DefaultMasterDeviceCombo.SelectedItem = _masterDeviceOptions.FirstOrDefault(o =>
+            string.Equals(o.DeviceId, selectedMasterId, StringComparison.OrdinalIgnoreCase))
+            ?? _masterDeviceOptions[0];
+
+        var cueOptions = new List<AudioDeviceOption> { new(null, "Disabilitato (Off)") };
+        foreach (AudioDeviceInfo d in vm.CueAudioDevices)
+        {
+            if (d.IsDisabled) continue;
+            cueOptions.Add(new AudioDeviceOption(d.Id, d.DisplayLabel));
+        }
+
+        _cueDeviceOptions.Clear();
+        _cueDeviceOptions.AddRange(cueOptions);
+        DefaultCueDeviceCombo.ItemsSource = null;
+        DefaultCueDeviceCombo.ItemsSource = _cueDeviceOptions;
+        DefaultCueDeviceCombo.SelectedItem = _cueDeviceOptions.FirstOrDefault(o =>
+            string.Equals(o.DeviceId, selectedCueId, StringComparison.OrdinalIgnoreCase))
+            ?? _cueDeviceOptions[0];
+    }
+
+    private void PopulateMonitorCombos(MainWindowViewModel vm, string? preferredLiveName, string? preferredStageName)
+    {
+        _monitorOptions.Clear();
+        _monitorOptions.Add(new MonitorOption(null, "Automatico (Monitor Secondario)"));
+        foreach (MonitorInfo m in vm.AvailableMonitors)
+        {
+            _monitorOptions.Add(new MonitorOption(m.DeviceName, m.DisplayLabel));
+        }
+
+        if (!string.IsNullOrWhiteSpace(preferredLiveName) &&
+            !_monitorOptions.Any(o => string.Equals(o.DeviceName, preferredLiveName, StringComparison.OrdinalIgnoreCase)))
+        {
+            _monitorOptions.Add(new MonitorOption(preferredLiveName, $"{preferredLiveName} (non collegato)"));
+        }
+
+        PreferredMonitorCombo.ItemsSource = null;
+        PreferredMonitorCombo.ItemsSource = _monitorOptions;
+        PreferredMonitorCombo.SelectedItem = _monitorOptions.FirstOrDefault(o =>
+            string.Equals(o.DeviceName, preferredLiveName, StringComparison.OrdinalIgnoreCase))
+            ?? _monitorOptions[0];
+
+        _stageMonitorOptions.Clear();
+        _stageMonitorOptions.Add(new MonitorOption(null, "Automatico (Monitor Libero)"));
+        foreach (MonitorInfo m in vm.AvailableMonitors)
+        {
+            _stageMonitorOptions.Add(new MonitorOption(m.DeviceName, m.DisplayLabel));
+        }
+
+        if (!string.IsNullOrWhiteSpace(preferredStageName) &&
+            !_stageMonitorOptions.Any(o => string.Equals(o.DeviceName, preferredStageName, StringComparison.OrdinalIgnoreCase)))
+        {
+            _stageMonitorOptions.Add(new MonitorOption(preferredStageName, $"{preferredStageName} (non collegato)"));
+        }
+
+        StageMonitorCombo.ItemsSource = null;
+        StageMonitorCombo.ItemsSource = _stageMonitorOptions;
+        StageMonitorCombo.SelectedItem = _stageMonitorOptions.FirstOrDefault(o =>
+            string.Equals(o.DeviceName, preferredStageName, StringComparison.OrdinalIgnoreCase))
+            ?? _stageMonitorOptions[0];
+
+        UpdateMonitorConflictNotice();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -47,7 +203,8 @@ public partial class SettingsWindow : Window
             nameof(MainWindowViewModel.WebRemotePort) or
             nameof(MainWindowViewModel.WebRemoteAllowCommands) or
             nameof(MainWindowViewModel.WebRemoteIncludePipInTally) or
-            nameof(MainWindowViewModel.IsWebRemoteRunning))
+            nameof(MainWindowViewModel.IsWebRemoteRunning) or
+            nameof(MainWindowViewModel.CanControlWebRemote))
         {
             SyncWebRemoteControlsFromViewModel();
         }
@@ -55,104 +212,59 @@ public partial class SettingsWindow : Window
 
     private void LoadFromViewModel(MainWindowViewModel vm)
     {
-        AppSettings settings = vm.GetCurrentAppSettings();
-
-        // Tab 1: Video
-        _selectedFps = settings.Video.TargetFps == 60 ? 60 : 50;
-        _selectedCanvasPreset = settings.Video.CanvasPreset;
-        EscClosesOutputCheckBox.IsChecked = settings.Video.EscClosesOutput;
-
-        _monitorOptions.Clear();
-        _monitorOptions.Add(new MonitorOption(null, "Automatico (Monitor Secondario)"));
-        foreach (MonitorInfo m in vm.AvailableMonitors)
+        _suppressDirtyTracking = true;
+        try
         {
-            _monitorOptions.Add(new MonitorOption(m.DeviceName, m.DisplayLabel));
-        }
+            AppSettings settings = vm.GetCurrentAppSettings();
 
-        if (!string.IsNullOrWhiteSpace(settings.Video.PreferredMonitorName) &&
-            !_monitorOptions.Any(o => string.Equals(o.DeviceName, settings.Video.PreferredMonitorName, StringComparison.OrdinalIgnoreCase)))
+            // Tab 1: Video
+            _selectedFps = settings.Video.TargetFps == 60 ? 60 : 50;
+            _selectedCanvasPreset = settings.Video.CanvasPreset;
+            EscClosesOutputCheckBox.IsChecked = settings.Video.EscClosesOutput;
+
+            PopulateMonitorCombos(vm, settings.Video.PreferredMonitorName, settings.StageMonitor.PreferredMonitorName);
+
+            // Grafica & Transizioni (DSK / PiP)
+            _selectedDskFadeMs = vm.DskFadeDurationMs is 200 or 350 or 600 ? vm.DskFadeDurationMs : 350;
+            _selectedPipFadeMs = vm.PipFadeDurationMs is 200 or 300 or 500 ? vm.PipFadeDurationMs : 300;
+            _selectedPipBorderPx = vm.PipBorderThicknessPx > 0 ? 2 : 0;
+
+            StageShowClockCheckBox.IsChecked = settings.StageMonitor.ShowClock;
+            StageShowKhTimerCheckBox.IsChecked = settings.StageMonitor.ShowKhTimer;
+            StageShowProgramPreviewCheckBox.IsChecked = settings.StageMonitor.ShowProgramPreview;
+            StageShowPartTitleCheckBox.IsChecked = settings.StageMonitor.ShowPartTitle;
+            StageClock24hCheckBox.IsChecked = settings.StageMonitor.ClockFormat24h;
+
+            UpdateVideoSelectionStyles();
+            UpdateGraphicsSelectionStyles();
+
+            // Tab 2: Audio
+            _selectedLimiterDb = AppSettings.NormalizeLimiterCeilingDb(settings.Audio.LimiterCeilingDb);
+            DefaultAfvCheckBox.IsChecked = settings.Audio.DefaultAfvEnabled;
+            PopulateAudioDeviceCombos(vm, settings.Audio.DefaultMasterDeviceId, settings.Audio.DefaultCueDeviceId);
+            UpdateLimiterSelectionStyles();
+
+            // Tab 3: KH Timer (PIN mai precompilato o letto da disco)
+            KhTimerUrlTextBox.Text = string.IsNullOrWhiteSpace(vm.KhTimerServerUrl)
+                ? settings.KhTimer.ServerUrl
+                : vm.KhTimerServerUrl;
+            KhTimerPinTextBox.Text = string.Empty;
+            ShowKhTimerOnProgramSwitch.IsChecked = vm.ShowKhTimerOnProgram;
+
+            // Tab 4: Web Remote & Tally
+            SyncWebRemoteControlsFromViewModel();
+
+            // Tab 5: Generale
+            ConfirmOnCloseCheckBox.IsChecked = settings.General.ConfirmOnCloseIfDirty;
+            DefaultProjectsFolderTextBox.Text = settings.General.DefaultProjectsFolder ?? string.Empty;
+
+            _savedSnapshot = CaptureFormSnapshot();
+            SetHasUnsavedChanges(false, updateFooter: true);
+        }
+        finally
         {
-            _monitorOptions.Add(new MonitorOption(settings.Video.PreferredMonitorName, $"{settings.Video.PreferredMonitorName} (non collegato)"));
+            _suppressDirtyTracking = false;
         }
-
-        PreferredMonitorCombo.ItemsSource = _monitorOptions;
-        PreferredMonitorCombo.SelectedItem = _monitorOptions.FirstOrDefault(o =>
-            string.Equals(o.DeviceName, settings.Video.PreferredMonitorName, StringComparison.OrdinalIgnoreCase))
-            ?? _monitorOptions[0];
-
-        // Monitor di Palco (Confidence Monitor)
-        _stageMonitorOptions.Clear();
-        _stageMonitorOptions.Add(new MonitorOption(null, "Automatico (Monitor Libero)"));
-        foreach (MonitorInfo m in vm.AvailableMonitors)
-        {
-            _stageMonitorOptions.Add(new MonitorOption(m.DeviceName, m.DisplayLabel));
-        }
-
-        if (!string.IsNullOrWhiteSpace(settings.StageMonitor.PreferredMonitorName) &&
-            !_stageMonitorOptions.Any(o => string.Equals(o.DeviceName, settings.StageMonitor.PreferredMonitorName, StringComparison.OrdinalIgnoreCase)))
-        {
-            _stageMonitorOptions.Add(new MonitorOption(settings.StageMonitor.PreferredMonitorName, $"{settings.StageMonitor.PreferredMonitorName} (non collegato)"));
-        }
-
-        StageMonitorCombo.ItemsSource = _stageMonitorOptions;
-        StageMonitorCombo.SelectedItem = _stageMonitorOptions.FirstOrDefault(o =>
-            string.Equals(o.DeviceName, settings.StageMonitor.PreferredMonitorName, StringComparison.OrdinalIgnoreCase))
-            ?? _stageMonitorOptions[0];
-
-        StageShowClockCheckBox.IsChecked = settings.StageMonitor.ShowClock;
-        StageShowKhTimerCheckBox.IsChecked = settings.StageMonitor.ShowKhTimer;
-        StageShowProgramPreviewCheckBox.IsChecked = settings.StageMonitor.ShowProgramPreview;
-        StageShowPartTitleCheckBox.IsChecked = settings.StageMonitor.ShowPartTitle;
-        StageClock24hCheckBox.IsChecked = settings.StageMonitor.ClockFormat24h;
-
-        UpdateVideoSelectionStyles();
-        UpdateMonitorConflictNotice();
-
-        // Tab 2: Audio
-        _selectedLimiterDb = AppSettings.NormalizeLimiterCeilingDb(settings.Audio.LimiterCeilingDb);
-        DefaultAfvCheckBox.IsChecked = settings.Audio.DefaultAfvEnabled;
-
-        _masterDeviceOptions.Clear();
-        _masterDeviceOptions.Add(new AudioDeviceOption(null, "Predefinito Windows"));
-        foreach (AudioDeviceInfo d in vm.MasterAudioDevices)
-        {
-            if (d.IsDisabled) continue;
-            _masterDeviceOptions.Add(new AudioDeviceOption(d.Id, d.DisplayLabel));
-        }
-
-        DefaultMasterDeviceCombo.ItemsSource = _masterDeviceOptions;
-        DefaultMasterDeviceCombo.SelectedItem = _masterDeviceOptions.FirstOrDefault(o =>
-            string.Equals(o.DeviceId, settings.Audio.DefaultMasterDeviceId, StringComparison.OrdinalIgnoreCase))
-            ?? _masterDeviceOptions[0];
-
-        _cueDeviceOptions.Clear();
-        _cueDeviceOptions.Add(new AudioDeviceOption(null, "Disabilitato (Off)"));
-        foreach (AudioDeviceInfo d in vm.CueAudioDevices)
-        {
-            if (d.IsDisabled) continue;
-            _cueDeviceOptions.Add(new AudioDeviceOption(d.Id, d.DisplayLabel));
-        }
-
-        DefaultCueDeviceCombo.ItemsSource = _cueDeviceOptions;
-        DefaultCueDeviceCombo.SelectedItem = _cueDeviceOptions.FirstOrDefault(o =>
-            string.Equals(o.DeviceId, settings.Audio.DefaultCueDeviceId, StringComparison.OrdinalIgnoreCase))
-            ?? _cueDeviceOptions[0];
-
-        UpdateLimiterSelectionStyles();
-
-        // Tab 3: KH Timer (PIN mai precompilato o letto da disco)
-        KhTimerUrlTextBox.Text = string.IsNullOrWhiteSpace(vm.KhTimerServerUrl)
-            ? settings.KhTimer.ServerUrl
-            : vm.KhTimerServerUrl;
-        KhTimerPinTextBox.Text = string.Empty;
-        ShowKhTimerOnProgramCheckBox.IsChecked = vm.ShowKhTimerOnProgram;
-
-        // Tab 4: Web Remote & Tally
-        SyncWebRemoteControlsFromViewModel();
-
-        // Tab 5: Generale
-        ConfirmOnCloseCheckBox.IsChecked = settings.General.ConfirmOnCloseIfDirty;
-        DefaultProjectsFolderTextBox.Text = settings.General.DefaultProjectsFolder ?? string.Empty;
     }
 
     private void SyncWebRemoteControlsFromViewModel()
@@ -165,16 +277,92 @@ public partial class SettingsWindow : Window
         _suppressWebRemoteCallbacks = true;
         try
         {
-            WebRemoteEnableCheckBox.IsChecked = _viewModel.WebRemoteEnabled;
+            WebRemoteEnableSwitch.IsChecked = _viewModel.WebRemoteEnabled;
             WebRemotePortTextBox.Text = _viewModel.WebRemotePort.ToString();
             WebRemoteAllowCommandsCheckBox.IsChecked = _viewModel.WebRemoteAllowCommands;
             WebRemoteIncludePipCheckBox.IsChecked = _viewModel.WebRemoteIncludePipInTally;
+
+            // Disabilita visivamente le opzioni secondarie quando il server è SPENTO
+            bool isRunning = _viewModel.IsWebRemoteRunning;
+            WebRemoteSecondaryOptionsPanel.IsEnabled = isRunning && _viewModel.CanControlWebRemote;
+            WebRemoteSecondaryOptionsPanel.Opacity = isRunning ? 1.0 : 0.45;
         }
         finally
         {
             _suppressWebRemoteCallbacks = false;
         }
     }
+
+    private SettingsFormSnapshot CaptureFormSnapshot() => new(
+        Fps: _selectedFps,
+        CanvasPreset: _selectedCanvasPreset,
+        PreferredMonitorName: (PreferredMonitorCombo.SelectedItem as MonitorOption)?.DeviceName,
+        EscClosesOutput: EscClosesOutputCheckBox.IsChecked == true,
+        DskFadeMs: _selectedDskFadeMs,
+        PipFadeMs: _selectedPipFadeMs,
+        PipBorderPx: _selectedPipBorderPx,
+        StageMonitorName: (StageMonitorCombo.SelectedItem as MonitorOption)?.DeviceName,
+        StageShowClock: StageShowClockCheckBox.IsChecked == true,
+        StageShowKhTimer: StageShowKhTimerCheckBox.IsChecked == true,
+        StageShowProgramPreview: StageShowProgramPreviewCheckBox.IsChecked == true,
+        StageShowPartTitle: StageShowPartTitleCheckBox.IsChecked == true,
+        StageClock24h: StageClock24hCheckBox.IsChecked == true,
+        MasterAudioDeviceId: (DefaultMasterDeviceCombo.SelectedItem as AudioDeviceOption)?.DeviceId,
+        CueAudioDeviceId: (DefaultCueDeviceCombo.SelectedItem as AudioDeviceOption)?.DeviceId,
+        LimiterDb: _selectedLimiterDb,
+        DefaultAfv: DefaultAfvCheckBox.IsChecked == true,
+        KhTimerUrl: StripPairingTokenForStorage(KhTimerUrlTextBox.Text?.Trim() ?? string.Empty),
+        ShowKhTimerOnProgram: ShowKhTimerOnProgramSwitch.IsChecked == true,
+        ConfirmOnClose: ConfirmOnCloseCheckBox.IsChecked == true,
+        DefaultProjectsFolder: (DefaultProjectsFolderTextBox.Text ?? string.Empty).Trim());
+
+    private void EvaluateUnsavedChanges()
+    {
+        if (_suppressDirtyTracking || _savedSnapshot is null)
+        {
+            return;
+        }
+
+        bool dirty = !CaptureFormSnapshot().Equals(_savedSnapshot);
+        SetHasUnsavedChanges(dirty, updateFooter: true);
+    }
+
+    private void SetHasUnsavedChanges(bool dirty, bool updateFooter)
+    {
+        _hasUnsavedChanges = dirty;
+
+        if (SaveSettingsBtn is not null)
+        {
+            SaveSettingsBtn.IsEnabled = dirty;
+            SaveSettingsBtn.Content = dirty ? "Salva Impostazioni" : "Salvato";
+            SaveSettingsBtn.Classes.Set("bc-btn-confirm", dirty);
+            SaveSettingsBtn.Classes.Set("bc-btn", !dirty);
+        }
+
+        if (updateFooter)
+        {
+            if (dirty)
+            {
+                FooterInfoText.Text = "Modifiche pendenti — clicca Salva Impostazioni per applicare.";
+                FooterInfoText.Foreground = new SolidColorBrush(Color.Parse("#F59E0B"));
+            }
+            else
+            {
+                FooterInfoText.Text = "✓ Tutte le modifiche salvate";
+                FooterInfoText.Foreground = new SolidColorBrush(Color.Parse("#8E95A2"));
+            }
+        }
+    }
+
+    private void SetFooterFeedback(string message, bool isAccent)
+    {
+        FooterInfoText.Text = message;
+        FooterInfoText.Foreground = new SolidColorBrush(Color.Parse(isAccent ? "#22C55E" : "#8E95A2"));
+    }
+
+    private void OnFormControlChanged(object? sender, RoutedEventArgs e) => EvaluateUnsavedChanges();
+    private void OnFormSelectionChanged(object? sender, SelectionChangedEventArgs e) => EvaluateUnsavedChanges();
+    private void OnFormTextChanged(object? sender, TextChangedEventArgs e) => EvaluateUnsavedChanges();
 
     private void SelectTab(int index)
     {
@@ -201,29 +389,101 @@ public partial class SettingsWindow : Window
     {
         _selectedFps = 50;
         UpdateVideoSelectionStyles();
+        EvaluateUnsavedChanges();
     }
 
     private void OnSelectFps60(object? sender, RoutedEventArgs e)
     {
         _selectedFps = 60;
         UpdateVideoSelectionStyles();
+        EvaluateUnsavedChanges();
     }
 
     private void OnSelectCanvas1080(object? sender, RoutedEventArgs e)
     {
         _selectedCanvasPreset = AppSettings.Canvas1080p;
         UpdateVideoSelectionStyles();
+        EvaluateUnsavedChanges();
     }
 
     private void OnSelectCanvas720(object? sender, RoutedEventArgs e)
     {
         _selectedCanvasPreset = AppSettings.Canvas720p;
         UpdateVideoSelectionStyles();
+        EvaluateUnsavedChanges();
+    }
+
+    private void OnRefreshMonitorsClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        string? currentLive = (PreferredMonitorCombo.SelectedItem as MonitorOption)?.DeviceName;
+        string? currentStage = (StageMonitorCombo.SelectedItem as MonitorOption)?.DeviceName;
+
+        _viewModel.RefreshMonitorsCommand.Execute(null);
+
+        _suppressDirtyTracking = true;
+        try
+        {
+            PopulateMonitorCombos(_viewModel, currentLive, currentStage);
+        }
+        finally
+        {
+            _suppressDirtyTracking = false;
+        }
+
+        SetFooterFeedback($"Elenco display aggiornato ({_viewModel.AvailableMonitors.Count} rilevati).", isAccent: false);
+    }
+
+    private void OnIdentifyMonitorsClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null || _viewModel.AvailableMonitors.Count == 0)
+        {
+            SetFooterFeedback("Nessun monitor fisico rilevato da identificare.", isAccent: false);
+            return;
+        }
+
+        foreach (MonitorInfo monitor in _viewModel.AvailableMonitors)
+        {
+            var overlay = new MonitorIdentifyOverlayWindow(monitor);
+            overlay.Show();
+        }
+
+        SetFooterFeedback($"Identificazione visualizzata su {_viewModel.AvailableMonitors.Count} monitor (2.4s).", isAccent: true);
+    }
+
+    private void OnSelectDskFade200(object? sender, RoutedEventArgs e) { _selectedDskFadeMs = 200; UpdateGraphicsSelectionStyles(); EvaluateUnsavedChanges(); }
+    private void OnSelectDskFade350(object? sender, RoutedEventArgs e) { _selectedDskFadeMs = 350; UpdateGraphicsSelectionStyles(); EvaluateUnsavedChanges(); }
+    private void OnSelectDskFade600(object? sender, RoutedEventArgs e) { _selectedDskFadeMs = 600; UpdateGraphicsSelectionStyles(); EvaluateUnsavedChanges(); }
+
+    private void OnSelectPipFade200(object? sender, RoutedEventArgs e) { _selectedPipFadeMs = 200; UpdateGraphicsSelectionStyles(); EvaluateUnsavedChanges(); }
+    private void OnSelectPipFade300(object? sender, RoutedEventArgs e) { _selectedPipFadeMs = 300; UpdateGraphicsSelectionStyles(); EvaluateUnsavedChanges(); }
+    private void OnSelectPipFade500(object? sender, RoutedEventArgs e) { _selectedPipFadeMs = 500; UpdateGraphicsSelectionStyles(); EvaluateUnsavedChanges(); }
+
+    private void OnSelectPipBorder0(object? sender, RoutedEventArgs e) { _selectedPipBorderPx = 0; UpdateGraphicsSelectionStyles(); EvaluateUnsavedChanges(); }
+    private void OnSelectPipBorder2(object? sender, RoutedEventArgs e) { _selectedPipBorderPx = 2; UpdateGraphicsSelectionStyles(); EvaluateUnsavedChanges(); }
+
+    private void UpdateGraphicsSelectionStyles()
+    {
+        DskFade200Btn.Classes.Set("selected", _selectedDskFadeMs == 200);
+        DskFade350Btn.Classes.Set("selected", _selectedDskFadeMs == 350);
+        DskFade600Btn.Classes.Set("selected", _selectedDskFadeMs == 600);
+
+        PipFade200Btn.Classes.Set("selected", _selectedPipFadeMs == 200);
+        PipFade300Btn.Classes.Set("selected", _selectedPipFadeMs == 300);
+        PipFade500Btn.Classes.Set("selected", _selectedPipFadeMs == 500);
+
+        PipBorder0Btn.Classes.Set("selected", _selectedPipBorderPx == 0);
+        PipBorder2Btn.Classes.Set("selected", _selectedPipBorderPx > 0);
     }
 
     private void OnMonitorSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         UpdateMonitorConflictNotice();
+        EvaluateUnsavedChanges();
     }
 
     private void UpdateMonitorConflictNotice()
@@ -253,10 +513,26 @@ public partial class SettingsWindow : Window
         CanvasRestartNotice.IsVisible = restartNeeded;
     }
 
-    private void OnSelectLim05(object? sender, RoutedEventArgs e) { _selectedLimiterDb = -0.5; UpdateLimiterSelectionStyles(); }
-    private void OnSelectLim10(object? sender, RoutedEventArgs e) { _selectedLimiterDb = -1.0; UpdateLimiterSelectionStyles(); }
-    private void OnSelectLim20(object? sender, RoutedEventArgs e) { _selectedLimiterDb = -2.0; UpdateLimiterSelectionStyles(); }
-    private void OnSelectLim30(object? sender, RoutedEventArgs e) { _selectedLimiterDb = -3.0; UpdateLimiterSelectionStyles(); }
+    private void OnRefreshAudioDevicesClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        RefreshAudioDevicesBtn.IsEnabled = false;
+        RefreshAudioDevicesBtn.Content = "Aggiornamento...";
+
+        _bgRefreshCts?.Cancel();
+        _bgRefreshCts?.Dispose();
+        _bgRefreshCts = new CancellationTokenSource();
+        _ = RefreshAudioDeviceCombosInBackgroundAsync(_bgRefreshCts.Token, announceInFooter: true);
+    }
+
+    private void OnSelectLim05(object? sender, RoutedEventArgs e) { _selectedLimiterDb = -0.5; UpdateLimiterSelectionStyles(); EvaluateUnsavedChanges(); }
+    private void OnSelectLim10(object? sender, RoutedEventArgs e) { _selectedLimiterDb = -1.0; UpdateLimiterSelectionStyles(); EvaluateUnsavedChanges(); }
+    private void OnSelectLim20(object? sender, RoutedEventArgs e) { _selectedLimiterDb = -2.0; UpdateLimiterSelectionStyles(); EvaluateUnsavedChanges(); }
+    private void OnSelectLim30(object? sender, RoutedEventArgs e) { _selectedLimiterDb = -3.0; UpdateLimiterSelectionStyles(); EvaluateUnsavedChanges(); }
 
     private void UpdateLimiterSelectionStyles()
     {
@@ -275,19 +551,27 @@ public partial class SettingsWindow : Window
 
         string url = KhTimerUrlTextBox.Text?.Trim() ?? string.Empty;
         string pin = KhTimerPinTextBox.Text ?? string.Empty;
-        FooterInfoText.Text = "Connessione a KH Timer in corso...";
+        SetFooterFeedback("Connessione a KH Timer in corso...", isAccent: false);
 
         KhTimerConnectResult res = await _viewModel.ConnectKhTimerAsync(url, pin);
         KhTimerPinTextBox.Text = string.Empty; // Azzera subito il campo PIN dalla UI
 
         if (!string.IsNullOrWhiteSpace(res.NormalizedServerUrl))
         {
-            KhTimerUrlTextBox.Text = res.NormalizedServerUrl;
+            _suppressDirtyTracking = true;
+            try
+            {
+                KhTimerUrlTextBox.Text = res.NormalizedServerUrl;
+            }
+            finally
+            {
+                _suppressDirtyTracking = false;
+            }
         }
 
-        FooterInfoText.Text = res.Success
-            ? $"KH Timer connesso: {res.NormalizedServerUrl}"
-            : $"KH Timer: {res.Message}";
+        SetFooterFeedback(
+            res.Success ? $"✓ KH Timer connesso: {res.NormalizedServerUrl}" : $"KH Timer: {res.Message}",
+            isAccent: res.Success);
     }
 
     private async void OnKhTimerDisconnectClick(object? sender, RoutedEventArgs e)
@@ -298,7 +582,7 @@ public partial class SettingsWindow : Window
         }
 
         await _viewModel.DisconnectKhTimerAsync();
-        FooterInfoText.Text = "KH Timer disconnesso.";
+        SetFooterFeedback("KH Timer disconnesso.", isAccent: false);
     }
 
     private async void OnWebRemoteEnableChanged(object? sender, RoutedEventArgs e)
@@ -309,13 +593,15 @@ public partial class SettingsWindow : Window
         }
 
         ApplyWebRemotePortIfValid();
-        bool enable = WebRemoteEnableCheckBox.IsChecked == true;
-        FooterInfoText.Text = enable ? "Avvio server Web-Remote..." : "Arresto server Web-Remote...";
+        bool enable = WebRemoteEnableSwitch.IsChecked == true;
+        SetFooterFeedback(enable ? "Avvio server Web-Remote..." : "Arresto server Web-Remote...", isAccent: false);
         await _viewModel.SetWebRemoteEnabledAsync(enable);
         SyncWebRemoteControlsFromViewModel();
-        FooterInfoText.Text = _viewModel.IsWebRemoteRunning
-            ? $"Web-Remote attivo su {_viewModel.WebRemoteListenUrl}"
-            : (_viewModel.HasWebRemoteError ? _viewModel.WebRemoteErrorMessage : "Web-Remote arrestato.");
+        SetFooterFeedback(
+            _viewModel.IsWebRemoteRunning
+                ? $"✓ Web-Remote attivo su {_viewModel.WebRemoteListenUrl}"
+                : (_viewModel.HasWebRemoteError ? _viewModel.WebRemoteErrorMessage : "Web-Remote arrestato."),
+            isAccent: _viewModel.IsWebRemoteRunning);
     }
 
     private void OnWebRemotePortLostFocus(object? sender, RoutedEventArgs e)
@@ -341,13 +627,13 @@ public partial class SettingsWindow : Window
             if (port != _viewModel.WebRemotePort)
             {
                 _viewModel.SetWebRemotePort(port);
-                FooterInfoText.Text = $"Porta Web-Remote impostata su {port}.";
+                SetFooterFeedback($"Porta Web-Remote impostata su {port}.", isAccent: false);
             }
         }
         else
         {
             WebRemotePortTextBox.Text = _viewModel.WebRemotePort.ToString();
-            FooterInfoText.Text = $"Porta non valida: usa un valore tra {WebRemoteSettings.MinPort} e {WebRemoteSettings.MaxPort}.";
+            SetFooterFeedback($"Porta non valida: usa un valore tra {WebRemoteSettings.MinPort} e {WebRemoteSettings.MaxPort}.", isAccent: false);
         }
     }
 
@@ -361,9 +647,9 @@ public partial class SettingsWindow : Window
         bool allow = WebRemoteAllowCommandsCheckBox.IsChecked == true;
         _viewModel.SetWebRemoteAllowCommands(allow);
         SyncWebRemoteControlsFromViewModel();
-        FooterInfoText.Text = allow
-            ? "Web-Remote: Comandi Regia abilitati."
-            : "Web-Remote: Solo Tally Light (sola lettura).";
+        SetFooterFeedback(
+            allow ? "Web-Remote: Comandi Regia abilitati." : "Web-Remote: Solo Tally Light (sola lettura).",
+            isAccent: false);
     }
 
     private void OnWebRemoteIncludePipChanged(object? sender, RoutedEventArgs e)
@@ -387,7 +673,7 @@ public partial class SettingsWindow : Window
         if (Clipboard is not null)
         {
             await Clipboard.SetTextAsync(_viewModel.WebRemoteListenUrl);
-            FooterInfoText.Text = "URL Web-Remote copiato negli appunti.";
+            SetFooterFeedback("✓ URL Web-Remote copiato negli appunti.", isAccent: true);
         }
     }
 
@@ -408,6 +694,7 @@ public partial class SettingsWindow : Window
         if (!string.IsNullOrWhiteSpace(path))
         {
             DefaultProjectsFolderTextBox.Text = path;
+            EvaluateUnsavedChanges();
         }
     }
 
@@ -429,14 +716,12 @@ public partial class SettingsWindow : Window
 
     private void OnSaveClick(object? sender, RoutedEventArgs e)
     {
-        if (_viewModel is null)
+        if (_viewModel is null || !_hasUnsavedChanges)
         {
-            Close();
             return;
         }
 
         string rawUrl = KhTimerUrlTextBox.Text?.Trim() ?? string.Empty;
-        // SICUREZZA: se l'utente ha lasciato incollato un URL QR /pair?t=..., salva solo l'URL base senza token
         string safeUrlToSave = StripPairingTokenForStorage(rawUrl);
 
         var next = new AppSettings
@@ -458,7 +743,7 @@ public partial class SettingsWindow : Window
             KhTimer = new KhTimerAppSettings
             {
                 ServerUrl = safeUrlToSave,
-                ShowOverlayOnProgram = ShowKhTimerOnProgramCheckBox.IsChecked == true
+                ShowOverlayOnProgram = ShowKhTimerOnProgramSwitch.IsChecked == true
             },
             General = new GeneralAppSettings
             {
@@ -478,7 +763,7 @@ public partial class SettingsWindow : Window
             },
             WebRemote = new WebRemoteSettings
             {
-                Enabled = WebRemoteEnableCheckBox.IsChecked == true,
+                Enabled = WebRemoteEnableSwitch.IsChecked == true,
                 Port = int.TryParse(WebRemotePortTextBox.Text?.Trim(), out int wrPort) &&
                        wrPort is >= WebRemoteSettings.MinPort and <= WebRemoteSettings.MaxPort
                     ? wrPort
@@ -488,8 +773,16 @@ public partial class SettingsWindow : Window
             }
         };
 
-        _viewModel.ApplyAppSettings(next, applyDefaultAudioDevicesNow: false);
-        Close();
+        bool restartNeeded = _viewModel.ApplyAppSettings(next, applyDefaultAudioDevicesNow: true);
+        _viewModel.ApplyGraphicsSettings(_selectedDskFadeMs, _selectedPipFadeMs, _selectedPipBorderPx);
+
+        _savedSnapshot = CaptureFormSnapshot();
+        SetHasUnsavedChanges(false, updateFooter: false);
+        SetFooterFeedback(
+            restartNeeded
+                ? "✓ Impostazioni salvate — la risoluzione canvas sarà applicata al riavvio."
+                : "✓ Impostazioni salvate e applicate.",
+            isAccent: true);
     }
 
     private void OnCancelClick(object? sender, RoutedEventArgs e)
@@ -548,4 +841,27 @@ public partial class SettingsWindow : Window
     {
         public override string ToString() => Label;
     }
+
+    private sealed record SettingsFormSnapshot(
+        int Fps,
+        string CanvasPreset,
+        string? PreferredMonitorName,
+        bool EscClosesOutput,
+        int DskFadeMs,
+        int PipFadeMs,
+        int PipBorderPx,
+        string? StageMonitorName,
+        bool StageShowClock,
+        bool StageShowKhTimer,
+        bool StageShowProgramPreview,
+        bool StageShowPartTitle,
+        bool StageClock24h,
+        string? MasterAudioDeviceId,
+        string? CueAudioDeviceId,
+        double LimiterDb,
+        bool DefaultAfv,
+        string KhTimerUrl,
+        bool ShowKhTimerOnProgram,
+        bool ConfirmOnClose,
+        string DefaultProjectsFolder);
 }

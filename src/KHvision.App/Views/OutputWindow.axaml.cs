@@ -40,9 +40,7 @@ public partial class OutputWindow : Window
         _targetMonitor = monitor;
         double scaling = monitor.Scaling > 0 ? monitor.Scaling : 1.0;
 
-        Position = new PixelPoint(monitor.X, monitor.Y);
-        Width = monitor.Width / scaling;
-        Height = monitor.Height / scaling;
+        ApplyBoundsIfChanged(monitor.X, monitor.Y, monitor.Width / scaling, monitor.Height / scaling);
 
         if (IsVisible && GpuOutputHost.NativeHandle != nint.Zero)
         {
@@ -55,17 +53,33 @@ public partial class OutputWindow : Window
     {
         if (_targetMonitor is not null)
         {
-            var actualScreen = Screens.ScreenFromWindow(this);
-            double scaling = actualScreen?.Scaling ?? (_targetMonitor.Scaling > 0 ? _targetMonitor.Scaling : 1.0);
-
-            Position = new PixelPoint(_targetMonitor.X, _targetMonitor.Y);
-            Width = _targetMonitor.Width / scaling;
-            Height = _targetMonitor.Height / scaling;
+            // Usa RenderScaling nativo della finestra senza enumerazioni sincrone pesanti su Screens
+            double scaling = RenderScaling > 0 ? RenderScaling : (_targetMonitor.Scaling > 0 ? _targetMonitor.Scaling : 1.0);
+            ApplyBoundsIfChanged(_targetMonitor.X, _targetMonitor.Y, _targetMonitor.Width / scaling, _targetMonitor.Height / scaling);
         }
 
         Activate();
         Focus();
         GpuOutputHost.FocusSurface();
+    }
+
+    private void ApplyBoundsIfChanged(int x, int y, double width, double height)
+    {
+        var targetPos = new PixelPoint(x, y);
+        if (Position != targetPos)
+        {
+            Position = targetPos;
+        }
+
+        if (Math.Abs(Width - width) > 0.5)
+        {
+            Width = width;
+        }
+
+        if (Math.Abs(Height - height) > 0.5)
+        {
+            Height = height;
+        }
     }
 
     private void OnSurfaceCreated(nint hwnd, int width, int height)
@@ -87,7 +101,7 @@ public partial class OutputWindow : Window
 
     private void OnTunnelKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
+        if (e.Key == Key.Escape && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         {
             e.Handled = true;
             TriggerEscapeClose();

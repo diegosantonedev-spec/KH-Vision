@@ -21,7 +21,10 @@ public sealed class WasapiAudioEngine : IAudioEngine
     private readonly object _bgmLock = new();
     private readonly Dictionary<string, double> _sourceInputGainsDb = new(StringComparer.Ordinal);
     private readonly List<FFmpegAudioOnlySource> _bgmTracks = [];
-    private readonly MMDeviceEnumerator _deviceEnumerator = new();
+    private readonly SemaphoreSlim _masterSwitchGate = new(1, 1);
+    private readonly SemaphoreSlim _cueSwitchGate = new(1, 1);
+    private long _masterSwitchSeq;
+    private long _cueSwitchSeq;
 
     private readonly AudioBusMeter _previewMeter = new();
     private readonly AudioBusMeter _programMeter = new();
@@ -37,6 +40,7 @@ public sealed class WasapiAudioEngine : IAudioEngine
     private readonly float[] _idlePgmScratch = new float[IdlePumpFrames * 2];
 
     private List<AudioDeviceInfo> _cachedDevices = [];
+    private List<AudioCaptureDeviceInfo> _cachedCaptureDevices = [AudioCaptureDeviceInfo.None];
 
     private AudioChannelState _previewChannel = new()
     {
@@ -157,16 +161,55 @@ public sealed class WasapiAudioEngine : IAudioEngine
         }
     }
 
+    public IReadOnlyList<AudioCaptureDeviceInfo> GetCachedCaptureDevices()
+    {
+        lock (_stateLock)
+        {
+            return _cachedCaptureDevices.ToList();
+        }
+    }
+
+    public Task<IReadOnlyList<AudioDeviceInfo>> RefreshDevicesAsync(CancellationToken ct = default)
+    {
+        if (_disposed)
+        {
+            return Task.FromResult<IReadOnlyList<AudioDeviceInfo>>([]);
+        }
+
+        return Task.Run<IReadOnlyList<AudioDeviceInfo>>(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return RefreshDevices();
+        }, ct);
+    }
+
+    public Task<IReadOnlyList<AudioCaptureDeviceInfo>> GetCaptureDevicesAsync(CancellationToken ct = default)
+    {
+        if (_disposed)
+        {
+            return Task.FromResult<IReadOnlyList<AudioCaptureDeviceInfo>>([AudioCaptureDeviceInfo.None]);
+        }
+
+        return Task.Run<IReadOnlyList<AudioCaptureDeviceInfo>>(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return GetCaptureDevices();
+        }, ct);
+    }
+
     public IReadOnlyList<AudioDeviceInfo> RefreshDevices()
     {
         var list = new List<AudioDeviceInfo>();
 
         try
         {
+            // Istanzia MMDeviceEnumerator sul thread corrente (MTA quando chiamato via Task.Run)
+            // per evitare marshaling COM verso il thread UI STA.
+            using var enumerator = new MMDeviceEnumerator();
             string? defaultId = null;
             try
             {
-                using var def = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                using var def = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
                 defaultId = def.ID;
             }
             catch
@@ -174,7 +217,7 @@ public sealed class WasapiAudioEngine : IAudioEngine
                 // Sistema senza dispositivo audio predefinito
             }
 
-            var endpoints = _deviceEnumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
+            var endpoints = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
             foreach (var endpoint in endpoints)
             {
                 using (endpoint)
@@ -234,10 +277,11 @@ public sealed class WasapiAudioEngine : IAudioEngine
 
         try
         {
+            using var enumerator = new MMDeviceEnumerator();
             string? defaultId = null;
             try
             {
-                using var def = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Multimedia);
+                using var def = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Multimedia);
                 defaultId = def.ID;
             }
             catch
@@ -246,7 +290,7 @@ public sealed class WasapiAudioEngine : IAudioEngine
             }
 
             var captured = new List<(AudioCaptureDeviceInfo Info, bool IsDefault)>();
-            var endpoints = _deviceEnumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
+            var endpoints = enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
             foreach (var endpoint in endpoints)
             {
                 using (endpoint)
@@ -275,7 +319,66 @@ public sealed class WasapiAudioEngine : IAudioEngine
             AudioAlert?.Invoke($"Audio: errore enumerazione ingressi WASAPI ({ex.Message})");
         }
 
+        lock (_stateLock)
+        {
+            _cachedCaptureDevices = results;
+        }
+
         return results;
+    }
+
+    public async Task<bool> SetMasterOutputDeviceAsync(string? deviceId, CancellationToken ct = default)
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+
+        long mySeq = Interlocked.Increment(ref _masterSwitchSeq);
+        return await Task.Run(async () =>
+        {
+            await _masterSwitchGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (_disposed || mySeq != Volatile.Read(ref _masterSwitchSeq))
+                {
+                    return false;
+                }
+
+                return SetMasterOutputDevice(deviceId);
+            }
+            finally
+            {
+                _masterSwitchGate.Release();
+            }
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<bool> SetCueOutputDeviceAsync(string? deviceId, CancellationToken ct = default)
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+
+        long mySeq = Interlocked.Increment(ref _cueSwitchSeq);
+        return await Task.Run(async () =>
+        {
+            await _cueSwitchGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (_disposed || mySeq != Volatile.Read(ref _cueSwitchSeq))
+                {
+                    return false;
+                }
+
+                return SetCueOutputDevice(deviceId);
+            }
+            finally
+            {
+                _cueSwitchGate.Release();
+            }
+        }, ct).ConfigureAwait(false);
     }
 
     public bool SetMasterOutputDevice(string? deviceId)
@@ -300,7 +403,8 @@ public sealed class WasapiAudioEngine : IAudioEngine
             return false;
         }
 
-        if (!_masterOutput.Open(_deviceEnumerator, target, out string? error))
+        using var enumerator = new MMDeviceEnumerator();
+        if (!_masterOutput.Open(enumerator, target, out string? error))
         {
             if (!string.IsNullOrEmpty(error))
             {
@@ -337,7 +441,8 @@ public sealed class WasapiAudioEngine : IAudioEngine
             return false;
         }
 
-        if (!_cueOutput.Open(_deviceEnumerator, target, out string? error))
+        using var enumerator = new MMDeviceEnumerator();
+        if (!_cueOutput.Open(enumerator, target, out string? error))
         {
             if (!string.IsNullOrEmpty(error))
             {
@@ -841,6 +946,7 @@ public sealed class WasapiAudioEngine : IAudioEngine
         ClearBgmTracks();
         _cueOutput.Dispose();
         _masterOutput.Dispose();
-        _deviceEnumerator.Dispose();
+        _masterSwitchGate.Dispose();
+        _cueSwitchGate.Dispose();
     }
 }
