@@ -1,0 +1,294 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:KHvision.App.ViewModels"
+        x:Class="KHvision.App.Views.WebRemoteDialog"
+        x:DataType="vm:MainWindowViewModel"
+        Title="KHvision — Web Remote &amp; Tally Light"
+        Icon="avares://KHvision.App/Assets/branding/windows_app_icon.png"
+        Width="560"
+        Height="530"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgMainBrush}">
+
+  <Grid RowDefinitions="38,*,46">
+
+    <!-- Header con logo ufficiale -->
+    <Border Grid.Row="0"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="12,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Image Source="avares://KHvision.App/Assets/branding/logo_white_trimmed.png"
+                 Height="15"
+                 Stretch="Uniform"
+                 VerticalAlignment="Center" />
+          <Border Width="1" Height="14" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="WEB REMOTE &amp; TALLY LIGHT (LAN)"
+                     FontSize="11.5"
+                     FontWeight="Bold"
+                     LetterSpacing="0.7"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <Border Grid.Column="1"
+                Classes="bc-kht-status"
+                Classes.is-connected="{Binding IsWebRemoteRunning}"
+                VerticalAlignment="Center">
+          <TextBlock Text="{Binding WebRemoteStatusBadgeLabel}"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="9.5"
+                     FontWeight="Bold" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- Corpo -->
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="12,10" Spacing="10">
+
+        <!-- Avviso SAFE LOCK -->
+        <Border IsVisible="{Binding IsSafeLocked}"
+                Background="{StaticResource WarningAmberBgBrush}"
+                BorderBrush="{StaticResource WarningAmberBrush}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="9,6">
+          <TextBlock Text="SAFE LOCK ATTIVO — Controlli server bloccati (Ctrl+L per sbloccare). QR Code e PIN restano consultabili per i cameraman."
+                     FontSize="10.5"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource WarningAmberBrush}"
+                     TextWrapping="Wrap" />
+        </Border>
+
+        <!-- Errore avvio server (es. porta occupata) -->
+        <Border IsVisible="{Binding HasWebRemoteError}"
+                Background="{StaticResource ProgramRedBgBrush}"
+                BorderBrush="{StaticResource ProgramRedBrush}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="9,6">
+          <TextBlock Text="{Binding WebRemoteErrorMessage}"
+                     FontSize="10.5"
+                     FontWeight="SemiBold"
+                     Foreground="#FCA5A5"
+                     TextWrapping="Wrap" />
+        </Border>
+
+        <!-- Configurazione Server -->
+        <Border Background="{StaticResource BgPanelBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="12,10">
+          <StackPanel Spacing="9">
+            <Grid ColumnDefinitions="*,Auto,8,84">
+              <CheckBox x:Name="EnableServerCheckBox"
+                        Grid.Column="0"
+                        Classes="bc-check"
+                        FontWeight="Bold"
+                        Content="Attiva Server Web-Remote"
+                        IsEnabled="{Binding CanControlWebRemote}"
+                        IsCheckedChanged="OnEnableServerChanged" />
+
+              <TextBlock Grid.Column="1"
+                         Text="PORTA"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         LetterSpacing="0.6"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         VerticalAlignment="Center" />
+
+              <TextBox x:Name="PortTextBox"
+                       Grid.Column="3"
+                       Classes="bc-input"
+                       FontFamily="{StaticResource MonoFont}"
+                       MaxLength="5"
+                       IsEnabled="{Binding CanEditWebRemotePort}"
+                       LostFocus="OnPortLostFocus" />
+            </Grid>
+
+            <Border Height="1" Background="{StaticResource BorderSubtleBrush}" />
+
+            <CheckBox x:Name="AllowCommandsCheckBox"
+                      Classes="bc-check"
+                      Content="Consenti Comandi Regia (Remote Control)"
+                      IsEnabled="{Binding CanControlWebRemote}"
+                      IsCheckedChanged="OnAllowCommandsChanged" />
+            <TextBlock Text="Disattivato di default per sicurezza: i telefoni accedono in sola lettura (solo Tally Light)."
+                       FontSize="9.5"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       TextWrapping="Wrap"
+                       Margin="24,-4,0,0" />
+
+            <CheckBox x:Name="IncludePipCheckBox"
+                      Classes="bc-check"
+                      Content="Includi PiP / LIS nel Tally (rosso LIVE anche in riquadro PiP)"
+                      IsEnabled="{Binding CanControlWebRemote}"
+                      IsCheckedChanged="OnIncludePipChanged" />
+          </StackPanel>
+        </Border>
+
+        <!-- Pannello Attivo: QR Code + URL + PIN + Client -->
+        <Border IsVisible="{Binding IsWebRemoteRunning}"
+                Background="{StaticResource BgPanelBrush}"
+                BorderBrush="{StaticResource PreviewGreenBrush}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="12,12">
+          <Grid ColumnDefinitions="Auto,14,*">
+
+            <!-- QR Code nitido su fondo bianco con quiet-zone -->
+            <Border Grid.Column="0"
+                    Background="#FFFFFF"
+                    BorderBrush="#E6E8EC"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    Padding="8"
+                    VerticalAlignment="Center">
+              <Image Source="{Binding WebRemoteQrBitmap}"
+                     Width="156"
+                     Height="156"
+                     Stretch="Uniform"
+                     RenderOptions.BitmapInterpolationMode="None" />
+            </Border>
+
+            <!-- Info Connessione & PIN -->
+            <StackPanel Grid.Column="2" Spacing="8" VerticalAlignment="Center">
+              <StackPanel Spacing="2">
+                <TextBlock Text="INDIRIZZO RETE LOCALE (LAN)"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           LetterSpacing="0.7"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+                <Grid ColumnDefinitions="*,6,Auto">
+                  <Border Grid.Column="0"
+                          Background="{StaticResource BgMainBrush}"
+                          BorderBrush="{StaticResource BorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="2"
+                          Padding="8,5">
+                    <SelectableTextBlock Text="{Binding WebRemoteListenUrl}"
+                                         FontFamily="{StaticResource MonoFont}"
+                                         FontSize="12"
+                                         FontWeight="Bold"
+                                         Foreground="{StaticResource TextPrimaryBrush}" />
+                  </Border>
+                  <Button Grid.Column="2"
+                          Classes="bc-btn"
+                          Height="28"
+                          Padding="9,0"
+                          FontSize="10"
+                          Content="Copia"
+                          Click="OnCopyUrlClick" />
+                </Grid>
+              </StackPanel>
+
+              <StackPanel Spacing="2">
+                <TextBlock Text="PIN SESSIONE (SOLO IN RAM)"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           LetterSpacing="0.7"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+                <Grid ColumnDefinitions="*,8,Auto">
+                  <Border Grid.Column="0"
+                          Background="{StaticResource BgMainBrush}"
+                          BorderBrush="{StaticResource BorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="2"
+                          Padding="10,4">
+                    <SelectableTextBlock Text="{Binding WebRemotePin}"
+                                         FontFamily="{StaticResource MonoFont}"
+                                         FontSize="24"
+                                         FontWeight="Bold"
+                                         LetterSpacing="4"
+                                         Foreground="{StaticResource PreviewGreenBrush}"
+                                         HorizontalAlignment="Center" />
+                  </Border>
+                  <Button Grid.Column="2"
+                          Classes="bc-btn"
+                          Height="38"
+                          Padding="10,0"
+                          FontSize="10.5"
+                          Content="Rigenera PIN"
+                          IsEnabled="{Binding CanRegenerateWebRemotePin}"
+                          Command="{Binding RegenerateWebRemotePinCommand}" />
+                </Grid>
+              </StackPanel>
+
+              <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                <TextBlock Grid.Column="0"
+                           Text="{Binding WebRemoteModeLabel}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <Border Grid.Column="1"
+                        Background="{StaticResource BgSurfaceBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="2"
+                        Padding="7,2">
+                  <TextBlock Text="{Binding WebRemoteClientsLabel}"
+                             FontFamily="{StaticResource MonoFont}"
+                             FontSize="10"
+                             FontWeight="Bold"
+                             Foreground="{StaticResource TextPrimaryBrush}" />
+                </Border>
+              </Grid>
+
+              <TextBlock Text="Scansiona il QR Code con lo smartphone sulla stessa rete Wi-Fi per accedere direttamente senza digitare il PIN."
+                         FontSize="9.5"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <!-- Stato spento -->
+        <Border IsVisible="{Binding !IsWebRemoteRunning}"
+                Background="{StaticResource BgPanelBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="12,12">
+          <TextBlock Text="Server Web-Remote spento. Attiva l'interruttore sopra per generare QR Code e PIN temporaneo in RAM e abilitare il Tally Light su smartphone e tablet in rete locale."
+                     FontSize="10.5"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     TextWrapping="Wrap" />
+        </Border>
+
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Footer -->
+    <Border Grid.Row="2"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="12,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="FeedbackText"
+                   Grid.Column="0"
+                   FontSize="10.5"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
+
+        <Button Grid.Column="1"
+                Classes="bc-btn"
+                Height="28"
+                MinWidth="84"
+                FontSize="11"
+                Content="Chiudi"
+                IsCancel="True"
+                Click="OnCloseClick" />
+      </Grid>
+    </Border>
+
+  </Grid>
+</Window>

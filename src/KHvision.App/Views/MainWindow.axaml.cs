@@ -91,6 +91,7 @@ public partial class MainWindow : Window
             _boundViewModel.OpenDiagnosticsRequested -= OnOpenDiagnosticsRequested;
             _boundViewModel.OpenSettingsRequested -= OnOpenSettingsRequested;
             _boundViewModel.OpenKhTimerRequested -= OnOpenKhTimerRequested;
+            _boundViewModel.OpenWebRemoteRequested -= OnOpenWebRemoteRequested;
             _boundViewModel.PickDskLogoRequested -= OnPickDskLogoRequested;
         }
 
@@ -115,6 +116,7 @@ public partial class MainWindow : Window
             _boundViewModel.OpenDiagnosticsRequested += OnOpenDiagnosticsRequested;
             _boundViewModel.OpenSettingsRequested += OnOpenSettingsRequested;
             _boundViewModel.OpenKhTimerRequested += OnOpenKhTimerRequested;
+            _boundViewModel.OpenWebRemoteRequested += OnOpenWebRemoteRequested;
             _boundViewModel.PickDskLogoRequested += OnPickDskLogoRequested;
         }
     }
@@ -564,6 +566,17 @@ public partial class MainWindow : Window
         }
 
         var dialog = new KhTimerDialog(_boundViewModel);
+        await dialog.ShowDialog(this);
+    }
+
+    private async void OnOpenWebRemoteRequested()
+    {
+        if (_boundViewModel is null)
+        {
+            return;
+        }
+
+        var dialog = new WebRemoteDialog(_boundViewModel);
         await dialog.ShowDialog(this);
     }
 

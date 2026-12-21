@@ -7,6 +7,7 @@ using KHvision.App.Views;
 using KHvision.Core.Models;
 using KHvision.Engine.Audio;
 using KHvision.Engine.Diagnostics;
+using KHvision.Engine.Network;
 using KHvision.Engine.Projects;
 using KHvision.Engine.Settings;
 using KHvision.Engine.Timers;
@@ -52,6 +53,7 @@ public partial class App : Application
 
             var projectService = new JsonProjectService(_logger);
             var khTimerConnector = new HttpKhTimerConnector(_logger);
+            var webRemoteServer = new LanWebRemoteServer(_logger);
 
             var mainViewModel = new MainWindowViewModel(
                 sourceProvider,
@@ -59,6 +61,7 @@ public partial class App : Application
                 audioEngine,
                 projectService,
                 khTimerConnector,
+                webRemoteServer,
                 settingsService,
                 appSettings,
                 _logger);

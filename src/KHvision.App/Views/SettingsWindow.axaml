@@ -5,8 +5,8 @@
         x:DataType="vm:MainWindowViewModel"
         Title="KHvision — Impostazioni"
         Icon="avares://KHvision.App/Assets/branding/windows_app_icon.png"
-        Width="640"
-        Height="530"
+        Width="700"
+        Height="560"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource BgMainBrush}">
@@ -43,7 +43,7 @@
       </Grid>
     </Border>
 
-    <!-- Tab Bar (4 tab chiare) -->
+    <!-- Tab Bar (5 tab chiare) -->
     <Border Grid.Row="1"
             Background="{StaticResource BgPanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
@@ -62,6 +62,10 @@
                 Classes="bc-settings-tab"
                 Content="KH TIMER"
                 Click="OnSelectTabKhTimer" />
+        <Button x:Name="TabWebRemoteBtn"
+                Classes="bc-settings-tab"
+                Content="WEB REMOTE &amp; TALLY"
+                Click="OnSelectTabWebRemote" />
         <Button x:Name="TabGeneralBtn"
                 Classes="bc-settings-tab"
                 Content="GENERALE &amp; SCORCIATOIE"
@@ -461,7 +465,218 @@
         </StackPanel>
 
         <!-- =============================================================== -->
-        <!-- TAB 4: GENERALE & SCORCIATOIE                                   -->
+        <!-- TAB 4: WEB REMOTE & TALLY                                       -->
+        <!-- =============================================================== -->
+        <StackPanel x:Name="WebRemoteTabPanel" Spacing="10" IsVisible="False">
+
+          <!-- Errore server (es. porta occupata) -->
+          <Border IsVisible="{Binding HasWebRemoteError}"
+                  Background="{StaticResource ProgramRedBgBrush}"
+                  BorderBrush="{StaticResource ProgramRedBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="9,6">
+            <TextBlock Text="{Binding WebRemoteErrorMessage}"
+                       FontSize="10.5"
+                       FontWeight="SemiBold"
+                       Foreground="#FCA5A5"
+                       TextWrapping="Wrap" />
+          </Border>
+
+          <!-- Controlli Server & Sicurezza -->
+          <Border Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="12,10">
+            <StackPanel Spacing="9">
+              <Grid ColumnDefinitions="*,Auto,8,86,10,Auto">
+                <CheckBox x:Name="WebRemoteEnableCheckBox"
+                          Grid.Column="0"
+                          Classes="bc-check"
+                          FontWeight="Bold"
+                          Content="Attiva Server Web-Remote (LAN)"
+                          IsEnabled="{Binding CanControlWebRemote}"
+                          IsCheckedChanged="OnWebRemoteEnableChanged" />
+
+                <TextBlock Grid.Column="1"
+                           Text="PORTA"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           LetterSpacing="0.6"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+
+                <TextBox x:Name="WebRemotePortTextBox"
+                         Grid.Column="3"
+                         Classes="bc-input"
+                         FontFamily="{StaticResource MonoFont}"
+                         MaxLength="5"
+                         IsEnabled="{Binding CanEditWebRemotePort}"
+                         LostFocus="OnWebRemotePortLostFocus" />
+
+                <Border Grid.Column="5"
+                        Classes="bc-kht-status"
+                        Classes.is-connected="{Binding IsWebRemoteRunning}"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding WebRemoteStatusBadgeLabel}"
+                             FontFamily="{StaticResource MonoFont}"
+                             FontSize="9.5"
+                             FontWeight="Bold" />
+                </Border>
+              </Grid>
+
+              <Border Height="1" Background="{StaticResource BorderSubtleBrush}" />
+
+              <CheckBox x:Name="WebRemoteAllowCommandsCheckBox"
+                        Classes="bc-check"
+                        Content="Consenti Comandi Regia (Remote Control)"
+                        IsEnabled="{Binding CanControlWebRemote}"
+                        IsCheckedChanged="OnWebRemoteAllowCommandsChanged" />
+              <TextBlock Text="Di default è attivo solo il Tally Light in sola lettura. Abilita solo se vuoi usare smartphone/tablet come telecomando."
+                         FontSize="9.5"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         TextWrapping="Wrap"
+                         Margin="24,-4,0,0" />
+
+              <CheckBox x:Name="WebRemoteIncludePipCheckBox"
+                        Classes="bc-check"
+                        Content="Includi PiP / LIS nel Tally (LIVE rosso anche per sorgente nel riquadro PiP)"
+                        IsEnabled="{Binding CanControlWebRemote}"
+                        IsCheckedChanged="OnWebRemoteIncludePipChanged" />
+            </StackPanel>
+          </Border>
+
+          <!-- QR Code, URL, PIN e Client Connessi (visibile a server attivo) -->
+          <Border IsVisible="{Binding IsWebRemoteRunning}"
+                  Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{StaticResource PreviewGreenBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="12,11">
+            <Grid ColumnDefinitions="Auto,14,*">
+              <Border Grid.Column="0"
+                      Background="#FFFFFF"
+                      BorderBrush="#E6E8EC"
+                      BorderThickness="1"
+                      CornerRadius="3"
+                      Padding="8"
+                      VerticalAlignment="Center">
+                <Image Source="{Binding WebRemoteQrBitmap}"
+                       Width="150"
+                       Height="150"
+                       Stretch="Uniform"
+                       RenderOptions.BitmapInterpolationMode="None" />
+              </Border>
+
+              <StackPanel Grid.Column="2" Spacing="8" VerticalAlignment="Center">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="URL LOCALE"
+                             FontSize="9.5"
+                             FontWeight="Bold"
+                             LetterSpacing="0.7"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                  <Grid ColumnDefinitions="*,6,Auto">
+                    <Border Grid.Column="0"
+                            Background="{StaticResource BgMainBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="2"
+                            Padding="8,5">
+                      <SelectableTextBlock Text="{Binding WebRemoteListenUrl}"
+                                           FontFamily="{StaticResource MonoFont}"
+                                           FontSize="12"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource TextPrimaryBrush}" />
+                    </Border>
+                    <Button Grid.Column="2"
+                            Classes="bc-btn"
+                            Height="28"
+                            Padding="10,0"
+                            FontSize="10"
+                            Content="Copia"
+                            Click="OnWebRemoteCopyUrlClick" />
+                  </Grid>
+                </StackPanel>
+
+                <StackPanel Spacing="2">
+                  <TextBlock Text="PIN SESSIONE (6 CIFRE · SOLO IN RAM)"
+                             FontSize="9.5"
+                             FontWeight="Bold"
+                             LetterSpacing="0.7"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                  <Grid ColumnDefinitions="*,8,Auto">
+                    <Border Grid.Column="0"
+                            Background="{StaticResource BgMainBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="2"
+                            Padding="10,4">
+                      <SelectableTextBlock Text="{Binding WebRemotePin}"
+                                           FontFamily="{StaticResource MonoFont}"
+                                           FontSize="24"
+                                           FontWeight="Bold"
+                                           LetterSpacing="4"
+                                           Foreground="{StaticResource PreviewGreenBrush}"
+                                           HorizontalAlignment="Center" />
+                    </Border>
+                    <Button Grid.Column="2"
+                            Classes="bc-btn"
+                            Height="38"
+                            Padding="10,0"
+                            FontSize="10.5"
+                            Content="Rigenera PIN"
+                            IsEnabled="{Binding CanRegenerateWebRemotePin}"
+                            Command="{Binding RegenerateWebRemotePinCommand}" />
+                  </Grid>
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0"
+                             Text="{Binding WebRemoteModeLabel}"
+                             FontFamily="{StaticResource MonoFont}"
+                             FontSize="10"
+                             FontWeight="Bold"
+                             Foreground="{StaticResource TextSecondaryBrush}"
+                             VerticalAlignment="Center" />
+                  <Border Grid.Column="1"
+                          Background="{StaticResource BgSurfaceBrush}"
+                          BorderBrush="{StaticResource BorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="2"
+                          Padding="7,2">
+                    <TextBlock Text="{Binding WebRemoteClientsLabel}"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimaryBrush}" />
+                  </Border>
+                </Grid>
+
+                <TextBlock Text="PIN, sessioni e token QR non vengono mai scritti su settings.json e si rigenerano ad ogni avvio del server."
+                           FontSize="9.5"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <Border IsVisible="{Binding !IsWebRemoteRunning}"
+                  Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="12,11">
+            <TextBlock Text="Attiva il server Web-Remote per generare QR Code e PIN temporaneo in RAM. Accessibile senza privilegi di Amministratore sulla stessa rete Wi-Fi/LAN."
+                       FontSize="10.5"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       TextWrapping="Wrap" />
+          </Border>
+
+        </StackPanel>
+
+        <!-- =============================================================== -->
+        <!-- TAB 5: GENERALE & SCORCIATOIE                                   -->
         <!-- =============================================================== -->
         <StackPanel x:Name="GeneralTabPanel" Spacing="10" IsVisible="False">
 

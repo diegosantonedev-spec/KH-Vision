@@ -1110,6 +1110,33 @@
     <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
   </Style>
 
+  <!-- Web-Remote & Tally Compact Widget Button (Top Bar) -->
+  <Style Selector="Button.bc-remote-widget">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-remote-widget:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="#434957" />
+  </Style>
+  <Style Selector="Button.bc-remote-widget.is-running">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Button.bc-remote-widget.is-running:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#1B3C27" />
+    <Setter Property="BorderBrush" Value="#4ADE80" />
+    <Setter Property="Foreground" Value="#86EFAC" />
+  </Style>
+
   <!-- Vertical Broadcast Audio Fader Slider -->
   <Style Selector="Slider.bc-fader:vertical">
     <Setter Property="MinWidth" Value="30" />

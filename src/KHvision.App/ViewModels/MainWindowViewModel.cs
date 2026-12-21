@@ -8,6 +8,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KHvision.App.Services;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
 using KHvision.Core.Models;
@@ -26,6 +27,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IAudioEngine _audioEngine;
     private readonly IProjectService _projectService;
     private readonly IKhTimerConnector _khTimerConnector;
+    private readonly IWebRemoteServer _webRemoteServer;
     private readonly IAppSettingsService _settingsService;
     private readonly IAppLogger _logger;
     private readonly DispatcherTimer _uiRefreshTimer;
@@ -42,6 +44,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private double _lastTickSeconds;
     private double _ftbBlinkAccumulator;
     private double _telemetryAccumulator;
+    private double _webRemoteSnapshotAccumulator;
+    private long _webRemoteSnapshotVersion;
+    private WebRemoteStateSnapshot? _lastWebRemoteSnapshot;
+    private string? _lastWebRemoteQrPayload;
     private long _lastPreviewFrameSeq;
     private long _lastProgramFrameSeq;
     private long _latestPreviewReadySeq;
@@ -186,6 +192,43 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _showKhTimerOnProgram;
+
+    // Stato Micro Web-Remote & Tally Light (LAN protetto da PIN + QR Code solo in RAM)
+    [ObservableProperty]
+    private bool _webRemoteEnabled;
+
+    [ObservableProperty]
+    private int _webRemotePort = WebRemoteSettings.DefaultPort;
+
+    [ObservableProperty]
+    private bool _webRemoteAllowCommands;
+
+    [ObservableProperty]
+    private bool _webRemoteIncludePipInTally = true;
+
+    [ObservableProperty]
+    private bool _isWebRemoteRunning;
+
+    [ObservableProperty]
+    private bool _isWebRemoteBusy;
+
+    [ObservableProperty]
+    private string _webRemoteListenUrl = string.Empty;
+
+    [ObservableProperty]
+    private string _webRemotePairUrl = string.Empty;
+
+    [ObservableProperty]
+    private string _webRemotePin = string.Empty;
+
+    [ObservableProperty]
+    private int _webRemoteActiveClientsCount;
+
+    [ObservableProperty]
+    private string _webRemoteErrorMessage = string.Empty;
+
+    [ObservableProperty]
+    private Bitmap? _webRemoteQrBitmap;
 
     // Stato Downstream Keyer (DSK), Audio BGM & Tab Deck (SORGENTI | AUDIO / BGM | DSK OVERLAY)
     // 0 = SORGENTI, 1 = AUDIO / BGM, 2 = DSK OVERLAY
@@ -462,6 +505,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IAudioEngine audioEngine,
         IProjectService projectService,
         IKhTimerConnector khTimerConnector,
+        IWebRemoteServer webRemoteServer,
         IAppSettingsService settingsService,
         AppSettings appSettings,
         IAppLogger logger)
@@ -471,6 +515,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _audioEngine = audioEngine;
         _projectService = projectService;
         _khTimerConnector = khTimerConnector;
+        _webRemoteServer = webRemoteServer;
         _settingsService = settingsService;
         _appSettings = appSettings.Clone().Normalize();
         _startupCanvasPreset = _appSettings.Video.CanvasPreset;
@@ -519,6 +564,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _khTimerConnector.StateChanged += OnKhTimerStateChanged;
         _khTimerConnector.ProgramChanged += OnKhTimerProgramChanged;
         _khTimerConnector.ConnectorAlert += OnKhTimerAlert;
+        _webRemoteServer.StatusChanged += OnWebRemoteStatusChanged;
+        _webRemoteServer.CommandReceived += OnWebRemoteCommandReceived;
 
         _audioEngine.IsTestToneEnabled = false;
         _audioEngine.BgmFollowsFtb = true;
@@ -529,6 +576,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         KhTimerServerUrl = _appSettings.KhTimer.ServerUrl;
         ShowKhTimerOnProgram = _appSettings.KhTimer.ShowOverlayOnProgram;
+        WebRemoteEnabled = _appSettings.WebRemote.Enabled;
+        WebRemotePort = _appSettings.WebRemote.Port;
+        WebRemoteAllowCommands = _appSettings.WebRemote.AllowRemoteCommands;
+        WebRemoteIncludePipInTally = _appSettings.WebRemote.IncludePipInTally;
         ApplyKhTimerStateToUi(_khTimerConnector.CurrentState);
         ApplyKhTimerProgramToUi(_khTimerConnector.CurrentProgram);
         PushDskStateToEngine(markDirty: false);
@@ -538,6 +589,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _switcherEngine.Start();
         SyncSwitcherState();
+        PushWebRemoteSnapshot(force: true);
+        if (_appSettings.WebRemote.Enabled)
+        {
+            _ = StartWebRemoteOnStartupAsync();
+        }
         UpdateTelemetryText();
         StatusMessage = $"Pronto · Compositor D3D11 ({_switcherEngine.TargetFps} Hz) + Audio WASAPI attivi";
 
@@ -567,6 +623,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public event Action? OpenDiagnosticsRequested;
     public event Action? OpenSettingsRequested;
     public event Action? OpenKhTimerRequested;
+    public event Action? OpenWebRemoteRequested;
     public event Action? PickDskLogoRequested;
 
     public bool IsNotSafeLocked => !IsSafeLocked;
@@ -702,6 +759,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool CanDisconnectKhTimer => IsNotSafeLocked && (IsKhTimerConnected || IsKhTimerConnecting);
     public bool IsKhTimerBadgeWarning => KhTimerConnectionStatus is KhTimerConnectionStatus.AuthExpired or KhTimerConnectionStatus.RateLimited or KhTimerConnectionStatus.Connecting || IsKhTimerWarning;
     public bool IsKhTimerBadgeError => KhTimerConnectionStatus == KhTimerConnectionStatus.Error || IsKhTimerOvertime;
+
+    // Stato & Label Web-Remote & Tally Light
+    public string WebRemoteTopBarLabel => IsWebRemoteRunning
+        ? (WebRemoteActiveClientsCount > 0 ? $"REMOTE · ON ({WebRemoteActiveClientsCount})" : "REMOTE · ON")
+        : "REMOTE · OFF";
+
+    public string WebRemoteStatusBadgeLabel => IsWebRemoteRunning ? "ATTIVO" : "SPENTO";
+    public string WebRemoteModeLabel => WebRemoteAllowCommands
+        ? "TALLY + COMANDI REGIA"
+        : "SOLO TALLY (SOLA LETTURA)";
+    public string WebRemoteClientsLabel => WebRemoteActiveClientsCount == 1
+        ? "1 client connesso"
+        : $"{WebRemoteActiveClientsCount} client connessi";
+    public string WebRemoteTooltipText => IsWebRemoteRunning
+        ? $"Web-Remote & Tally ATTIVO su {WebRemoteListenUrl} · {WebRemoteModeLabel} · {WebRemoteClientsLabel}"
+        : "Web-Remote & Tally Light SPENTO — Click per configurare e generare QR Code + PIN";
+    public bool CanEditWebRemotePort => IsNotSafeLocked && !IsWebRemoteRunning && !IsWebRemoteBusy;
+    public bool CanControlWebRemote => IsNotSafeLocked && !IsWebRemoteBusy;
+    public bool CanRegenerateWebRemotePin => IsNotSafeLocked && IsWebRemoteRunning && !IsWebRemoteBusy;
+    public bool HasWebRemoteError => !string.IsNullOrWhiteSpace(WebRemoteErrorMessage);
 
     public string ProjectDisplayName => string.IsNullOrWhiteSpace(CurrentProjectPath)
         ? "Senza titolo"
@@ -2445,6 +2522,420 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void RequestOpenKhTimer() => OpenKhTimerRequested?.Invoke();
 
     [RelayCommand]
+    private void RequestOpenWebRemote() => OpenWebRemoteRequested?.Invoke();
+
+    [RelayCommand]
+    private void RegenerateWebRemotePin()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — rigenerazione PIN Web-Remote bloccata", isWarning: true);
+            return;
+        }
+
+        if (!IsWebRemoteRunning || IsWebRemoteBusy)
+        {
+            return;
+        }
+
+        _webRemoteServer.RegeneratePin();
+        SetStatus("PIN e QR Code Web-Remote rigenerati (sessioni precedenti revocate)");
+    }
+
+    public async Task SetWebRemoteEnabledAsync(bool enabled)
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — accensione/spegnimento Web-Remote bloccati", isWarning: true);
+            return;
+        }
+
+        if (IsWebRemoteBusy)
+        {
+            return;
+        }
+
+        IsWebRemoteBusy = true;
+        NotifyWebRemoteComputedProperties();
+        try
+        {
+            _appSettings.WebRemote.Enabled = enabled;
+            _appSettings.WebRemote.Normalize();
+            WebRemoteEnabled = enabled;
+            SaveAppSettingsSilently("WebRemote.Enabled");
+
+            if (enabled)
+            {
+                PushWebRemoteSnapshot(force: true);
+                await _webRemoteServer.StartAsync(_appSettings.WebRemote);
+                if (!_webRemoteServer.Status.IsRunning)
+                {
+                    _appSettings.WebRemote.Enabled = false;
+                    WebRemoteEnabled = false;
+                    SaveAppSettingsSilently("WebRemote.StartFailed");
+                    SetStatus(
+                        $"Web-Remote non avviato: {_webRemoteServer.Status.ErrorMessage ?? "errore di rete"}",
+                        isWarning: true);
+                }
+                else
+                {
+                    SetStatus($"Web-Remote & Tally ATTIVO su {_webRemoteServer.Status.ListenUrl}");
+                }
+            }
+            else
+            {
+                await _webRemoteServer.StopAsync();
+                SetStatus("Web-Remote & Tally arrestato");
+            }
+        }
+        finally
+        {
+            IsWebRemoteBusy = false;
+            NotifyWebRemoteComputedProperties();
+        }
+    }
+
+    public void SetWebRemotePort(int port)
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — modifica porta Web-Remote bloccata", isWarning: true);
+            return;
+        }
+
+        if (IsWebRemoteRunning)
+        {
+            SetStatus("Disattiva prima il server Web-Remote per cambiare porta", isWarning: true);
+            return;
+        }
+
+        if (port is < WebRemoteSettings.MinPort or > WebRemoteSettings.MaxPort)
+        {
+            return;
+        }
+
+        _appSettings.WebRemote.Port = port;
+        WebRemotePort = port;
+        SaveAppSettingsSilently("WebRemote.Port");
+    }
+
+    public void SetWebRemoteAllowCommands(bool allow)
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — modifica permessi comandi remoti bloccata", isWarning: true);
+            return;
+        }
+
+        _appSettings.WebRemote.AllowRemoteCommands = allow;
+        WebRemoteAllowCommands = allow;
+        SaveAppSettingsSilently("WebRemote.AllowRemoteCommands");
+        PushWebRemoteSnapshot();
+        NotifyWebRemoteComputedProperties();
+        SetStatus(allow
+            ? "Web-Remote: Comandi Regia ABILITATI"
+            : "Web-Remote: Modalità Solo Tally Light (sola lettura)");
+    }
+
+    public void SetWebRemoteIncludePipInTally(bool include)
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus("SAFE LOCK attivo — modifica impostazioni Tally bloccata", isWarning: true);
+            return;
+        }
+
+        _appSettings.WebRemote.IncludePipInTally = include;
+        WebRemoteIncludePipInTally = include;
+        SaveAppSettingsSilently("WebRemote.IncludePipInTally");
+        PushWebRemoteSnapshot();
+    }
+
+    private async Task StartWebRemoteOnStartupAsync()
+    {
+        if (_disposed || !_appSettings.WebRemote.Enabled)
+        {
+            return;
+        }
+
+        await _webRemoteServer.StartAsync(_appSettings.WebRemote).ConfigureAwait(false);
+        if (!_webRemoteServer.Status.IsRunning && !_disposed)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_disposed) return;
+                _appSettings.WebRemote.Enabled = false;
+                WebRemoteEnabled = false;
+                NotifyWebRemoteComputedProperties();
+            }, DispatcherPriority.Background);
+        }
+    }
+
+    private void SaveAppSettingsSilently(string context)
+    {
+        try
+        {
+            _settingsService.Save(_appSettings);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Settings", $"Impossibile salvare {context}: {ex.Message}");
+        }
+    }
+
+    private void OnWebRemoteStatusChanged(WebRemoteStatus status)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() => ApplyWebRemoteStatusOnUiThread(status), DispatcherPriority.Background);
+    }
+
+    private void ApplyWebRemoteStatusOnUiThread(WebRemoteStatus status)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        IsWebRemoteRunning = status.IsRunning;
+        WebRemoteListenUrl = status.ListenUrl;
+        WebRemotePairUrl = status.PairUrl;
+        WebRemotePin = status.Pin;
+        WebRemoteActiveClientsCount = status.ActiveClientsCount;
+        WebRemoteErrorMessage = status.ErrorMessage ?? string.Empty;
+
+        string nextPayload = status.IsRunning ? status.PairUrl : string.Empty;
+        if (!string.Equals(_lastWebRemoteQrPayload, nextPayload, StringComparison.Ordinal))
+        {
+            _lastWebRemoteQrPayload = nextPayload;
+            Bitmap? oldBitmap = WebRemoteQrBitmap;
+            Bitmap? newBitmap = null;
+            if (!string.IsNullOrWhiteSpace(nextPayload))
+            {
+                try
+                {
+                    newBitmap = QrCodeBitmapGenerator.CreateQrBitmap(nextPayload, pixelsPerModule: 10);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn("WebRemote", $"Errore generazione QR Code: {ex.Message}");
+                }
+            }
+
+            WebRemoteQrBitmap = newBitmap;
+            oldBitmap?.Dispose();
+        }
+
+        NotifyWebRemoteComputedProperties();
+    }
+
+    private void NotifyWebRemoteComputedProperties()
+    {
+        OnPropertyChanged(nameof(WebRemoteTopBarLabel));
+        OnPropertyChanged(nameof(WebRemoteStatusBadgeLabel));
+        OnPropertyChanged(nameof(WebRemoteModeLabel));
+        OnPropertyChanged(nameof(WebRemoteClientsLabel));
+        OnPropertyChanged(nameof(WebRemoteTooltipText));
+        OnPropertyChanged(nameof(CanEditWebRemotePort));
+        OnPropertyChanged(nameof(CanControlWebRemote));
+        OnPropertyChanged(nameof(CanRegenerateWebRemotePin));
+        OnPropertyChanged(nameof(HasWebRemoteError));
+    }
+
+    private void OnWebRemoteCommandReceived(string command, string? sourceId)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() => ExecuteWebRemoteCommandOnUiThread(command, sourceId), DispatcherPriority.Normal);
+    }
+
+    private void ExecuteWebRemoteCommandOnUiThread(string command, string? sourceId)
+    {
+        if (_disposed || !_appSettings.WebRemote.AllowRemoteCommands)
+        {
+            return;
+        }
+
+        switch (command)
+        {
+            case "preview":
+                if (!string.IsNullOrWhiteSpace(sourceId))
+                {
+                    SourceTileViewModel? tile = Sources.FirstOrDefault(t =>
+                        string.Equals(t.Source.Id, sourceId, StringComparison.Ordinal));
+                    if (tile is not null)
+                    {
+                        SelectPreviewSource(tile.Source);
+                        _logger.Info("WebRemote", $"Comando remoto: PREVIEW -> '{tile.Source.Name}'");
+                    }
+                }
+                break;
+
+            case "cut":
+                Cut();
+                _logger.Info("WebRemote", $"Comando remoto: CUT -> '{ProgramSource?.Name}'");
+                break;
+
+            case "fade":
+                Fade();
+                _logger.Info("WebRemote", $"Comando remoto: FADE ({FadeDurationMs}ms) -> '{ProgramSource?.Name}'");
+                break;
+
+            case "ftb":
+                ToggleFtb();
+                _logger.Info("WebRemote", $"Comando remoto: FTB -> {(IsFadeToBlack ? "ON" : "OFF")}");
+                break;
+
+            case "dsk_toggle":
+                ToggleDskOnAir();
+                _logger.Info("WebRemote", $"Comando remoto: DSK -> {(IsDskOnAir ? "ON AIR" : "OFF")}");
+                break;
+
+            case "pip_toggle":
+                TogglePipOnAir();
+                _logger.Info("WebRemote", $"Comando remoto: PiP -> {(IsPipOnAir ? "ON AIR" : "OFF")}");
+                break;
+
+            case "media_playpause":
+                ToggleMediaPlayPause();
+                _logger.Info("WebRemote", "Comando remoto: MEDIA PLAY/PAUSE");
+                break;
+
+            case "media_stop":
+                StopMedia();
+                _logger.Info("WebRemote", "Comando remoto: MEDIA STOP");
+                break;
+
+            case "pgm_mute":
+                ProgramAudioStrip.IsMuted = !ProgramAudioStrip.IsMuted;
+                SetStatus(ProgramAudioStrip.IsMuted ? "PGM Audio MUTO (Web-Remote)" : "PGM Audio ATTIVO (Web-Remote)");
+                _logger.Info("WebRemote", $"Comando remoto: PGM MUTE -> {(ProgramAudioStrip.IsMuted ? "ON" : "OFF")}");
+                break;
+        }
+
+        PushWebRemoteSnapshot();
+    }
+
+    private void PushWebRemoteSnapshot(bool force = false)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var sourceItems = new List<WebRemoteSourceItem>(Sources.Count);
+        foreach (SourceTileViewModel tile in Sources)
+        {
+            sourceItems.Add(new WebRemoteSourceItem(
+                Id: tile.Source.Id,
+                Name: tile.Source.Name,
+                Kind: tile.Source.Kind switch
+                {
+                    SourceKind.SafeSlate => "SYSTEM",
+                    SourceKind.TestBars => "SYSTEM",
+                    SourceKind.Image => "IMG",
+                    SourceKind.Media => "VIDEO",
+                    SourceKind.AppCapture => "APP",
+                    SourceKind.Camera => "CAM",
+                    _ => tile.Source.Kind.ToString().ToUpperInvariant()
+                },
+                IsSystemSource: tile.Source.IsSystemSource,
+                IsSignalLost: tile.IsSignalLost,
+                IsPlaying: tile.IsPlaying));
+        }
+
+        WebRemoteActiveMediaInfo? activeMedia = HasActiveMediaTransport
+            ? new WebRemoteActiveMediaInfo(
+                SourceName: TransportSourceName,
+                IsPlaying: IsTransportPlaying,
+                ElapsedText: TransportElapsedDurationText,
+                RemainingText: TransportRemainingText)
+            : null;
+
+        WebRemoteKhTimerInfo? khTimer = IsKhTimerConnected
+            ? new WebRemoteKhTimerInfo(
+                TimeText: KhTimerTimeText,
+                PartTitle: KhTimerPartTitle,
+                IsWarning: IsKhTimerWarning,
+                IsOvertime: IsKhTimerOvertime)
+            : null;
+
+        string? pipSourceId = SelectedPipSourceOption?.SourceId;
+
+        var candidate = new WebRemoteStateSnapshot(
+            Version: _webRemoteSnapshotVersion,
+            ServerTimeUtcMs: 0,
+            PreviewSourceId: PreviewSource?.Id,
+            ProgramSourceId: ProgramSource?.Id,
+            PipSourceId: pipSourceId,
+            IsPipOnAir: IsPipOnAir,
+            IncludePipInTally: _appSettings.WebRemote.IncludePipInTally,
+            IsDskOnAir: IsDskOnAir,
+            IsFtbActive: IsFadeToBlack,
+            IsSafeLockActive: IsSafeLocked,
+            AllowRemoteCommands: _appSettings.WebRemote.AllowRemoteCommands,
+            PgmMuted: ProgramAudioStrip.IsMuted,
+            IsTransitioning: IsTransitioning,
+            TransitionDurationMs: FadeDurationMs,
+            Sources: sourceItems,
+            ActiveMedia: activeMedia,
+            KhTimer: khTimer);
+
+        if (!force && _lastWebRemoteSnapshot is not null && AreSnapshotsSemanticallyEqual(_lastWebRemoteSnapshot, candidate))
+        {
+            return;
+        }
+
+        long nextVersion = ++_webRemoteSnapshotVersion;
+        WebRemoteStateSnapshot finalSnapshot = candidate with
+        {
+            Version = nextVersion,
+            ServerTimeUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+        };
+
+        _lastWebRemoteSnapshot = finalSnapshot;
+        _webRemoteServer.UpdateSnapshot(finalSnapshot);
+    }
+
+    private static bool AreSnapshotsSemanticallyEqual(WebRemoteStateSnapshot a, WebRemoteStateSnapshot b)
+    {
+        if (a.PreviewSourceId != b.PreviewSourceId ||
+            a.ProgramSourceId != b.ProgramSourceId ||
+            a.PipSourceId != b.PipSourceId ||
+            a.IsPipOnAir != b.IsPipOnAir ||
+            a.IncludePipInTally != b.IncludePipInTally ||
+            a.IsDskOnAir != b.IsDskOnAir ||
+            a.IsFtbActive != b.IsFtbActive ||
+            a.IsSafeLockActive != b.IsSafeLockActive ||
+            a.AllowRemoteCommands != b.AllowRemoteCommands ||
+            a.PgmMuted != b.PgmMuted ||
+            a.IsTransitioning != b.IsTransitioning ||
+            a.TransitionDurationMs != b.TransitionDurationMs ||
+            a.ActiveMedia != b.ActiveMedia ||
+            a.KhTimer != b.KhTimer ||
+            a.Sources.Count != b.Sources.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Sources.Count; i++)
+        {
+            if (a.Sources[i] != b.Sources[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    [RelayCommand]
     private void RequestOpenSettings()
     {
         if (IsSafeLocked)
@@ -2860,6 +3351,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             ShowKhTimerOnProgram = normalized.KhTimer.ShowOverlayOnProgram;
             PushDskStateToEngine(markDirty: false);
+        }
+
+        // Web-Remote & Tally Light: aggiorna opzioni live e avvia/arresta server se necessario
+        bool prevWebRemoteEnabled = WebRemoteEnabled;
+        int prevWebRemotePort = WebRemotePort;
+        WebRemoteEnabled = normalized.WebRemote.Enabled;
+        WebRemotePort = normalized.WebRemote.Port;
+        WebRemoteAllowCommands = normalized.WebRemote.AllowRemoteCommands;
+        WebRemoteIncludePipInTally = normalized.WebRemote.IncludePipInTally;
+        PushWebRemoteSnapshot();
+        NotifyWebRemoteComputedProperties();
+
+        if (normalized.WebRemote.Enabled != IsWebRemoteRunning ||
+            (normalized.WebRemote.Enabled && normalized.WebRemote.Port != prevWebRemotePort))
+        {
+            _ = SetWebRemoteEnabledAsync(normalized.WebRemote.Enabled);
+        }
+        else if (!normalized.WebRemote.Enabled && prevWebRemoteEnabled && IsWebRemoteRunning)
+        {
+            _ = SetWebRemoteEnabledAsync(false);
         }
 
         // Monitor di Palco: aggiorna subito layout/orologio ed eventuale spostamento monitor
@@ -3765,6 +4276,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SafeLockLabel));
         OnPropertyChanged(nameof(CanConnectKhTimer));
         OnPropertyChanged(nameof(CanDisconnectKhTimer));
+        NotifyWebRemoteComputedProperties();
+        PushWebRemoteSnapshot();
 
         foreach (var tile in Sources)
         {
@@ -5184,12 +5697,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             IsStageOvertimeBlinkLit = false;
         }
 
-        // 4. Telemetria Status Bar ogni ~500ms
+        // 4. Telemetria Status Bar ogni ~500ms & sync periodico Web-Remote (max 4 Hz)
         _telemetryAccumulator += delta;
         if (_telemetryAccumulator >= 0.5)
         {
             _telemetryAccumulator = 0.0;
             UpdateTelemetryText();
+        }
+
+        _webRemoteSnapshotAccumulator += delta;
+        if (_webRemoteSnapshotAccumulator >= 0.25)
+        {
+            _webRemoteSnapshotAccumulator = 0.0;
+            PushWebRemoteSnapshot();
         }
 
         // 5. Orologio di sistema (formatta solo al cambio effettivo del secondo: zero allocazioni inutili)
@@ -5546,6 +6066,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         bool previewChanged = PreviewSource?.Id != pvw?.Id || !string.Equals(PreviewSource?.Name, pvw?.Name, StringComparison.Ordinal);
         bool programChanged = ProgramSource?.Id != pgm?.Id || !string.Equals(ProgramSource?.Name, pgm?.Name, StringComparison.Ordinal);
 
+        bool transitionChanged = IsTransitioning != _switcherEngine.IsTransitioning;
         PreviewSource = pvw;
         ProgramSource = pgm;
         TransitionProgress = _switcherEngine.TransitionProgress;
@@ -5558,11 +6079,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         DskState dsk = _switcherEngine.CurrentDskState;
+        bool dskChanged = IsDskOnAir != dsk.IsOnAir;
         IsDskOnAir = dsk.IsOnAir;
         IsDskTransitioning = dsk.IsTransitioning;
         DskFadeProgress = dsk.FadeProgress;
 
         PipRuntimeState pip = _switcherEngine.CurrentPipState;
+        bool pipChanged = IsPipOnAir != pip.IsOnAir;
         IsPipOnAir = pip.IsOnAir;
         IsPipTransitioning = pip.IsTransitioning;
         PipFadeProgress = pip.FadeProgress;
@@ -5588,6 +6111,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 tile.IsPreview = tile.Source.Id == pvwId;
                 tile.IsProgram = tile.Source.Id == pgmId;
             }
+        }
+
+        if (previewChanged || programChanged || ftbChanged || dskChanged || pipChanged || transitionChanged)
+        {
+            PushWebRemoteSnapshot();
         }
     }
 
@@ -5647,6 +6175,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _khTimerConnector.StateChanged -= OnKhTimerStateChanged;
         _khTimerConnector.ProgramChanged -= OnKhTimerProgramChanged;
         _khTimerConnector.ConnectorAlert -= OnKhTimerAlert;
+        _webRemoteServer.StatusChanged -= OnWebRemoteStatusChanged;
+        _webRemoteServer.CommandReceived -= OnWebRemoteCommandReceived;
+
+        _webRemoteServer.Dispose();
+        WebRemoteQrBitmap?.Dispose();
+        WebRemoteQrBitmap = null;
 
         _khTimerConnector.Dispose();
 

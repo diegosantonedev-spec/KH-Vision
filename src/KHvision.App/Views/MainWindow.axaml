@@ -126,6 +126,18 @@
             </StackPanel>
           </Button>
 
+          <!-- Badge Compatto Web-Remote & Tally Light (sempre apribile anche in SAFE LOCK per QR/PIN) -->
+          <Button Classes="bc-remote-widget"
+                  Classes.is-running="{Binding IsWebRemoteRunning}"
+                  ToolTip.Tip="{Binding WebRemoteTooltipText}"
+                  Command="{Binding RequestOpenWebRemoteCommand}">
+            <TextBlock Text="{Binding WebRemoteTopBarLabel}"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="10"
+                       FontWeight="Bold"
+                       VerticalAlignment="Center" />
+          </Button>
+
           <!-- Pulsante IMPOSTAZIONI centralizzato (protetto da SAFE LOCK) -->
           <Button Classes="bc-topbar-btn"
                   Height="28"

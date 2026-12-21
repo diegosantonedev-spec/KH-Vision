@@ -15,6 +15,7 @@ public sealed class AppSettings
     public KhTimerAppSettings KhTimer { get; set; } = new();
     public GeneralAppSettings General { get; set; } = new();
     public StageMonitorConfig StageMonitor { get; set; } = new();
+    public WebRemoteSettings WebRemote { get; set; } = new();
 
     public static AppSettings CreateDefault() => new();
 
@@ -26,6 +27,8 @@ public sealed class AppSettings
         General ??= new GeneralAppSettings();
         StageMonitor ??= new StageMonitorConfig();
         StageMonitor.Normalize();
+        WebRemote ??= new WebRemoteSettings();
+        WebRemote.Normalize();
 
         Video.TargetFps = Video.TargetFps == 60 ? 60 : 50;
         Video.CanvasPreset = string.Equals(Video.CanvasPreset, Canvas720p, StringComparison.OrdinalIgnoreCase)
@@ -80,7 +83,8 @@ public sealed class AppSettings
             ConfirmOnCloseIfDirty = General.ConfirmOnCloseIfDirty,
             DefaultProjectsFolder = General.DefaultProjectsFolder
         },
-        StageMonitor = StageMonitor.Clone()
+        StageMonitor = StageMonitor.Clone(),
+        WebRemote = WebRemote.Clone()
     };
 
     public static (int Width, int Height) ParseCanvasPreset(string? preset) =>

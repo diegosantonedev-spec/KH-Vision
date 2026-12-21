@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -22,6 +23,7 @@ public partial class SettingsWindow : Window
     private int _selectedFps = 50;
     private string _selectedCanvasPreset = AppSettings.Canvas1080p;
     private double _selectedLimiterDb = -1.0;
+    private bool _suppressWebRemoteCallbacks;
 
     public SettingsWindow()
     {
@@ -34,7 +36,21 @@ public partial class SettingsWindow : Window
         DataContext = viewModel;
 
         LoadFromViewModel(viewModel);
+        viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        Closed += (_, _) => viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         SelectTab(0);
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MainWindowViewModel.WebRemoteEnabled) or
+            nameof(MainWindowViewModel.WebRemotePort) or
+            nameof(MainWindowViewModel.WebRemoteAllowCommands) or
+            nameof(MainWindowViewModel.WebRemoteIncludePipInTally) or
+            nameof(MainWindowViewModel.IsWebRemoteRunning))
+        {
+            SyncWebRemoteControlsFromViewModel();
+        }
     }
 
     private void LoadFromViewModel(MainWindowViewModel vm)
@@ -131,9 +147,33 @@ public partial class SettingsWindow : Window
         KhTimerPinTextBox.Text = string.Empty;
         ShowKhTimerOnProgramCheckBox.IsChecked = vm.ShowKhTimerOnProgram;
 
-        // Tab 4: Generale
+        // Tab 4: Web Remote & Tally
+        SyncWebRemoteControlsFromViewModel();
+
+        // Tab 5: Generale
         ConfirmOnCloseCheckBox.IsChecked = settings.General.ConfirmOnCloseIfDirty;
         DefaultProjectsFolderTextBox.Text = settings.General.DefaultProjectsFolder ?? string.Empty;
+    }
+
+    private void SyncWebRemoteControlsFromViewModel()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        _suppressWebRemoteCallbacks = true;
+        try
+        {
+            WebRemoteEnableCheckBox.IsChecked = _viewModel.WebRemoteEnabled;
+            WebRemotePortTextBox.Text = _viewModel.WebRemotePort.ToString();
+            WebRemoteAllowCommandsCheckBox.IsChecked = _viewModel.WebRemoteAllowCommands;
+            WebRemoteIncludePipCheckBox.IsChecked = _viewModel.WebRemoteIncludePipInTally;
+        }
+        finally
+        {
+            _suppressWebRemoteCallbacks = false;
+        }
     }
 
     private void SelectTab(int index)
@@ -141,18 +181,21 @@ public partial class SettingsWindow : Window
         VideoTabPanel.IsVisible = index == 0;
         AudioTabPanel.IsVisible = index == 1;
         KhTimerTabPanel.IsVisible = index == 2;
-        GeneralTabPanel.IsVisible = index == 3;
+        WebRemoteTabPanel.IsVisible = index == 3;
+        GeneralTabPanel.IsVisible = index == 4;
 
         TabVideoBtn.Classes.Set("selected", index == 0);
         TabAudioBtn.Classes.Set("selected", index == 1);
         TabKhTimerBtn.Classes.Set("selected", index == 2);
-        TabGeneralBtn.Classes.Set("selected", index == 3);
+        TabWebRemoteBtn.Classes.Set("selected", index == 3);
+        TabGeneralBtn.Classes.Set("selected", index == 4);
     }
 
     private void OnSelectTabVideo(object? sender, RoutedEventArgs e) => SelectTab(0);
     private void OnSelectTabAudio(object? sender, RoutedEventArgs e) => SelectTab(1);
     private void OnSelectTabKhTimer(object? sender, RoutedEventArgs e) => SelectTab(2);
-    private void OnSelectTabGeneral(object? sender, RoutedEventArgs e) => SelectTab(3);
+    private void OnSelectTabWebRemote(object? sender, RoutedEventArgs e) => SelectTab(3);
+    private void OnSelectTabGeneral(object? sender, RoutedEventArgs e) => SelectTab(4);
 
     private void OnSelectFps50(object? sender, RoutedEventArgs e)
     {
@@ -258,6 +301,96 @@ public partial class SettingsWindow : Window
         FooterInfoText.Text = "KH Timer disconnesso.";
     }
 
+    private async void OnWebRemoteEnableChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressWebRemoteCallbacks || _viewModel is null)
+        {
+            return;
+        }
+
+        ApplyWebRemotePortIfValid();
+        bool enable = WebRemoteEnableCheckBox.IsChecked == true;
+        FooterInfoText.Text = enable ? "Avvio server Web-Remote..." : "Arresto server Web-Remote...";
+        await _viewModel.SetWebRemoteEnabledAsync(enable);
+        SyncWebRemoteControlsFromViewModel();
+        FooterInfoText.Text = _viewModel.IsWebRemoteRunning
+            ? $"Web-Remote attivo su {_viewModel.WebRemoteListenUrl}"
+            : (_viewModel.HasWebRemoteError ? _viewModel.WebRemoteErrorMessage : "Web-Remote arrestato.");
+    }
+
+    private void OnWebRemotePortLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressWebRemoteCallbacks || _viewModel is null)
+        {
+            return;
+        }
+
+        ApplyWebRemotePortIfValid();
+    }
+
+    private void ApplyWebRemotePortIfValid()
+    {
+        if (_viewModel is null || _viewModel.IsWebRemoteRunning)
+        {
+            return;
+        }
+
+        if (int.TryParse(WebRemotePortTextBox.Text?.Trim(), out int port) &&
+            port is >= WebRemoteSettings.MinPort and <= WebRemoteSettings.MaxPort)
+        {
+            if (port != _viewModel.WebRemotePort)
+            {
+                _viewModel.SetWebRemotePort(port);
+                FooterInfoText.Text = $"Porta Web-Remote impostata su {port}.";
+            }
+        }
+        else
+        {
+            WebRemotePortTextBox.Text = _viewModel.WebRemotePort.ToString();
+            FooterInfoText.Text = $"Porta non valida: usa un valore tra {WebRemoteSettings.MinPort} e {WebRemoteSettings.MaxPort}.";
+        }
+    }
+
+    private void OnWebRemoteAllowCommandsChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressWebRemoteCallbacks || _viewModel is null)
+        {
+            return;
+        }
+
+        bool allow = WebRemoteAllowCommandsCheckBox.IsChecked == true;
+        _viewModel.SetWebRemoteAllowCommands(allow);
+        SyncWebRemoteControlsFromViewModel();
+        FooterInfoText.Text = allow
+            ? "Web-Remote: Comandi Regia abilitati."
+            : "Web-Remote: Solo Tally Light (sola lettura).";
+    }
+
+    private void OnWebRemoteIncludePipChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressWebRemoteCallbacks || _viewModel is null)
+        {
+            return;
+        }
+
+        _viewModel.SetWebRemoteIncludePipInTally(WebRemoteIncludePipCheckBox.IsChecked == true);
+        SyncWebRemoteControlsFromViewModel();
+    }
+
+    private async void OnWebRemoteCopyUrlClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null || string.IsNullOrWhiteSpace(_viewModel.WebRemoteListenUrl))
+        {
+            return;
+        }
+
+        if (Clipboard is not null)
+        {
+            await Clipboard.SetTextAsync(_viewModel.WebRemoteListenUrl);
+            FooterInfoText.Text = "URL Web-Remote copiato negli appunti.";
+        }
+    }
+
     private async void OnBrowseProjectsFolderClick(object? sender, RoutedEventArgs e)
     {
         if (StorageProvider is null)
@@ -342,6 +475,16 @@ public partial class SettingsWindow : Window
                 ShowProgramPreview = StageShowProgramPreviewCheckBox.IsChecked == true,
                 ShowPartTitle = StageShowPartTitleCheckBox.IsChecked == true,
                 ClockFormat24h = StageClock24hCheckBox.IsChecked == true
+            },
+            WebRemote = new WebRemoteSettings
+            {
+                Enabled = WebRemoteEnableCheckBox.IsChecked == true,
+                Port = int.TryParse(WebRemotePortTextBox.Text?.Trim(), out int wrPort) &&
+                       wrPort is >= WebRemoteSettings.MinPort and <= WebRemoteSettings.MaxPort
+                    ? wrPort
+                    : _viewModel.WebRemotePort,
+                AllowRemoteCommands = WebRemoteAllowCommandsCheckBox.IsChecked == true,
+                IncludePipInTally = WebRemoteIncludePipCheckBox.IsChecked == true
             }
         };
 
