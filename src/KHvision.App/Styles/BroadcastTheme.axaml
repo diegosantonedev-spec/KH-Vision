@@ -122,6 +122,12 @@
     <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
   </Style>
+  <Style Selector="Button.bc-transition.active-fade:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+    <Setter Property="Opacity" Value="0.92" />
+  </Style>
 
   <!-- Duration Selector Segment Buttons -->
   <Style Selector="Button.bc-seg">

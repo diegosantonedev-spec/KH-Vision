@@ -387,6 +387,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private double _transitionProgress = 1.0;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(FadeCommand))]
     private bool _isTransitioning;
 
     [ObservableProperty]
@@ -2873,7 +2874,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         switch (command)
         {
             case "preview":
-                if (!string.IsNullOrWhiteSpace(sourceId))
+                if (!IsTransitioning && !_switcherEngine.IsTransitioning && !string.IsNullOrWhiteSpace(sourceId))
                 {
                     SourceTileViewModel? tile = Sources.FirstOrDefault(t =>
                         string.Equals(t.Source.Id, sourceId, StringComparison.Ordinal));
@@ -2891,8 +2892,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 break;
 
             case "fade":
-                Fade();
-                _logger.Info("WebRemote", $"Comando remoto: FADE ({FadeDurationMs}ms) -> '{ProgramSource?.Name}'");
+                if (FadeCommand.CanExecute(null) && !_switcherEngine.IsTransitioning)
+                {
+                    string? fadeTarget = _switcherEngine.PreviewSource?.Name;
+                    Fade();
+                    if (IsTransitioning)
+                    {
+                        _logger.Info("WebRemote", $"Comando remoto: FADE ({FadeDurationMs}ms) -> '{fadeTarget}'");
+                    }
+                }
                 break;
 
             case "ftb":
@@ -3992,19 +4000,40 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Cut()
     {
+        bool wasTransitioning = _switcherEngine.IsTransitioning;
         _switcherEngine.Cut();
         SyncSwitcherState();
         UpdateMediaTransportState();
-        StatusMessage = $"CUT -> {ProgramSource?.Name}";
+        StatusMessage = wasTransitioning
+            ? $"CUT (FADE completato) -> {ProgramSource?.Name}"
+            : $"CUT -> {ProgramSource?.Name}";
     }
 
-    [RelayCommand]
+    private bool CanFade() => !IsTransitioning;
+
+    [RelayCommand(CanExecute = nameof(CanFade))]
     private void Fade()
     {
+        if (IsTransitioning || _switcherEngine.IsTransitioning)
+        {
+            return;
+        }
+
+        var preview = _switcherEngine.PreviewSource;
+        var program = _switcherEngine.ProgramSource;
+        if (preview is null || (program is not null && preview.Id == program.Id))
+        {
+            return;
+        }
+
+        string targetName = preview.Name;
         _switcherEngine.StartFade(FadeDurationMs);
         SyncSwitcherState();
         UpdateMediaTransportState();
-        StatusMessage = $"FADE ({FadeDurationMs}ms) -> {ProgramSource?.Name}";
+        if (IsTransitioning)
+        {
+            StatusMessage = $"FADE ({FadeDurationMs}ms) -> {targetName}";
+        }
     }
 
     [RelayCommand]
@@ -4091,6 +4120,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void SelectPreviewSource(InputSource source)
     {
+        if (IsTransitioning || _switcherEngine.IsTransitioning)
+        {
+            return;
+        }
+
         _switcherEngine.SetPreview(source);
         SyncSwitcherState();
         UpdateMediaTransportState();

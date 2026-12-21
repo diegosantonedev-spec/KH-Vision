@@ -123,11 +123,15 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private InputSource? _safeSlateSource;
     private InputSource? _previewSource;
     private InputSource? _programSource;
-    private InputSource? _outgoingProgramSource;
+    private InputSource? _transitionFromSource;
+    private InputSource? _transitionTargetSource;
     private double _transitionElapsedSeconds;
     private double _transitionDurationSeconds = 0.5;
     private double _transitionProgress = 1.0;
     private bool _isTransitioning;
+    private long _audioSyncVersion;
+    private readonly object _audioSyncPublishLock = new();
+    private long _lastPublishedAudioSyncVersion = -1;
     private bool _isFadeToBlack;
     private double _fadeToBlackAmount;
     private double _ftbTarget;
@@ -243,7 +247,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     public InputSource? OutgoingProgramSource
     {
-        get { lock (_stateLock) return _outgoingProgramSource; }
+        get { lock (_stateLock) return _transitionFromSource; }
     }
 
     public double TransitionProgress
@@ -542,7 +546,9 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
             _previewSource = initialPreview;
             _programSource = initialProgram;
-            _outgoingProgramSource = null;
+            _transitionFromSource = null;
+            _transitionTargetSource = null;
+            _transitionElapsedSeconds = 0.0;
             _transitionProgress = 1.0;
             _isTransitioning = false;
             _isFadeToBlack = false;
@@ -1353,9 +1359,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 _programSource = updated;
             }
 
-            if (_outgoingProgramSource?.Id == sourceId)
+            if (_transitionFromSource?.Id == sourceId)
             {
-                _outgoingProgramSource = updated;
+                _transitionFromSource = updated;
+            }
+
+            if (_transitionTargetSource?.Id == sourceId)
+            {
+                _transitionTargetSource = updated;
             }
         }
 
@@ -1397,9 +1408,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 _programSource = updated;
             }
 
-            if (_outgoingProgramSource?.Id == sourceId)
+            if (_transitionFromSource?.Id == sourceId)
             {
-                _outgoingProgramSource = updated;
+                _transitionFromSource = updated;
+            }
+
+            if (_transitionTargetSource?.Id == sourceId)
+            {
+                _transitionTargetSource = updated;
             }
         }
     }
@@ -1441,9 +1457,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 _programSource = updated;
             }
 
-            if (_outgoingProgramSource?.Id == sourceId)
+            if (_transitionFromSource?.Id == sourceId)
             {
-                _outgoingProgramSource = updated;
+                _transitionFromSource = updated;
+            }
+
+            if (_transitionTargetSource?.Id == sourceId)
+            {
+                _transitionTargetSource = updated;
             }
         }
     }
@@ -1534,6 +1555,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     public void ClearUserSources()
     {
         // 1. Riporta immediatamente PVW e PGM su SAFE SLATE annullando eventuali transizioni attive
+        AudioSwitcherSyncState syncState;
+        long syncVersion;
         lock (_stateLock)
         {
             var safe = _safeSlateSource;
@@ -1543,7 +1566,9 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 _previewSource = safe;
             }
 
-            _outgoingProgramSource = null;
+            _transitionFromSource = null;
+            _transitionTargetSource = null;
+            _transitionElapsedSeconds = 0.0;
             _transitionProgress = 1.0;
             _isTransitioning = false;
 
@@ -1556,7 +1581,12 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 _pipFadeProgress = 0.0;
                 _pipConfig = _pipConfig with { SourceId = null };
             }
+
+            syncState = BuildAudioSyncStateLocked();
+            syncVersion = ++_audioSyncVersion;
         }
+
+        PublishAudioSyncState(in syncState, syncVersion);
 
         List<DynamicSourceEntry> toDispose;
         lock (_sourcesLock)
@@ -1665,24 +1695,41 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             return false;
         }
 
-        // Regola di sicurezza: se la sorgente è in PGM, PVW, Outgoing o PiP, riporta in sicurezza
+        // Regola di sicurezza: se la sorgente è in PGM, PVW, Transizione attiva o PiP, riporta in sicurezza
         bool pipAutoDisabled = false;
+        AudioSwitcherSyncState syncState;
+        long syncVersion;
         lock (_stateLock)
         {
             var safe = _safeSlateSource;
-            if (_programSource?.Id == sourceId)
+            if (_isTransitioning)
+            {
+                if (_transitionTargetSource?.Id == sourceId)
+                {
+                    _programSource = safe;
+                    _transitionFromSource = null;
+                    _transitionTargetSource = null;
+                    _transitionElapsedSeconds = 0.0;
+                    _transitionProgress = 1.0;
+                    _isTransitioning = false;
+                }
+                else if (_transitionFromSource?.Id == sourceId)
+                {
+                    _programSource = _transitionTargetSource ?? safe;
+                    _transitionFromSource = null;
+                    _transitionTargetSource = null;
+                    _transitionElapsedSeconds = 0.0;
+                    _transitionProgress = 1.0;
+                    _isTransitioning = false;
+                    if (_previewSource?.Id == _programSource?.Id)
+                    {
+                        _previewSource = safe;
+                    }
+                }
+            }
+            else if (_programSource?.Id == sourceId)
             {
                 _programSource = safe;
-                _outgoingProgramSource = null;
-                _transitionProgress = 1.0;
-                _isTransitioning = false;
-            }
-
-            if (_outgoingProgramSource?.Id == sourceId)
-            {
-                _outgoingProgramSource = null;
-                _transitionProgress = 1.0;
-                _isTransitioning = false;
             }
 
             if (_previewSource?.Id == sourceId)
@@ -1698,7 +1745,12 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 _pipFadeProgress = 0.0;
                 _pipConfig = _pipConfig with { SourceId = null };
             }
+
+            syncState = BuildAudioSyncStateLocked();
+            syncVersion = ++_audioSyncVersion;
         }
+
+        PublishAudioSyncState(in syncState, syncVersion);
 
         _audioEngine?.UnregisterSourceFeed(sourceId);
 
@@ -1832,92 +1884,141 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     public void SetPreview(InputSource source)
     {
+        ArgumentNullException.ThrowIfNull(source);
+
+        AudioSwitcherSyncState syncState;
+        long syncVersion;
+
         lock (_stateLock)
         {
+            // Protezione durante FADE attivo (300-1000 ms): ignora il cambio PVW per impedire
+            // sovrascritture del target o stati PGM == PVW allo swap finale flip-flop.
+            if (_isTransitioning)
+            {
+                return;
+            }
+
             _previewSource = source;
+            syncState = BuildAudioSyncStateLocked();
+            syncVersion = ++_audioSyncVersion;
         }
+
+        PublishAudioSyncState(in syncState, syncVersion);
     }
 
     public void Cut()
     {
         string? enteredProgramId = null;
         string? leftProgramId = null;
+        AudioSwitcherSyncState syncState;
+        long syncVersion;
 
         lock (_stateLock)
         {
-            if (_previewSource is null)
-            {
-                return;
-            }
-
             if (_isTransitioning)
             {
-                leftProgramId = _outgoingProgramSource?.Id;
-                FinishTransitionLocked(swapPreviewWithOutgoing: false);
+                // Completa istantaneamente il FADE attivo in modo atomico:
+                // Progress = 1.0, PGM = TransitionTo, PVW = TransitionFrom.
+                leftProgramId = _transitionFromSource?.Id;
+                CompleteActiveTransitionLocked();
+                syncState = BuildAudioSyncStateLocked();
+                syncVersion = ++_audioSyncVersion;
             }
-
-            var previousProgram = _programSource;
-            _programSource = _previewSource;
-            if (previousProgram is not null)
+            else
             {
-                _previewSource = previousProgram;
-                if (previousProgram.Id != _programSource.Id)
+                if (_previewSource is null)
                 {
-                    leftProgramId = previousProgram.Id;
+                    return;
                 }
-            }
 
-            if (_programSource.Id != previousProgram?.Id)
-            {
-                enteredProgramId = _programSource.Id;
-            }
+                var previousProgram = _programSource;
+                var targetProgram = _previewSource;
+                _programSource = targetProgram;
+                if (previousProgram is not null)
+                {
+                    _previewSource = previousProgram;
+                    if (previousProgram.Id != _programSource.Id)
+                    {
+                        leftProgramId = previousProgram.Id;
+                    }
+                }
 
-            _outgoingProgramSource = null;
-            _transitionProgress = 1.0;
-            _isTransitioning = false;
+                if (_programSource.Id != previousProgram?.Id)
+                {
+                    enteredProgramId = _programSource.Id;
+                }
+
+                _transitionFromSource = null;
+                _transitionTargetSource = null;
+                _transitionElapsedSeconds = 0.0;
+                _transitionProgress = 1.0;
+                _isTransitioning = false;
+
+                syncState = BuildAudioSyncStateLocked();
+                syncVersion = ++_audioSyncVersion;
+            }
         }
 
+        // Allinea subito il crossfade audio in WasapiAudioEngine senza attendere il prossimo frame video
+        PublishAudioSyncState(in syncState, syncVersion);
         HandleAutoTransportOnProgramChange(enteredProgramId, leftProgramId);
     }
 
     public void StartFade(int durationMs)
     {
         string? enteredProgramId = null;
-        string? forceLeftProgramId = null;
+        AudioSwitcherSyncState syncState;
+        long syncVersion;
 
         lock (_stateLock)
         {
+            // Guardia rigorosa: se un FADE è già attivo, qualsiasi nuova chiamata (UI, Spazio, Web-Remote)
+            // è un no-op puro che non altera Program, Preview, TransitionFrom/To né il crossfade audio.
+            if (_isTransitioning)
+            {
+                return;
+            }
+
             if (_previewSource is null)
             {
                 return;
             }
 
-            if (_programSource is null || _previewSource.Id == _programSource.Id)
+            if (_programSource is null)
             {
                 _programSource = _previewSource;
-                _outgoingProgramSource = null;
+                _transitionFromSource = null;
+                _transitionTargetSource = null;
+                _transitionElapsedSeconds = 0.0;
                 _transitionProgress = 1.0;
                 _isTransitioning = false;
                 return;
             }
 
-            if (_isTransitioning)
+            if (_previewSource.Id == _programSource.Id)
             {
-                forceLeftProgramId = _outgoingProgramSource?.Id;
-                FinishTransitionLocked(swapPreviewWithOutgoing: false);
+                return;
             }
 
-            _outgoingProgramSource = _programSource;
-            _programSource = _previewSource;
-            enteredProgramId = _programSource.Id;
+            // Congela sorgente uscente (TransitionFrom) ed entrante (TransitionTo);
+            // lo swap flip-flop (PGM = target, PVW = previousProgram) avverrà una sola volta
+            // in modo atomico al completamento (Progress >= 1.0) oppure su CUT immediato.
+            _transitionFromSource = _programSource;
+            _transitionTargetSource = _previewSource;
+            enteredProgramId = _transitionTargetSource.Id;
             _transitionDurationSeconds = Math.Max(0.05, durationMs / 1000.0);
             _transitionElapsedSeconds = 0.0;
             _transitionProgress = 0.0;
             _isTransitioning = true;
+
+            syncState = BuildAudioSyncStateLocked();
+            syncVersion = ++_audioSyncVersion;
         }
 
+        PublishAudioSyncState(in syncState, syncVersion);
+
         // Il nuovo video parte subito all'inizio del FADE; il vecchio andrà in Pause a fine FADE
-        HandleAutoTransportOnProgramChange(enteredProgramId, forceLeftProgramId);
+        HandleAutoTransportOnProgramChange(enteredProgramId, leftProgramId: null);
     }
 
     public void ToggleFadeToBlack(int durationMs = 350)
@@ -2064,6 +2165,9 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     private void OnMediaEndFadeToSafeSlate(string sourceId)
     {
+        AudioSwitcherSyncState syncState;
+        long syncVersion;
+
         lock (_stateLock)
         {
             if (_programSource?.Id != sourceId || _safeSlateSource is null || _isTransitioning)
@@ -2071,13 +2175,18 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 return;
             }
 
-            _outgoingProgramSource = _programSource;
-            _programSource = _safeSlateSource;
+            _transitionFromSource = _programSource;
+            _transitionTargetSource = _safeSlateSource;
             _transitionDurationSeconds = 0.5;
             _transitionElapsedSeconds = 0.0;
             _transitionProgress = 0.0;
             _isTransitioning = true;
+
+            syncState = BuildAudioSyncStateLocked();
+            syncVersion = ++_audioSyncVersion;
         }
+
+        PublishAudioSyncState(in syncState, syncVersion);
     }
 
     private void HandleAutoTransportOnProgramChange(string? enteredProgramId, string? leftProgramId)
@@ -2105,25 +2214,44 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     {
         bool fellBackFromProgram = false;
         bool pipAutoDisabled = false;
+        AudioSwitcherSyncState syncState;
+        long syncVersion;
 
         lock (_stateLock)
         {
             var safe = _safeSlateSource;
             if (safe is not null)
             {
-                if (_programSource?.Id == sourceId)
+                if (_isTransitioning)
+                {
+                    if (_transitionTargetSource?.Id == sourceId)
+                    {
+                        _programSource = safe;
+                        _transitionFromSource = null;
+                        _transitionTargetSource = null;
+                        _transitionElapsedSeconds = 0.0;
+                        _transitionProgress = 1.0;
+                        _isTransitioning = false;
+                        fellBackFromProgram = true;
+                    }
+                    else if (_transitionFromSource?.Id == sourceId)
+                    {
+                        _programSource = _transitionTargetSource ?? safe;
+                        _transitionFromSource = null;
+                        _transitionTargetSource = null;
+                        _transitionElapsedSeconds = 0.0;
+                        _transitionProgress = 1.0;
+                        _isTransitioning = false;
+                        if (_previewSource?.Id == _programSource?.Id)
+                        {
+                            _previewSource = safe;
+                        }
+                    }
+                }
+                else if (_programSource?.Id == sourceId)
                 {
                     _programSource = safe;
-                    _outgoingProgramSource = null;
-                    _transitionProgress = 1.0;
-                    _isTransitioning = false;
                     fellBackFromProgram = true;
-                }
-                else if (_outgoingProgramSource?.Id == sourceId)
-                {
-                    _outgoingProgramSource = null;
-                    _transitionProgress = 1.0;
-                    _isTransitioning = false;
                 }
             }
 
@@ -2133,7 +2261,12 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 _pipFadeTarget = 0.0;
                 pipAutoDisabled = true;
             }
+
+            syncState = BuildAudioSyncStateLocked();
+            syncVersion = ++_audioSyncVersion;
         }
+
+        PublishAudioSyncState(in syncState, syncVersion);
 
         string message = fellBackFromProgram
             ? $"{reason} — Program riportato in sicurezza su SAFE SLATE"
@@ -2200,19 +2333,17 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 ProcessPendingOutputCommands();
                 ProcessPendingSourceDisposals();
 
-                RenderSnapshot snapshot = AdvanceAndSnapshotState(deltaSeconds, out string? completedOutgoingId);
+                RenderSnapshot snapshot = AdvanceAndSnapshotState(
+                    deltaSeconds,
+                    out string? completedOutgoingId,
+                    out AudioSwitcherSyncState audioSyncState,
+                    out long audioSyncVersion);
                 if (!string.IsNullOrEmpty(completedOutgoingId))
                 {
                     HandleAutoTransportOnProgramChange(enteredProgramId: null, leftProgramId: completedOutgoingId);
                 }
 
-                SwitcherStateUpdated?.Invoke(new AudioSwitcherSyncState(
-                    PreviewSourceId: snapshot.PreviewId,
-                    ProgramSourceId: snapshot.ProgramId,
-                    OutgoingProgramSourceId: snapshot.OutgoingId,
-                    TransitionProgress: snapshot.TransitionProgress,
-                    IsTransitioning: snapshot.IsTransitioning,
-                    FadeToBlackAmount: snapshot.FadeToBlackAmount));
+                PublishAudioSyncState(in audioSyncState, audioSyncVersion);
 
                 long gpuStart = Stopwatch.GetTimestamp();
                 try
@@ -2349,7 +2480,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
     }
 
-    private RenderSnapshot AdvanceAndSnapshotState(double deltaSeconds, out string? completedOutgoingId)
+    private RenderSnapshot AdvanceAndSnapshotState(
+        double deltaSeconds,
+        out string? completedOutgoingId,
+        out AudioSwitcherSyncState audioSyncState,
+        out long audioSyncVersion)
     {
         completedOutgoingId = null;
 
@@ -2365,8 +2500,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
                 if (progress >= 1.0)
                 {
-                    completedOutgoingId = _outgoingProgramSource?.Id;
-                    FinishTransitionLocked(swapPreviewWithOutgoing: true);
+                    completedOutgoingId = _transitionFromSource?.Id;
+                    CompleteActiveTransitionLocked();
                 }
             }
 
@@ -2405,13 +2540,18 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             double cycle = (_syncPhaseSeconds / 1.5) % 2.0;
             float syncPos = (float)(cycle <= 1.0 ? cycle : 2.0 - cycle);
 
+            audioSyncState = BuildAudioSyncStateLocked();
+            audioSyncVersion = ++_audioSyncVersion;
+
             return new RenderSnapshot(
                 PreviewId: _previewSource?.Id,
                 ProgramId: _programSource?.Id,
-                OutgoingId: _outgoingProgramSource?.Id,
+                OutgoingId: _transitionFromSource?.Id,
+                TransitionTargetId: _transitionTargetSource?.Id,
                 PreviewKind: _previewSource?.Kind ?? SourceKind.SafeSlate,
                 ProgramKind: _programSource?.Kind ?? SourceKind.SafeSlate,
-                OutgoingKind: _outgoingProgramSource?.Kind,
+                OutgoingKind: _transitionFromSource?.Kind,
+                TransitionTargetKind: _transitionTargetSource?.Kind,
                 TransitionProgress: (float)_transitionProgress,
                 IsTransitioning: _isTransitioning,
                 FadeToBlackAmount: (float)_fadeToBlackAmount,
@@ -2424,16 +2564,70 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
     }
 
-    private void FinishTransitionLocked(bool swapPreviewWithOutgoing)
+    private void CompleteActiveTransitionLocked()
     {
-        if (swapPreviewWithOutgoing && _outgoingProgramSource is not null)
+        var previousProgram = _transitionFromSource;
+        var targetProgram = _transitionTargetSource;
+
+        if (targetProgram is not null)
         {
-            _previewSource = _outgoingProgramSource;
+            _programSource = targetProgram;
         }
 
-        _outgoingProgramSource = null;
+        if (previousProgram is not null)
+        {
+            _previewSource = previousProgram;
+        }
+
+        _transitionFromSource = null;
+        _transitionTargetSource = null;
+        _transitionElapsedSeconds = _transitionDurationSeconds;
         _transitionProgress = 1.0;
         _isTransitioning = false;
+    }
+
+    private AudioSwitcherSyncState BuildAudioSyncStateLocked()
+    {
+        if (_isTransitioning && _transitionFromSource is not null && _transitionTargetSource is not null)
+        {
+            return new AudioSwitcherSyncState(
+                PreviewSourceId: _previewSource?.Id,
+                ProgramSourceId: _transitionTargetSource.Id,
+                OutgoingProgramSourceId: _transitionFromSource.Id,
+                TransitionProgress: _transitionProgress,
+                IsTransitioning: true,
+                FadeToBlackAmount: _fadeToBlackAmount);
+        }
+
+        return new AudioSwitcherSyncState(
+            PreviewSourceId: _previewSource?.Id,
+            ProgramSourceId: _programSource?.Id,
+            OutgoingProgramSourceId: null,
+            TransitionProgress: 1.0,
+            IsTransitioning: false,
+            FadeToBlackAmount: _fadeToBlackAmount);
+    }
+
+    private void PublishAudioSyncState(in AudioSwitcherSyncState state, long version)
+    {
+        lock (_audioSyncPublishLock)
+        {
+            if (version < _lastPublishedAudioSyncVersion)
+            {
+                return;
+            }
+
+            _lastPublishedAudioSyncVersion = version;
+            var handler = SwitcherStateUpdated;
+            if (handler is not null)
+            {
+                handler.Invoke(state);
+            }
+            else
+            {
+                _audioEngine?.UpdateSwitcherState(in state);
+            }
+        }
     }
 
     private void RenderFrameOnGpu(RenderSnapshot s, bool readbackPreviews)
@@ -2450,11 +2644,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         // Carica eventuali nuovi frame video FFmpeg solo per le sorgenti visibili in questo frame
         var pvwTex = ResolveSourceTexture(ctx, s.PreviewId, s.PreviewKind);
 
-        bool blending = s.OutgoingKind.HasValue && s.TransitionProgress < 0.999f;
+        bool blending = s.IsTransitioning &&
+                        s.OutgoingKind.HasValue &&
+                        s.TransitionTargetKind.HasValue &&
+                        s.TransitionProgress < 0.999f;
         string? idA = blending ? s.OutgoingId : s.ProgramId;
         SourceKind kindA = blending ? s.OutgoingKind!.Value : s.ProgramKind;
-        string? idB = s.ProgramId;
-        SourceKind kindB = s.ProgramKind;
+        string? idB = blending ? s.TransitionTargetId : s.ProgramId;
+        SourceKind kindB = blending ? s.TransitionTargetKind!.Value : s.ProgramKind;
 
         var pgmTexA = ResolveSourceTexture(ctx, idA, kindA);
         var pgmTexB = ResolveSourceTexture(ctx, idB, kindB);
@@ -3631,9 +3828,11 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         string? PreviewId,
         string? ProgramId,
         string? OutgoingId,
+        string? TransitionTargetId,
         SourceKind PreviewKind,
         SourceKind ProgramKind,
         SourceKind? OutgoingKind,
+        SourceKind? TransitionTargetKind,
         float TransitionProgress,
         bool IsTransitioning,
         float FadeToBlackAmount,

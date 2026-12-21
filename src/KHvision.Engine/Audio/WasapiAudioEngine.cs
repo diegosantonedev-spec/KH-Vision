@@ -815,8 +815,28 @@ public sealed class WasapiAudioEngine : IAudioEngine
 
     public void UpdateSwitcherState(in AudioSwitcherSyncState state)
     {
-        _previewBusProvider.UpdateSwitcherState(in state);
-        _programBusProvider.UpdateSwitcherState(in state);
+        AudioSwitcherSyncState normalized;
+        if (!state.IsTransitioning ||
+            string.IsNullOrEmpty(state.OutgoingProgramSourceId) ||
+            string.Equals(state.OutgoingProgramSourceId, state.ProgramSourceId, StringComparison.Ordinal))
+        {
+            normalized = state with
+            {
+                OutgoingProgramSourceId = null,
+                TransitionProgress = 1.0,
+                IsTransitioning = false
+            };
+        }
+        else
+        {
+            normalized = state with
+            {
+                TransitionProgress = Math.Clamp(state.TransitionProgress, 0.0, 1.0)
+            };
+        }
+
+        _previewBusProvider.UpdateSwitcherState(in normalized);
+        _programBusProvider.UpdateSwitcherState(in normalized);
     }
 
     public void Start()

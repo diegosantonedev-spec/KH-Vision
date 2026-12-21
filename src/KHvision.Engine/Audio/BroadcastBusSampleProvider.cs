@@ -244,44 +244,58 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
         float targetPrimaryInputGain = ResolveSourceInputGain(primaryId);
         float targetOutgoingInputGain = 1.0f;
 
-        // Rileva CUT istantaneo (cambio sorgente senza crossfade) per applicare micro-rampa 10ms anti-click
-        if (outgoingId is null && !string.Equals(primaryId, _lastPrimarySourceId, StringComparison.Ordinal))
-        {
-            _cutFadeInGain = 0.0f;
-            _currentPrimaryInputGain = targetPrimaryInputGain;
-            _lastPrimarySourceId = primaryId;
-        }
-        else if (outgoingId is not null)
+        bool isCrossfading = outgoingId is not null && !string.Equals(outgoingId, primaryId, StringComparison.Ordinal);
+
+        if (isCrossfading)
         {
             if (!string.Equals(primaryId, _lastPrimarySourceId, StringComparison.Ordinal))
             {
                 _currentPrimaryInputGain = targetPrimaryInputGain;
+                _lastPrimarySourceId = primaryId;
             }
 
-            _lastPrimarySourceId = primaryId;
-            _cutFadeInGain = 1.0f;
-        }
-
-        IAudioSourceFeed primaryFeed = ResolveFeed(primaryId);
-        primaryFeed.ReadSamples(_scratchA, 0, count, EngineSampleRate, toneEnabled);
-
-        bool isCrossfading = outgoingId is not null && !string.Equals(outgoingId, primaryId, StringComparison.Ordinal);
-        if (isCrossfading)
-        {
             targetOutgoingInputGain = ResolveSourceInputGain(outgoingId);
             if (!string.Equals(outgoingId, _lastOutgoingSourceId, StringComparison.Ordinal))
             {
                 _currentOutgoingInputGain = targetOutgoingInputGain;
                 _lastOutgoingSourceId = outgoingId;
+                // All'avvio di un nuovo crossfade aggancia subito il mix al progresso corrente (0.0)
+                // evitando il ramp inverso 1.0 -> 0.0 sul primo blocco audio.
+                _currentCrossfadeMix = targetMix;
             }
 
-            IAudioSourceFeed outgoingFeed = ResolveFeed(outgoingId);
-            outgoingFeed.ReadSamples(_scratchB, 0, count, EngineSampleRate, toneEnabled);
+            _cutFadeInGain = 1.0f;
         }
         else
         {
-            _currentCrossfadeMix = 1.0f;
-            _lastOutgoingSourceId = null;
+            if (_lastOutgoingSourceId is not null)
+            {
+                // Fine crossfade (naturale a 1.0 o CUT immediato a metà FADE): sgancia subito l'uscente
+                // e porta la sorgente entrante a 1.0 dal livello raggiunto con rampa click-free 10ms.
+                _cutFadeInGain = string.Equals(primaryId, _lastPrimarySourceId, StringComparison.Ordinal)
+                    ? Math.Clamp(_currentCrossfadeMix, 0.0f, 1.0f)
+                    : 0.0f;
+                _currentPrimaryInputGain = targetPrimaryInputGain;
+                _lastPrimarySourceId = primaryId;
+                _lastOutgoingSourceId = null;
+                _currentCrossfadeMix = 1.0f;
+            }
+            else if (!string.Equals(primaryId, _lastPrimarySourceId, StringComparison.Ordinal))
+            {
+                // CUT istantaneo da stato stabile: micro-rampa 10ms anti-click
+                _cutFadeInGain = 0.0f;
+                _currentPrimaryInputGain = targetPrimaryInputGain;
+                _lastPrimarySourceId = primaryId;
+            }
+        }
+
+        IAudioSourceFeed primaryFeed = ResolveFeed(primaryId);
+        primaryFeed.ReadSamples(_scratchA, 0, count, EngineSampleRate, toneEnabled);
+
+        if (isCrossfading)
+        {
+            IAudioSourceFeed outgoingFeed = ResolveFeed(outgoingId);
+            outgoingFeed.ReadSamples(_scratchB, 0, count, EngineSampleRate, toneEnabled);
         }
 
         int frames = count / 2;

@@ -183,6 +183,7 @@ button,select{font-family:inherit;touch-action:manipulation}
 .act-big{height:56px;font-size:16px}
 .act-big small{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;font-weight:700;color:#8E95A2;margin-top:2px}
 .act-big.fading{background:#351618;border-color:#EF4444;color:#FFFFFF}
+.act-big.fading:disabled{opacity:.92;background:#351618;border-color:#EF4444;color:#FFFFFF}
 .act-small{height:44px;font-size:11px;padding:0 4px}
 .act-ftb{color:#F59E0B;border-color:#5A4218;background:#1C1914}
 .act-ftb.on{background:#F59E0B;color:#111214;border-color:#FCD34D}
@@ -668,7 +669,7 @@ button,select{font-family:inherit;touch-action:manipulation}
     }
 
     btnCut.disabled = !canCmd;
-    btnFade.disabled = !canCmd;
+    btnFade.disabled = !canCmd || !!st.isTransitioning;
     btnFade.classList.toggle('fading', !!st.isTransitioning);
     fadeMsLbl.textContent = (st.transitionDurationMs || 500) + 'ms';
 

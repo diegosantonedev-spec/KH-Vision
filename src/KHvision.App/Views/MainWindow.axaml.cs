@@ -258,14 +258,21 @@ public partial class MainWindow : Window
         if (e.Key == Key.Space)
         {
             e.Handled = true;
-            _boundViewModel.FadeCommand.Execute(null);
+            if (_boundViewModel.FadeCommand.CanExecute(null))
+            {
+                _boundViewModel.FadeCommand.Execute(null);
+            }
+
             return;
         }
 
         if (e.Key == Key.Enter || e.Key == Key.Return)
         {
             e.Handled = true;
-            _boundViewModel.CutCommand.Execute(null);
+            if (_boundViewModel.CutCommand.CanExecute(null))
+            {
+                _boundViewModel.CutCommand.Execute(null);
+            }
         }
     }
 
