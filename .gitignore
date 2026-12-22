@@ -45,9 +45,3 @@ Desktop.ini
 # File interni di sviluppo (solo locale)
 PROJECT_MEMORY.md
 docs/ROADMAP.mdECT_MEMORY.md docs/ROADMAP.md
-git add .gitignore
-git commit -m "chore(git): ignore internal PROJECT_MEMORY.md and docs/ROADMAP.md"
-
-# File interni di sviluppo (solo locale)
-PROJECT_MEMORY.md
-docs/ROADMAP.md
