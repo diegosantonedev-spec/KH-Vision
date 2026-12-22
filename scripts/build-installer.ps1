@@ -3,13 +3,14 @@
     Compila il pacchetto Release portabile (.zip) e l'installer Windows (.exe tramite Inno Setup 6) per KHvision.
 
 .DESCRIPTION
-    1. Legge <Version> automaticamente da Directory.Build.props (senza mai modificarlo).
+    1. Legge <Version> automaticamente da Directory.Build.props (senza mai modificarlo) e ricava la versione numerica Windows X.Y.Z.W.
     2. Verifica la presenza delle 5 DLL FFmpeg 8.1 LGPL in native/ffmpeg/.
-    3. Esegue dotnet publish self-contained win-x64 in dist/publish/win-x64/.
-    4. Copia native/ffmpeg/*.dll e assets/branding/* nella cartella pubblicata verificando tutti i file essenziali.
-    5. Genera sempre lo zip portabile dist/KHvision-<version>-portable-win-x64.zip.
+    3. Esegue dotnet publish self-contained win-x64 in dist/publish/win-x64/ (staging pulito).
+    4. Copia native/ffmpeg/*.dll e i soli asset brand usati a runtime in dist/publish/win-x64/ verificando tutti i file essenziali.
+    5. Genera sempre lo zip portabile dist/<version>/KHvision-<version>-portable-win-x64.zip.
     6. Cerca automaticamente ISCC.exe (Inno Setup 6): se presente compila installer/KHvision.iss generando
-       dist/KHvision-Setup-<version>-win-x64.exe; altrimenti completa la build portabile e mostra il comando winget.
+       dist/<version>/KHvision-Setup-<version>-win-x64.exe; altrimenti completa la build portabile e mostra il comando winget.
+    7. Genera dist/<version>/SHA256SUMS.txt con gli hash SHA-256 di tutti gli artefatti creati.
 #>
 
 [CmdletBinding()]
@@ -51,9 +52,39 @@ if (-not $versionNode -or [string]::IsNullOrWhiteSpace($versionNode.InnerText)) 
     throw "Impossibile leggere <Version> da Directory.Build.props."
 }
 
+function ConvertTo-WindowsNumericVersion {
+    param(
+        [Parameter(Mandatory)]
+        [string]$SemVer
+    )
+
+    $core = ($SemVer -split '[-+]', 2)[0].Trim()
+    if ($core -notmatch '^\d+(\.\d+){0,3}$') {
+        throw "Formato <Version> non valido per VersionInfoVersion Windows: '$SemVer' (atteso X.Y.Z[-prerelease])."
+    }
+
+    $parts = [System.Collections.Generic.List[int]]::new()
+    foreach ($segment in ($core -split '\.')) {
+        $value = [int]$segment
+        if ($value -lt 0 -or $value -gt 65535) {
+            throw "Componente versione fuori intervallo Windows (0-65535) in '$SemVer': $value"
+        }
+        $parts.Add($value)
+    }
+
+    while ($parts.Count -lt 4) {
+        $parts.Add(0)
+    }
+
+    return ($parts -join '.')
+}
+
 $Version = $versionNode.InnerText.Trim()
+$NumericVersion = ConvertTo-WindowsNumericVersion -SemVer $Version
+$ReleaseDir = Join-Path $DistDir $Version
+
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host " KHvision Build & Packaging Pipeline  |  v$Version (win-x64)" -ForegroundColor Cyan
+Write-Host " KHvision Build & Packaging Pipeline  |  v$Version ($NumericVersion, win-x64)" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 # 2. Verifica le 5 DLL FFmpeg 8.1 LGPL in native/ffmpeg/
@@ -76,16 +107,17 @@ if ($missingDlls.Count -gt 0) {
     exit 1
 }
 
-Write-Host '[1/6] Verifica FFmpeg 8.1 LGPL (5/5 DLL presenti): OK' -ForegroundColor Green
+Write-Host '[1/7] Verifica FFmpeg 8.1 LGPL (5/5 DLL presenti): OK' -ForegroundColor Green
 
 # 3. Pulizia cartella publish + dotnet publish Release self-contained win-x64
 New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
+New-Item -ItemType Directory -Path $ReleaseDir -Force | Out-Null
 if (Test-Path $PublishDir) {
     Remove-Item -Path $PublishDir -Recurse -Force
 }
 New-Item -ItemType Directory -Path $PublishDir -Force | Out-Null
 
-Write-Host '[2/6] Pubblicazione Release self-contained (win-x64)...' -ForegroundColor Cyan
+Write-Host '[2/7] Pubblicazione Release self-contained (win-x64)...' -ForegroundColor Cyan
 & dotnet publish $AppCsproj `
     -c Release `
     -r win-x64 `
@@ -98,8 +130,8 @@ if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish fallito con exit code $LASTEXITCODE."
 }
 
-# 4. Copia native/ffmpeg/*.dll e assets/branding/* nella cartella pubblicata + verifica file essenziali
-Write-Host '[3/6] Copia runtime FFmpeg e asset brand ufficiali...' -ForegroundColor Cyan
+# 4. Copia native/ffmpeg/*.dll e i soli asset brand usati a runtime nella cartella pubblicata + verifica file essenziali
+Write-Host '[3/7] Copia runtime FFmpeg e asset brand essenziali...' -ForegroundColor Cyan
 
 $publishFfmpegDir = Join-Path $PublishDir 'native\ffmpeg'
 New-Item -ItemType Directory -Path $publishFfmpegDir -Force | Out-Null
@@ -107,7 +139,13 @@ Copy-Item -Path (Join-Path $FfmpegSourceDir '*.dll') -Destination $publishFfmpeg
 
 $publishBrandingDir = Join-Path $PublishDir 'assets\branding'
 New-Item -ItemType Directory -Path $publishBrandingDir -Force | Out-Null
-Copy-Item -Path (Join-Path $BrandingSourceDir '*') -Destination $publishBrandingDir -Recurse -Force
+foreach ($asset in $RequiredBrandingFiles) {
+    $sourceAssetPath = Join-Path $BrandingSourceDir $asset
+    if (-not (Test-Path $sourceAssetPath)) {
+        throw "Asset brand essenziale mancante in assets/branding/: $asset"
+    }
+    Copy-Item -Path $sourceAssetPath -Destination (Join-Path $publishBrandingDir $asset) -Force
+}
 
 # Verifica integrità dei file essenziali nella cartella pubblicata
 $essentialFiles = @(
@@ -126,15 +164,15 @@ foreach ($filePath in $essentialFiles) {
     }
 }
 
-Write-Host '[4/6] Verifica file essenziali in dist/publish/win-x64/: OK' -ForegroundColor Green
+Write-Host '[4/7] Verifica file essenziali in dist/publish/win-x64/: OK' -ForegroundColor Green
 
-# 5. Generazione archivio portabile ZIP
-$ZipPath = Join-Path $DistDir "KHvision-$Version-portable-win-x64.zip"
+# 5. Generazione archivio portabile ZIP in dist/<version>/
+$ZipPath = Join-Path $ReleaseDir "KHvision-$Version-portable-win-x64.zip"
 if (Test-Path $ZipPath) {
     Remove-Item -Path $ZipPath -Force
 }
 
-Write-Host "[5/6] Creazione archivio portabile: $(Split-Path $ZipPath -Leaf)..." -ForegroundColor Cyan
+Write-Host "[5/7] Creazione archivio portabile: $(Split-Path $ZipPath -Leaf)..." -ForegroundColor Cyan
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory(
     $PublishDir,
@@ -177,34 +215,32 @@ function Find-InnoSetupCompiler {
     return $null
 }
 
+$GeneratedArtifacts = [System.Collections.Generic.List[string]]::new()
+$GeneratedArtifacts.Add($ZipPath)
+
+$SetupExePath = $null
 $IsccPath = Find-InnoSetupCompiler
 if ($null -ne $IsccPath) {
     if (-not (Test-Path $IssPath)) {
         throw "Script Inno Setup non trovato: $IssPath"
     }
 
-    Write-Host "[6/6] Compilazione installer Windows con Inno Setup 6 ($IsccPath)..." -ForegroundColor Cyan
-    & $IsccPath "/DAppVersion=$Version" $IssPath
+    Write-Host "[6/7] Compilazione installer Windows con Inno Setup 6 ($IsccPath)..." -ForegroundColor Cyan
+    & $IsccPath "/DAppVersion=$Version" "/DAppNumericVersion=$NumericVersion" "/DOutputDir=$ReleaseDir" $IssPath
     if ($LASTEXITCODE -ne 0) {
         throw "ISCC.exe fallito con exit code $LASTEXITCODE."
     }
 
-    $SetupExePath = Join-Path $DistDir "KHvision-Setup-$Version-win-x64.exe"
+    $SetupExePath = Join-Path $ReleaseDir "KHvision-Setup-$Version-win-x64.exe"
     if (-not (Test-Path $SetupExePath)) {
         throw "Installer compilato non trovato nel percorso atteso: $SetupExePath"
     }
 
-    $exeSizeMb = [math]::Round((Get-Item $SetupExePath).Length / 1MB, 2)
-    Write-Host ''
-    Write-Host '============================================================' -ForegroundColor Green
-    Write-Host ' BUILD PACKAGING COMPLETATA CON SUCCESSO' -ForegroundColor Green
-    Write-Host " - Portable ZIP : $ZipPath ($zipSizeMb MB)" -ForegroundColor White
-    Write-Host " - Setup EXE    : $SetupExePath ($exeSizeMb MB)" -ForegroundColor White
-    Write-Host '============================================================' -ForegroundColor Green
+    $GeneratedArtifacts.Add($SetupExePath)
 }
 else {
     Write-Host ''
-    Write-Host '[6/6] Inno Setup 6 (ISCC.exe) non trovato su questo PC.' -ForegroundColor Yellow
+    Write-Host '[6/7] Inno Setup 6 (ISCC.exe) non trovato su questo PC.' -ForegroundColor Yellow
     Write-Host "      La build portabile ZIP e stata completata con successo: $ZipPath ($zipSizeMb MB)" -ForegroundColor Green
     Write-Host ''
     Write-Host '      Per abilitare la generazione automatica del file KHvision-Setup.exe, installa Inno Setup 6:' -ForegroundColor Yellow
@@ -212,3 +248,25 @@ else {
     Write-Host '      e riesegui:' -ForegroundColor Yellow
     Write-Host '          .\scripts\build-installer.ps1' -ForegroundColor White
 }
+
+# 7. Generazione SHA256SUMS.txt in dist/<version>/
+Write-Host '[7/7] Generazione checksum SHA-256 (SHA256SUMS.txt)...' -ForegroundColor Cyan
+$ChecksumPath = Join-Path $ReleaseDir 'SHA256SUMS.txt'
+$checksumLines = [System.Collections.Generic.List[string]]::new()
+foreach ($artifactPath in $GeneratedArtifacts) {
+    $hash = (Get-FileHash -Path $artifactPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $fileName = Split-Path $artifactPath -Leaf
+    $checksumLines.Add("$hash  $fileName")
+}
+[System.IO.File]::WriteAllLines($ChecksumPath, $checksumLines, [System.Text.UTF8Encoding]::new($false))
+
+Write-Host ''
+Write-Host '============================================================' -ForegroundColor Green
+Write-Host " BUILD PACKAGING COMPLETATA CON SUCCESSO (dist/$Version/)" -ForegroundColor Green
+Write-Host " - Portable ZIP : $ZipPath ($zipSizeMb MB)" -ForegroundColor White
+if ($null -ne $SetupExePath) {
+    $exeSizeMb = [math]::Round((Get-Item $SetupExePath).Length / 1MB, 2)
+    Write-Host " - Setup EXE    : $SetupExePath ($exeSizeMb MB)" -ForegroundColor White
+}
+Write-Host " - Checksums    : $ChecksumPath" -ForegroundColor White
+Write-Host '============================================================' -ForegroundColor Green

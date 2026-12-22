@@ -1,15 +1,23 @@
 ; ==============================================================================
 ; KHvision — Script Installer Windows Standard (Inno Setup 6)
 ; Compilazione consigliata tramite: .\scripts\build-installer.ps1
-; Compilazione diretta: ISCC.exe /DAppVersion=0.6.0-beta installer\KHvision.iss
+; Compilazione diretta: ISCC.exe /DAppVersion=0.6.0-beta /DAppNumericVersion=0.6.0.0 installer\KHvision.iss
 ; ==============================================================================
 
 #ifndef AppVersion
   #define AppVersion "0.6.0-beta"
 #endif
 
+#ifndef AppNumericVersion
+  #define AppNumericVersion "0.6.0.0"
+#endif
+
 #ifndef PublishDir
   #define PublishDir "..\dist\publish\win-x64"
+#endif
+
+#ifndef OutputDir
+  #define OutputDir "..\dist\" + AppVersion
 #endif
 
 #define AppName "KHvision"
@@ -24,6 +32,7 @@ AppId={{8F6C2B51-4A1D-4E8B-9D3E-6C91B47A20F1}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
+VersionInfoVersion={#AppNumericVersion}
 AppPublisher={#AppPublisher}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
@@ -49,7 +58,7 @@ UninstallDisplayName={#AppName} {#AppVersion}
 ChangesAssociations=yes
 
 ; Output & compressione moderna
-OutputDir=..\dist
+OutputDir={#OutputDir}
 OutputBaseFilename=KHvision-Setup-{#AppVersion}-win-x64
 Compression=lzma2
 SolidCompression=yes
@@ -65,6 +74,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[InstallDelete]
+Type: files; Name: "{app}\native\ffmpeg\*.dll"
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
