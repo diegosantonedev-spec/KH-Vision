@@ -27,6 +27,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     public const int DefaultCanvasHeight = 1080;
     private const int PreviewWidth = 640;
     private const int PreviewHeight = 360;
+    private const double PreviewReadbackTargetFps = 30.0;
+    private const double PreviewReadbackToleranceSeconds = 0.002;
     private const int DxgiErrorDeviceRemoved = unchecked((int)0x887A0005);
     private const int DxgiErrorDeviceHung = unchecked((int)0x887A0006);
     private const int DxgiErrorDeviceReset = unchecked((int)0x887A0007);
@@ -155,8 +157,9 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     // Telemetria thread-safe
     private EngineTelemetry _telemetry;
 
-    // Thread loop 60fps
+    // Thread loop 50/60fps + High-Resolution Waitable Timer (senza alterare il timer globale di sistema)
     private Thread? _renderThread;
+    private nint _pacingTimerHandle;
     private volatile bool _running;
     private bool _disposed;
 
@@ -222,6 +225,12 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         {
             _pvwStaging[i] = CreateStagingTexture(device, PreviewWidth, PreviewHeight);
             _pgmStaging[i] = CreateStagingTexture(device, PreviewWidth, PreviewHeight);
+        }
+
+        _pacingTimerHandle = CreateHighResWaitableTimer();
+        if (_pacingTimerHandle == nint.Zero)
+        {
+            _logger.Warn("Compositor", "High-Resolution Waitable Timer non disponibile: attivo fallback Thread.Sleep(1) + SpinWait");
         }
 
         _telemetry = new EngineTelemetry(
@@ -2293,12 +2302,16 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     private void RenderLoop()
     {
-        NativeTime.TimeBeginPeriod(1);
         try
         {
             double freq = Stopwatch.Frequency;
             long lastFrameStart = Stopwatch.GetTimestamp();
-            long nextTargetTick = lastFrameStart;
+            long pacingAnchorTick = lastFrameStart;
+            long pacedFrameIndex = 0;
+
+            long previewIntervalTicks = (long)Math.Round(freq / PreviewReadbackTargetFps);
+            long previewToleranceTicks = (long)Math.Round(freq * PreviewReadbackToleranceSeconds);
+            long nextPreviewReadbackTick = lastFrameStart;
 
             long statsWindowStart = lastFrameStart;
             int framesInWindow = 0;
@@ -2310,13 +2323,16 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             while (_running)
             {
                 int currentFpsGen = _fpsChangeGeneration;
-                double targetFrameSeconds = 1.0 / _targetFps;
+                int targetFps = _targetFps;
+                double targetFrameSeconds = 1.0 / targetFps;
 
                 long frameStart = Stopwatch.GetTimestamp();
                 if (currentFpsGen != lastFpsGeneration)
                 {
                     lastFpsGeneration = currentFpsGen;
-                    nextTargetTick = frameStart;
+                    pacingAnchorTick = frameStart;
+                    pacedFrameIndex = 0;
+                    nextPreviewReadbackTick = frameStart;
                     statsWindowStart = frameStart;
                     framesInWindow = 0;
                     workMsAccumulator = 0.0;
@@ -2345,10 +2361,23 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
                 PublishAudioSyncState(in audioSyncState, audioSyncVersion);
 
+                // Cadenza di readback PVW/PGM governata dal tempo reale (Stopwatch) per fluidità identica
+                // sia con OUTPUT LIVE spento (50/60 Hz) sia con OUTPUT LIVE acceso (qualsiasi refresh monitor)
+                bool shouldReadbackPreviews = false;
+                if (frameStart >= nextPreviewReadbackTick - previewToleranceTicks)
+                {
+                    shouldReadbackPreviews = true;
+                    nextPreviewReadbackTick += previewIntervalTicks;
+                    if (nextPreviewReadbackTick < frameStart)
+                    {
+                        nextPreviewReadbackTick = frameStart + previewIntervalTicks;
+                    }
+                }
+
                 long gpuStart = Stopwatch.GetTimestamp();
                 try
                 {
-                    RenderFrameOnGpu(snapshot, readbackPreviews: (frameCounter & 1) == 0);
+                    RenderFrameOnGpu(snapshot, readbackPreviews: shouldReadbackPreviews);
                 }
                 catch (Exception ex)
                 {
@@ -2395,12 +2424,15 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
                 if (!outputActive)
                 {
-                    long stepTicks = (long)(targetFrameSeconds * freq);
-                    nextTargetTick += stepTicks;
+                    long stepTicks = (long)Math.Round(freq / targetFps);
+                    pacedFrameIndex++;
+                    long nextTargetTick = pacingAnchorTick + (long)Math.Round(pacedFrameIndex * (freq / targetFps));
 
                     long now = Stopwatch.GetTimestamp();
                     if (nextTargetTick < now - stepTicks)
                     {
+                        pacingAnchorTick = now;
+                        pacedFrameIndex = 0;
                         nextTargetTick = now;
                     }
 
@@ -2408,7 +2440,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 }
                 else
                 {
-                    nextTargetTick = Stopwatch.GetTimestamp();
+                    pacingAnchorTick = Stopwatch.GetTimestamp();
+                    pacedFrameIndex = 0;
                 }
             }
         }
@@ -2418,7 +2451,6 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             ProcessPendingSourceDisposals();
             _disposalsDrainedEvent.Set();
             _detachCompletedEvent.Set();
-            NativeTime.TimeEndPeriod(1);
         }
     }
 
@@ -2458,9 +2490,15 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         _disposalsDrainedEvent.Set();
     }
 
-    private static void WaitUntilTick(long targetTick, double freq)
+    private void WaitUntilTick(long targetTick, double freq)
     {
-        while (true)
+        const double HighResWaitThresholdMs = 1.2;
+        const double HighResSpinMarginMs = 0.75;
+        const double FallbackSleepThresholdMs = 2.2;
+
+        nint timerHandle = Volatile.Read(ref _pacingTimerHandle);
+
+        while (_running)
         {
             long now = Stopwatch.GetTimestamp();
             double remainingMs = ((targetTick - now) / freq) * 1000.0;
@@ -2469,14 +2507,51 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 break;
             }
 
-            if (remainingMs > 2.2)
+            if (timerHandle != nint.Zero)
+            {
+                if (remainingMs > HighResWaitThresholdMs)
+                {
+                    double sleepMs = remainingMs - HighResSpinMarginMs;
+                    long dueTime100Ns = -(long)(sleepMs * 10_000.0);
+                    if (dueTime100Ns < 0 &&
+                        NativeTime.SetWaitableTimer(timerHandle, ref dueTime100Ns, 0, nint.Zero, nint.Zero, false))
+                    {
+                        uint waitTimeoutMs = (uint)Math.Clamp((int)Math.Ceiling(sleepMs) + 50, 10, 500);
+                        _ = NativeTime.WaitForSingleObject(timerHandle, waitTimeoutMs);
+                        continue;
+                    }
+
+                    if (remainingMs > FallbackSleepThresholdMs)
+                    {
+                        Thread.Sleep(1);
+                        continue;
+                    }
+                }
+            }
+            else if (remainingMs > FallbackSleepThresholdMs)
             {
                 Thread.Sleep(1);
+                continue;
             }
-            else
-            {
-                Thread.SpinWait(40);
-            }
+
+            Thread.SpinWait(40);
+        }
+    }
+
+    private static nint CreateHighResWaitableTimer()
+    {
+        try
+        {
+            nint handle = NativeTime.CreateWaitableTimerEx(
+                nint.Zero,
+                null,
+                NativeTime.CreateWaitableTimerHighResolution,
+                NativeTime.TimerAllAccess);
+            return handle == new nint(-1) ? nint.Zero : handle;
+        }
+        catch
+        {
+            return nint.Zero;
         }
     }
 
@@ -2797,11 +2872,15 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         }
 
         // 4. Presentazione Zero-Copy sulla OutputWindow SwapChain (se agganciata e non in fase di detach)
-        if (_outputBackBufferRtv is not null &&
+        bool hasActiveSwapChainTarget =
+            _outputSwapChain is not null &&
+            _outputBackBufferRtv is not null &&
             !_detachRequested &&
             _activeSwapChainGeneration == _outputLifecycleGeneration &&
             _outputWidth > 0 &&
-            _outputHeight > 0)
+            _outputHeight > 0;
+
+        if (hasActiveSwapChainTarget)
         {
             ComputeAspectFitRect(_canvasWidth, _canvasHeight, _outputWidth, _outputHeight, out float left, out float top, out float w, out float h);
 
@@ -2816,7 +2895,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
                 ContentHeight = h
             };
 
-            DrawPresentPass(ctx, _outputBackBufferRtv, _outputWidth, _outputHeight, _pgmSrv, in presentParams);
+            DrawPresentPass(ctx, _outputBackBufferRtv!, _outputWidth, _outputHeight, _pgmSrv, in presentParams);
         }
 
         ctx.PSSetShaderResource(0, null!);
@@ -2824,6 +2903,14 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetShaderResource(2, null!);
         ctx.PSSetShaderResource(3, null!);
         ctx.PSSetShaderResource(4, null!);
+
+        // 5. Quando OUTPUT LIVE è spento (_outputSwapChain == null / nessun Present imminente),
+        //    sottometti subito il command buffer alla GPU (inclusi PVW/PGM e CopyResource su staging)
+        //    così Map(MapFlags.DoNotWait) sul tick successivo trova la staging pronta senza saltare fotogrammi.
+        if (!hasActiveSwapChainTarget)
+        {
+            ctx.Flush();
+        }
     }
 
     private void UpdateActiveWgcSourcesOnGpuThread(ID3D11DeviceContext ctx)
@@ -3805,6 +3892,13 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
         _disposalsDrainedEvent.Dispose();
         _detachCompletedEvent.Dispose();
+
+        nint pacingTimer = Interlocked.Exchange(ref _pacingTimerHandle, nint.Zero);
+        if (pacingTimer != nint.Zero)
+        {
+            NativeTime.CloseHandle(pacingTimer);
+        }
+
         _currentProcess.Dispose();
         _deviceManager.Dispose();
         _logger.Info("Compositor", "Compositor D3D11 chiuso e risorse GPU rilasciate");
@@ -3920,10 +4014,31 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
 
     private static class NativeTime
     {
-        [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
-        public static extern uint TimeBeginPeriod(uint uPeriod);
+        public const uint CreateWaitableTimerHighResolution = 0x00000002;
+        public const uint TimerAllAccess = 0x001F0003;
 
-        [DllImport("winmm.dll", EntryPoint = "timeEndPeriod")]
-        public static extern uint TimeEndPeriod(uint uPeriod);
+        [DllImport("kernel32.dll", EntryPoint = "CreateWaitableTimerExW", SetLastError = true, CharSet = CharSet.Unicode)]
+        public static extern nint CreateWaitableTimerEx(
+            nint lpTimerAttributes,
+            string? lpTimerName,
+            uint dwFlags,
+            uint dwDesiredAccess);
+
+        [DllImport("kernel32.dll", EntryPoint = "SetWaitableTimer", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetWaitableTimer(
+            nint hTimer,
+            ref long pDueTime,
+            int lPeriod,
+            nint pfnCompletionRoutine,
+            nint lpArgToCompletionRoutine,
+            [MarshalAs(UnmanagedType.Bool)] bool fResume);
+
+        [DllImport("kernel32.dll", EntryPoint = "WaitForSingleObject", SetLastError = true)]
+        public static extern uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
+
+        [DllImport("kernel32.dll", EntryPoint = "CloseHandle", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool CloseHandle(nint hObject);
     }
 }
