@@ -1469,6 +1469,96 @@
     <Setter Property="Foreground" Value="#86EFAC" />
   </Style>
 
+  <!-- Persistent Update Notification Badge (Top Bar: Amber optional / Red mandatory) -->
+  <Style Selector="Button.bc-update-badge">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Padding" Value="9,0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-update-badge:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#493312" />
+    <Setter Property="BorderBrush" Value="#FBBF24" />
+    <Setter Property="Foreground" Value="#FDE68A" />
+  </Style>
+  <Style Selector="Button.bc-update-badge.is-mandatory">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+    <Setter Property="Foreground" Value="#FCA5A5" />
+  </Style>
+  <Style Selector="Button.bc-update-badge.is-mandatory:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBrush}" />
+    <Setter Property="BorderBrush" Value="#FCA5A5" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- Discreet Active Notices Badge (Top Bar) -->
+  <Style Selector="Button.bc-notice-badge">
+    <Setter Property="Background" Value="#13233A" />
+    <Setter Property="Foreground" Value="#93C5FD" />
+    <Setter Property="BorderBrush" Value="#3B82F6" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-notice-badge:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#1B3252" />
+    <Setter Property="BorderBrush" Value="#60A5FA" />
+    <Setter Property="Foreground" Value="#DBEAFE" />
+  </Style>
+  <Style Selector="Button.bc-notice-badge.is-warning">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Button.bc-notice-badge.is-critical">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+    <Setter Property="Foreground" Value="#FCA5A5" />
+  </Style>
+
+  <!-- Amber Warning Action Button (Emergency Live Confirmation) -->
+  <Style Selector="Button.bc-btn-warning">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-btn-warning:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderBrush" Value="#FCD34D" />
+    <Setter Property="Foreground" Value="#111214" />
+  </Style>
+
+  <!-- Discreet Subtle Link Button (e.g. Emergency Bypass) -->
+  <Style Selector="Button.bc-subtle-link">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="6,2" />
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-subtle-link:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+
   <!-- Vertical Broadcast Audio Fader Slider -->
   <Style Selector="Slider.bc-fader:vertical">
     <Setter Property="MinWidth" Value="30" />

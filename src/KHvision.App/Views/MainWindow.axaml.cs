@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using KHvision.App.ViewModels;
 using KHvision.Core.Models;
+using KHvision.Core.Updates;
 
 namespace KHvision.App.Views;
 
@@ -57,6 +58,8 @@ public partial class MainWindow : Window
     private string? _pendingStartupProjectPath;
     private bool _isHandlingProjectAction;
     private bool _allowCloseAfterDirtyCheck;
+    private bool _isWindowClosed;
+    private bool _isShowingUpdateOrNoticeDialog;
 
     public MainWindow()
     {
@@ -105,6 +108,8 @@ public partial class MainWindow : Window
             _boundViewModel.OpenKhTimerRequested -= OnOpenKhTimerRequested;
             _boundViewModel.OpenWebRemoteRequested -= OnOpenWebRemoteRequested;
             _boundViewModel.PickDskLogoRequested -= OnPickDskLogoRequested;
+            _boundViewModel.OpenUpdateDialogRequested -= OnOpenUpdateDialogRequested;
+            _boundViewModel.OpenNoticesDialogRequested -= OnOpenNoticesDialogRequested;
         }
 
         _boundViewModel = DataContext as MainWindowViewModel;
@@ -131,6 +136,8 @@ public partial class MainWindow : Window
             _boundViewModel.OpenKhTimerRequested += OnOpenKhTimerRequested;
             _boundViewModel.OpenWebRemoteRequested += OnOpenWebRemoteRequested;
             _boundViewModel.PickDskLogoRequested += OnPickDskLogoRequested;
+            _boundViewModel.OpenUpdateDialogRequested += OnOpenUpdateDialogRequested;
+            _boundViewModel.OpenNoticesDialogRequested += OnOpenNoticesDialogRequested;
         }
     }
 
@@ -156,6 +163,115 @@ public partial class MainWindow : Window
             Dispatcher.UIThread.Post(
                 () => _ = OpenProjectFromFilePathAsync(startupPath, confirmUnsaved: false),
                 DispatcherPriority.Background);
+        }
+
+        // Controllo aggiornamenti & avvisi una sola volta all'avvio in background (zero polling durante la diretta)
+        if (_boundViewModel?.CheckUpdatesOnStartup == true)
+        {
+            Dispatcher.UIThread.Post(
+                () => _ = RunStartupUpdateCheckAsync(),
+                DispatcherPriority.Background);
+        }
+    }
+
+    private async Task RunStartupUpdateCheckAsync()
+    {
+        if (_boundViewModel is null || _isWindowClosed)
+        {
+            return;
+        }
+
+        UpdateCheckResult? result = await _boundViewModel.CheckForUpdatesAsync(isManual: false);
+        if (_isWindowClosed || _boundViewModel is null || result is null || !result.Succeeded)
+        {
+            return;
+        }
+
+        if (_isShowingUpdateOrNoticeDialog)
+        {
+            return;
+        }
+
+        _isShowingUpdateOrNoticeDialog = true;
+        try
+        {
+            if (result.IsUpdateAvailable)
+            {
+                bool shouldCloseApp = await ShowUpdateDialogCoreAsync(result);
+                if (shouldCloseApp)
+                {
+                    _allowCloseAfterDirtyCheck = true;
+                    Close();
+                    return;
+                }
+            }
+
+            if (!_isWindowClosed && _boundViewModel.ActiveNotices.Count > 0)
+            {
+                await ShowNoticesDialogCoreAsync(_boundViewModel.ActiveNotices);
+            }
+        }
+        finally
+        {
+            _isShowingUpdateOrNoticeDialog = false;
+        }
+    }
+
+    private async void OnOpenUpdateDialogRequested(UpdateCheckResult result)
+    {
+        if (_boundViewModel is null || _isWindowClosed || _isShowingUpdateOrNoticeDialog)
+        {
+            return;
+        }
+
+        _isShowingUpdateOrNoticeDialog = true;
+        try
+        {
+            bool shouldCloseApp = await ShowUpdateDialogCoreAsync(result);
+            if (shouldCloseApp)
+            {
+                _allowCloseAfterDirtyCheck = true;
+                Close();
+            }
+        }
+        finally
+        {
+            _isShowingUpdateOrNoticeDialog = false;
+        }
+    }
+
+    private async void OnOpenNoticesDialogRequested(IReadOnlyList<RemoteNotice> notices)
+    {
+        if (_boundViewModel is null || _isWindowClosed || _isShowingUpdateOrNoticeDialog || notices.Count == 0)
+        {
+            return;
+        }
+
+        _isShowingUpdateOrNoticeDialog = true;
+        try
+        {
+            await ShowNoticesDialogCoreAsync(notices);
+        }
+        finally
+        {
+            _isShowingUpdateOrNoticeDialog = false;
+        }
+    }
+
+    private async Task<bool> ShowUpdateDialogCoreAsync(UpdateCheckResult result)
+    {
+        var dialog = new UpdateNotificationDialog(result);
+        UpdateDialogOutcome outcome = await dialog.ShowDialog<UpdateDialogOutcome>(this);
+        return outcome == UpdateDialogOutcome.CloseApplication;
+    }
+
+    private async Task ShowNoticesDialogCoreAsync(IReadOnlyList<RemoteNotice> notices)
+    {
+        var dialog = new StartupNoticesDialog(notices);
+        IReadOnlyList<string>? dismissedIds = await dialog.ShowDialog<IReadOnlyList<string>?>(this);
+        if (dismissedIds is not null && dismissedIds.Count > 0)
+        {
+            _boundViewModel?.DismissNotices(dismissedIds);
         }
     }
 
@@ -1144,6 +1260,7 @@ public partial class MainWindow : Window
 
     private void OnMainWindowClosed(object? sender, EventArgs e)
     {
+        _isWindowClosed = true;
         _monitorWatchdogTimer.Stop();
         _monitorWatchdogTimer.Tick -= OnMonitorWatchdogTick;
 

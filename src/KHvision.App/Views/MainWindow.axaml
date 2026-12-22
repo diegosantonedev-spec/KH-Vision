@@ -159,6 +159,40 @@
                        FontWeight="Bold"
                        VerticalAlignment="Center" />
           </Button>
+
+          <!-- Badge Persistente Aggiornamento (Ambra opzionale / Rosso obbligatorio) -->
+          <Button Classes="bc-update-badge"
+                  Classes.is-mandatory="{Binding IsMandatoryUpdate}"
+                  IsVisible="{Binding IsUpdateAvailable}"
+                  ToolTip.Tip="{Binding UpdateBadgeTooltip}"
+                  Command="{Binding RequestOpenUpdateDialogCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Border Width="6"
+                      Height="6"
+                      CornerRadius="3"
+                      Background="{Binding $parent[Button].Foreground}"
+                      VerticalAlignment="Center" />
+              <TextBlock Text="{Binding UpdateBadgeLabel}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <!-- Badge Discreto Avvisi Operativi Attivi -->
+          <Button Classes="bc-notice-badge"
+                  Classes.is-warning="{Binding HasWarningActiveNotice}"
+                  Classes.is-critical="{Binding HasCriticalActiveNotice}"
+                  IsVisible="{Binding HasActiveNotices}"
+                  ToolTip.Tip="Clicca per rileggere gli avvisi operativi attivi"
+                  Command="{Binding RequestOpenNoticesDialogCommand}">
+            <TextBlock Text="{Binding ActiveNoticesBadgeLabel}"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="10"
+                       FontWeight="Bold"
+                       VerticalAlignment="Center" />
+          </Button>
         </StackPanel>
 
         <!-- DESTRA (ZONA CRITICA): IMPOSTAZIONI | SAFE LOCK | PALCO | OUTPUT LIVE -->

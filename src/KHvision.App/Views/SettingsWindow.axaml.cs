@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using KHvision.App.ViewModels;
 using KHvision.Core.Models;
+using KHvision.Core.Updates;
 
 namespace KHvision.App.Views;
 
@@ -254,7 +255,9 @@ public partial class SettingsWindow : Window
             // Tab 4: Web Remote & Tally
             SyncWebRemoteControlsFromViewModel();
 
-            // Tab 5: Generale
+            // Tab 5: Generale & Aggiornamenti
+            CheckUpdatesOnStartupSwitch.IsChecked = settings.CheckUpdatesOnStartup;
+            IncludeBetaUpdatesSwitch.IsChecked = settings.IncludeBetaUpdates;
             ConfirmOnCloseCheckBox.IsChecked = settings.General.ConfirmOnCloseIfDirty;
             DefaultProjectsFolderTextBox.Text = settings.General.DefaultProjectsFolder ?? string.Empty;
 
@@ -314,7 +317,9 @@ public partial class SettingsWindow : Window
         KhTimerUrl: StripPairingTokenForStorage(KhTimerUrlTextBox.Text?.Trim() ?? string.Empty),
         ShowKhTimerOnProgram: ShowKhTimerOnProgramSwitch.IsChecked == true,
         ConfirmOnClose: ConfirmOnCloseCheckBox.IsChecked == true,
-        DefaultProjectsFolder: (DefaultProjectsFolderTextBox.Text ?? string.Empty).Trim());
+        DefaultProjectsFolder: (DefaultProjectsFolderTextBox.Text ?? string.Empty).Trim(),
+        CheckUpdatesOnStartup: CheckUpdatesOnStartupSwitch.IsChecked == true,
+        IncludeBetaUpdates: IncludeBetaUpdatesSwitch.IsChecked == true);
 
     private void EvaluateUnsavedChanges()
     {
@@ -677,6 +682,98 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private async void OnCheckUpdatesNowClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        CheckUpdatesNowBtn.IsEnabled = false;
+        CheckUpdatesNowBtn.Content = "VERIFICA IN CORSO...";
+        SetFooterFeedback("Controllo aggiornamenti in corso...", isAccent: false);
+
+        try
+        {
+            bool includeBeta = IncludeBetaUpdatesSwitch.IsChecked == true;
+            UpdateCheckResult? result = await _viewModel.CheckForUpdatesAsync(
+                isManual: true,
+                includeBetaOverride: includeBeta,
+                ct: _bgRefreshCts?.Token ?? default);
+
+            if (!IsVisible || result is null)
+            {
+                return;
+            }
+
+            if (!result.Succeeded)
+            {
+                SetFooterFeedback(result.ErrorMessage ?? "Controllo aggiornamenti non riuscito.", isAccent: false);
+                return;
+            }
+
+            if (result.IsUpdateAvailable)
+            {
+                SetFooterFeedback(
+                    result.IsMandatoryUpdate
+                        ? $"Aggiornamento obbligatorio richiesto: v{result.TargetVersion}."
+                        : $"Nuova versione disponibile: v{result.TargetVersion}.",
+                    isAccent: !result.IsMandatoryUpdate);
+
+                await ShowUpdateDialogFromSettingsAsync(result);
+            }
+            else
+            {
+                SetFooterFeedback($"✓ KHvision è aggiornato ({_viewModel.AppVersionBadge}).", isAccent: true);
+            }
+        }
+        finally
+        {
+            if (CheckUpdatesNowBtn is not null)
+            {
+                CheckUpdatesNowBtn.IsEnabled = true;
+                CheckUpdatesNowBtn.Content = "VERIFICA AGGIORNAMENTI ORA";
+            }
+        }
+    }
+
+    private async void OnOpenUpdateDetailsClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel?.LatestUpdateResult is null || !_viewModel.LatestUpdateResult.IsUpdateAvailable)
+        {
+            return;
+        }
+
+        await ShowUpdateDialogFromSettingsAsync(_viewModel.LatestUpdateResult);
+    }
+
+    private async void OnOpenActiveNoticesClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null || _viewModel.ActiveNotices.Count == 0)
+        {
+            return;
+        }
+
+        var dialog = new StartupNoticesDialog(_viewModel.ActiveNotices);
+        IReadOnlyList<string>? dismissedIds = await dialog.ShowDialog<IReadOnlyList<string>?>(this);
+        if (dismissedIds is not null && dismissedIds.Count > 0)
+        {
+            _viewModel.DismissNotices(dismissedIds);
+        }
+    }
+
+    private async Task ShowUpdateDialogFromSettingsAsync(UpdateCheckResult result)
+    {
+        var dialog = new UpdateNotificationDialog(result);
+        UpdateDialogOutcome outcome = await dialog.ShowDialog<UpdateDialogOutcome>(this);
+        if (outcome == UpdateDialogOutcome.CloseApplication)
+        {
+            Window? ownerWindow = Owner as Window;
+            Close();
+            ownerWindow?.Close();
+        }
+    }
+
     private async void OnBrowseProjectsFolderClick(object? sender, RoutedEventArgs e)
     {
         if (StorageProvider is null)
@@ -770,7 +867,10 @@ public partial class SettingsWindow : Window
                     : _viewModel.WebRemotePort,
                 AllowRemoteCommands = WebRemoteAllowCommandsCheckBox.IsChecked == true,
                 IncludePipInTally = WebRemoteIncludePipCheckBox.IsChecked == true
-            }
+            },
+            CheckUpdatesOnStartup = CheckUpdatesOnStartupSwitch.IsChecked == true,
+            IncludeBetaUpdates = IncludeBetaUpdatesSwitch.IsChecked == true,
+            DismissedNoticeIds = new List<string>(_viewModel.GetCurrentAppSettings().DismissedNoticeIds)
         };
 
         bool restartNeeded = _viewModel.ApplyAppSettings(next, applyDefaultAudioDevicesNow: true);
@@ -863,5 +963,7 @@ public partial class SettingsWindow : Window
         string KhTimerUrl,
         bool ShowKhTimerOnProgram,
         bool ConfirmOnClose,
-        string DefaultProjectsFolder);
+        string DefaultProjectsFolder,
+        bool CheckUpdatesOnStartup,
+        bool IncludeBetaUpdates);
 }

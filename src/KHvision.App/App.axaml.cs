@@ -11,6 +11,7 @@ using KHvision.Engine.Network;
 using KHvision.Engine.Projects;
 using KHvision.Engine.Settings;
 using KHvision.Engine.Timers;
+using KHvision.Engine.Updates;
 using KHvision.Engine.Video;
 
 namespace KHvision.App;
@@ -57,6 +58,7 @@ public partial class App : Application
             var projectService = new JsonProjectService(_logger);
             var khTimerConnector = new HttpKhTimerConnector(_logger);
             var webRemoteServer = new LanWebRemoteServer(_logger);
+            var updateCheckService = new NpointUpdateCheckService(_logger);
 
             var mainViewModel = new MainWindowViewModel(
                 sourceProvider,
@@ -66,6 +68,7 @@ public partial class App : Application
                 khTimerConnector,
                 webRemoteServer,
                 settingsService,
+                updateCheckService,
                 appSettings,
                 _logger);
 

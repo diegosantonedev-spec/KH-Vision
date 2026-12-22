@@ -1,0 +1,250 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="using:KHvision.App"
+        x:Class="KHvision.App.Views.UpdateNotificationDialog"
+        Title="KHvision — Aggiornamento Disponibile"
+        Icon="{x:Static app:BrandAssetCache.AppWindowIcon}"
+        Width="540"
+        MinHeight="350"
+        MaxHeight="580"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgMainBrush}">
+
+  <Grid RowDefinitions="40,*,Auto">
+
+    <!-- Header Dark Matte -->
+    <Border Grid.Row="0"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="14,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Image Source="{x:Static app:BrandAssetCache.LogoWhiteBitmap}"
+                 Height="15"
+                 Stretch="Uniform"
+                 VerticalAlignment="Center" />
+          <Border Width="1" Height="14" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
+          <Border x:Name="HeaderAccentDot"
+                  Width="7"
+                  Height="7"
+                  CornerRadius="4"
+                  Background="{StaticResource WarningAmberBrush}"
+                  VerticalAlignment="Center" />
+          <TextBlock x:Name="HeaderTitleText"
+                     Text="AGGIORNAMENTO DISPONIBILE"
+                     FontSize="11.5"
+                     FontWeight="Bold"
+                     LetterSpacing="0.7"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+
+        <Border x:Name="ChannelBadgeBorder"
+                Grid.Column="1"
+                Background="{StaticResource BgSurfaceBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="8,2"
+                VerticalAlignment="Center">
+          <TextBlock x:Name="ChannelBadgeText"
+                     Text="STABILE"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="9.5"
+                     FontWeight="Bold"
+                     LetterSpacing="0.6"
+                     Foreground="{StaticResource TextPrimaryBrush}" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- Corpo -->
+    <StackPanel Grid.Row="1" Margin="16,14" Spacing="12">
+
+      <!-- Banner rosso obbligatorio (solo quando CurrentVersion < MinVersion) -->
+      <Border x:Name="MandatoryBannerBorder"
+              IsVisible="False"
+              Background="{StaticResource ProgramRedBgBrush}"
+              BorderBrush="{StaticResource ProgramRedBrush}"
+              BorderThickness="1"
+              CornerRadius="2"
+              Padding="12,10">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Aggiornamento obbligatorio richiesto"
+                     FontSize="12.5"
+                     FontWeight="Bold"
+                     Foreground="#FCA5A5" />
+          <TextBlock x:Name="MandatoryReasonText"
+                     FontSize="11"
+                     Foreground="#FECACA"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <!-- Barra confronto versione -->
+      <Border Background="{StaticResource BgPanelBrush}"
+              BorderBrush="{StaticResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="2"
+              Padding="12,10">
+        <Grid ColumnDefinitions="*,Auto,*">
+          <StackPanel Grid.Column="0" Spacing="2">
+            <TextBlock Text="VERSIONE ATTUALE"
+                       FontSize="9.5"
+                       FontWeight="Bold"
+                       LetterSpacing="0.7"
+                       Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBlock x:Name="CurrentVersionText"
+                       Text="v0.6.0-beta"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="14"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+          </StackPanel>
+
+          <TextBlock Grid.Column="1"
+                     Text="→"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="16"
+                     FontWeight="Bold"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     VerticalAlignment="Center"
+                     Margin="14,0" />
+
+          <StackPanel Grid.Column="2" Spacing="2">
+            <TextBlock Text="NUOVA VERSIONE"
+                       FontSize="9.5"
+                       FontWeight="Bold"
+                       LetterSpacing="0.7"
+                       Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBlock x:Name="TargetVersionText"
+                       Text="v0.7.0"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="14"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource PreviewGreenBrush}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Changelog -->
+      <Border Background="{StaticResource BgPanelBrush}"
+              BorderBrush="{StaticResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="2"
+              Padding="12,10">
+        <StackPanel Spacing="7">
+          <TextBlock Text="NOVITÀ E CORREZIONI"
+                     FontSize="9.5"
+                     FontWeight="Bold"
+                     LetterSpacing="0.7"
+                     Foreground="{StaticResource TextSecondaryBrush}" />
+
+          <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="ChangelogItemsPanel" Spacing="5" />
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+
+      <!-- Feedback apertura browser (discreto) -->
+      <TextBlock x:Name="ActionFeedbackText"
+                 IsVisible="False"
+                 FontSize="10.5"
+                 FontWeight="SemiBold"
+                 Foreground="{StaticResource PreviewGreenBrush}"
+                 TextWrapping="Wrap" />
+
+      <!-- Conferma esplicita avvio emergenza live (visibile solo dopo 1° click intenzionale) -->
+      <Border x:Name="EmergencyConfirmBorder"
+              IsVisible="False"
+              Background="{StaticResource WarningAmberBgBrush}"
+              BorderBrush="{StaticResource WarningAmberBrush}"
+              BorderThickness="1"
+              CornerRadius="2"
+              Padding="10,8">
+        <Grid ColumnDefinitions="*,Auto,6,Auto">
+          <TextBlock Grid.Column="0"
+                     Text="Modalità emergenza: usa solo se stai per avviare una diretta. Aggiorna appena possibile."
+                     FontSize="10.5"
+                     Foreground="#FDE68A"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center"
+                     Margin="0,0,10,0" />
+          <Button Grid.Column="1"
+                  Classes="bc-btn"
+                  Height="26"
+                  Padding="9,0"
+                  FontSize="10"
+                  Content="Annulla"
+                  Click="OnCancelEmergencyClick" />
+          <Button Grid.Column="3"
+                  Classes="bc-btn-warning"
+                  Height="26"
+                  Padding="10,0"
+                  FontSize="10"
+                  Content="CONFERMA AVVIO"
+                  Click="OnConfirmEmergencyClick" />
+        </Grid>
+      </Border>
+    </StackPanel>
+
+    <!-- Footer azioni -->
+    <Border Grid.Row="2"
+            Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="14,10">
+      <StackPanel Spacing="8">
+        <!-- Riga pulsanti principali -->
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <!-- Caso opzionale: PIÙ TARDI -->
+          <Button x:Name="LaterBtn"
+                  Grid.Column="0"
+                  Classes="bc-btn"
+                  Height="32"
+                  MinWidth="112"
+                  FontSize="11"
+                  Content="PIÙ TARDI"
+                  IsCancel="True"
+                  Click="OnLaterClick" />
+
+          <!-- Caso obbligatorio: CHIUDI KHVISION -->
+          <Button x:Name="CloseAppBtn"
+                  Grid.Column="0"
+                  IsVisible="False"
+                  Classes="bc-btn"
+                  Height="32"
+                  MinWidth="144"
+                  FontSize="11"
+                  Content="CHIUDI KHVISION"
+                  Click="OnCloseAppClick" />
+
+          <!-- Pulsante primario: SCARICA AGGIORNAMENTO -->
+          <Button x:Name="DownloadBtn"
+                  Grid.Column="2"
+                  Classes="bc-btn-confirm"
+                  Height="32"
+                  MinWidth="188"
+                  Padding="14,0"
+                  FontSize="11"
+                  FontWeight="Bold"
+                  Content="SCARICA AGGIORNAMENTO"
+                  IsDefault="True"
+                  Click="OnDownloadClick" />
+        </Grid>
+
+        <!-- Link discreto emergenza live (visibile solo nel caso obbligatorio) -->
+        <Button x:Name="EmergencyBypassLinkBtn"
+                IsVisible="False"
+                Classes="bc-subtle-link"
+                HorizontalAlignment="Center"
+                Content="Avvia comunque (emergenza live)"
+                Click="OnEmergencyBypassClick" />
+      </StackPanel>
+    </Border>
+
+  </Grid>
+</Window>

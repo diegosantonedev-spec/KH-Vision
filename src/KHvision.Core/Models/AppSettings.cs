@@ -17,6 +17,22 @@ public sealed class AppSettings
     public StageMonitorConfig StageMonitor { get; set; } = new();
     public WebRemoteSettings WebRemote { get; set; } = new();
 
+    /// <summary>
+    /// Esegue una sola verifica silenziosa in background all'avvio di KHvision (default: true).
+    /// </summary>
+    public bool CheckUpdatesOnStartup { get; set; } = true;
+
+    /// <summary>
+    /// Include gli aggiornamenti del canale Beta opzionale (default: false).
+    /// Le versioni Beta imposte da min_version restano comunque obbligatorie.
+    /// </summary>
+    public bool IncludeBetaUpdates { get; set; }
+
+    /// <summary>
+    /// Identificativi degli avvisi operativi con show_once == true già chiusi dall'operatore.
+    /// </summary>
+    public List<string> DismissedNoticeIds { get; set; } = [];
+
     public static AppSettings CreateDefault() => new();
 
     public AppSettings Normalize()
@@ -54,6 +70,27 @@ public sealed class AppSettings
             ? null
             : General.DefaultProjectsFolder.Trim();
 
+        DismissedNoticeIds ??= [];
+        if (DismissedNoticeIds.Count > 0)
+        {
+            var unique = new List<string>(Math.Min(DismissedNoticeIds.Count, 200));
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string rawId in DismissedNoticeIds)
+            {
+                string trimmed = (rawId ?? string.Empty).Trim();
+                if (!string.IsNullOrEmpty(trimmed) && seen.Add(trimmed))
+                {
+                    unique.Add(trimmed);
+                    if (unique.Count >= 200)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            DismissedNoticeIds = unique;
+        }
+
         return this;
     }
 
@@ -84,7 +121,10 @@ public sealed class AppSettings
             DefaultProjectsFolder = General.DefaultProjectsFolder
         },
         StageMonitor = StageMonitor.Clone(),
-        WebRemote = WebRemote.Clone()
+        WebRemote = WebRemote.Clone(),
+        CheckUpdatesOnStartup = CheckUpdatesOnStartup,
+        IncludeBetaUpdates = IncludeBetaUpdates,
+        DismissedNoticeIds = DismissedNoticeIds is null ? [] : new List<string>(DismissedNoticeIds)
     };
 
     public static (int Width, int Height) ParseCanvasPreset(string? preset) =>

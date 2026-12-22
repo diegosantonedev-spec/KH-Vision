@@ -831,6 +831,92 @@
         <!-- =============================================================== -->
         <StackPanel x:Name="GeneralTabPanel" Spacing="10" IsVisible="False">
 
+          <!-- Aggiornamenti & Avvisi Operativi -->
+          <Border Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="12,10">
+            <StackPanel Spacing="9">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0"
+                           Text="AGGIORNAMENTI E AVVISI"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           LetterSpacing="0.7"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <Border Grid.Column="1"
+                        Background="{StaticResource BgMainBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="2"
+                        Padding="7,2">
+                  <TextBlock Text="{Binding AppVersionBadge, StringFormat='Versione corrente: {0}'}"
+                             FontFamily="{StaticResource MonoFont}"
+                             FontSize="10"
+                             FontWeight="SemiBold"
+                             Foreground="{StaticResource TextPrimaryBrush}" />
+                </Border>
+              </Grid>
+
+              <TextBlock Text="{Binding UpdateLastCheckSummary}"
+                         FontSize="10.5"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         TextWrapping="Wrap" />
+
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="CheckUpdatesNowBtn"
+                        Classes="bc-btn"
+                        Height="28"
+                        Padding="12,0"
+                        FontSize="10.5"
+                        FontWeight="Bold"
+                        Content="VERIFICA AGGIORNAMENTI ORA"
+                        Click="OnCheckUpdatesNowClick" />
+
+                <Button Classes="bc-update-badge"
+                        Classes.is-mandatory="{Binding IsMandatoryUpdate}"
+                        IsVisible="{Binding IsUpdateAvailable}"
+                        Height="28"
+                        Padding="10,0"
+                        FontSize="10"
+                        FontWeight="Bold"
+                        Content="{Binding UpdateBadgeLabel}"
+                        Click="OnOpenUpdateDetailsClick" />
+
+                <Button Classes="bc-notice-badge"
+                        Classes.is-warning="{Binding HasWarningActiveNotice}"
+                        Classes.is-critical="{Binding HasCriticalActiveNotice}"
+                        IsVisible="{Binding HasActiveNotices}"
+                        Height="28"
+                        Padding="10,0"
+                        FontSize="10"
+                        FontWeight="Bold"
+                        Content="{Binding ActiveNoticesBadgeLabel}"
+                        Click="OnOpenActiveNoticesClick" />
+              </StackPanel>
+
+              <Border Height="1" Background="{StaticResource BorderSubtleBrush}" />
+
+              <ToggleButton x:Name="CheckUpdatesOnStartupSwitch"
+                            Classes="bc-switch"
+                            Content="Controlla aggiornamenti all'avvio"
+                            IsCheckedChanged="OnFormControlChanged" />
+
+              <StackPanel Spacing="3">
+                <ToggleButton x:Name="IncludeBetaUpdatesSwitch"
+                              Classes="bc-switch amber-switch"
+                              Content="Includi versioni Beta (opzionali)"
+                              IsCheckedChanged="OnFormControlChanged" />
+                <TextBlock Text="Le versioni Beta restano opzionali salvo quando richieste come versione minima obbligatoria."
+                           FontSize="9.5"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
           <!-- Conferma chiusura & Cartella progetti -->
           <Border Background="{StaticResource BgPanelBrush}"
                   BorderBrush="{StaticResource BorderBrush}"

@@ -12,6 +12,7 @@ using KHvision.App.Services;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
 using KHvision.Core.Models;
+using KHvision.Core.Updates;
 
 namespace KHvision.App.ViewModels;
 
@@ -29,6 +30,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IKhTimerConnector _khTimerConnector;
     private readonly IWebRemoteServer _webRemoteServer;
     private readonly IAppSettingsService _settingsService;
+    private readonly IUpdateCheckService _updateCheckService;
     private readonly IAppLogger _logger;
     private readonly DispatcherTimer _uiRefreshTimer;
     private readonly Stopwatch _clockWatch = Stopwatch.StartNew();
@@ -106,6 +108,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private MonitorInfo? _disconnectedStageMonitor;
     private double _stageOvertimeBlinkAccumulator;
     private Bitmap? _customDskLogoPreviewBitmap;
+    private UpdateCheckResult? _latestUpdateResult;
+    private IReadOnlyList<RemoteNotice> _activeNotices = [];
     private long _lastCpuSampleWallMs;
     private double _lastCpuTotalProcessorMs;
     private int _lastCpuPercent;
@@ -525,6 +529,34 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _clockText = DateTime.Now.ToString("HH:mm:ss");
 
+    // Stato Controllo Aggiornamenti & Avvisi Operativi (npoint.io)
+    [ObservableProperty]
+    private bool _isCheckingUpdates;
+
+    [ObservableProperty]
+    private bool _isUpdateAvailable;
+
+    [ObservableProperty]
+    private bool _isMandatoryUpdate;
+
+    [ObservableProperty]
+    private string _updateTargetVersion = string.Empty;
+
+    [ObservableProperty]
+    private string _updateLastCheckSummary = "Nessun controllo eseguito in questa sessione";
+
+    [ObservableProperty]
+    private bool _hasActiveNotices;
+
+    [ObservableProperty]
+    private int _activeNoticesCount;
+
+    [ObservableProperty]
+    private bool _hasCriticalActiveNotice;
+
+    [ObservableProperty]
+    private bool _hasWarningActiveNotice;
+
     public MainWindowViewModel(
         ISourceProvider sourceProvider,
         IVideoSwitcherEngine switcherEngine,
@@ -533,6 +565,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IKhTimerConnector khTimerConnector,
         IWebRemoteServer webRemoteServer,
         IAppSettingsService settingsService,
+        IUpdateCheckService updateCheckService,
         AppSettings appSettings,
         IAppLogger logger)
     {
@@ -543,6 +576,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _khTimerConnector = khTimerConnector;
         _webRemoteServer = webRemoteServer;
         _settingsService = settingsService;
+        _updateCheckService = updateCheckService;
         _appSettings = appSettings.Clone().Normalize();
         _startupCanvasPreset = _appSettings.Video.CanvasPreset;
         _logger = logger;
@@ -652,6 +686,27 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public event Action? OpenKhTimerRequested;
     public event Action? OpenWebRemoteRequested;
     public event Action? PickDskLogoRequested;
+    public event Action<UpdateCheckResult>? OpenUpdateDialogRequested;
+    public event Action<IReadOnlyList<RemoteNotice>>? OpenNoticesDialogRequested;
+
+    public bool CheckUpdatesOnStartup => _appSettings.CheckUpdatesOnStartup;
+    public bool IncludeBetaUpdates => _appSettings.IncludeBetaUpdates;
+    public UpdateCheckResult? LatestUpdateResult => _latestUpdateResult;
+    public IReadOnlyList<RemoteNotice> ActiveNotices => _activeNotices;
+
+    public string UpdateBadgeLabel => IsMandatoryUpdate
+        ? "AGGIORNAMENTO OBBLIGATORIO"
+        : string.IsNullOrWhiteSpace(UpdateTargetVersion)
+            ? "AGGIORNAMENTO"
+            : $"AGGIORNAMENTO v{UpdateTargetVersion}";
+
+    public string UpdateBadgeTooltip => IsMandatoryUpdate
+        ? $"Aggiornamento obbligatorio richiesto (v{UpdateTargetVersion}) — clicca per i dettagli"
+        : $"Nuova versione disponibile (v{UpdateTargetVersion}) — clicca per scaricare o vedere le novità";
+
+    public string ActiveNoticesBadgeLabel => ActiveNoticesCount == 1
+        ? "AVVISO"
+        : $"AVVISI ({ActiveNoticesCount})";
 
     public bool IsNotSafeLocked => !IsSafeLocked;
     public string SafeLockLabel => IsSafeLocked ? "LOCKED" : "SAFE LOCK";
@@ -3064,6 +3119,188 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
+    private void RequestOpenUpdateDialog()
+    {
+        if (_latestUpdateResult is not null && _latestUpdateResult.IsUpdateAvailable)
+        {
+            OpenUpdateDialogRequested?.Invoke(_latestUpdateResult);
+        }
+    }
+
+    [RelayCommand]
+    private void RequestOpenNoticesDialog()
+    {
+        if (_activeNotices.Count > 0)
+        {
+            OpenNoticesDialogRequested?.Invoke(_activeNotices);
+        }
+    }
+
+    public async Task<UpdateCheckResult?> CheckForUpdatesAsync(
+        bool isManual,
+        bool? includeBetaOverride = null,
+        CancellationToken ct = default)
+    {
+        if (_disposed || IsCheckingUpdates)
+        {
+            return _latestUpdateResult;
+        }
+
+        IsCheckingUpdates = true;
+        if (isManual)
+        {
+            UpdateLastCheckSummary = "Verifica aggiornamenti in corso...";
+        }
+
+        try
+        {
+            bool includeBeta = includeBetaOverride ?? _appSettings.IncludeBetaUpdates;
+            string[] dismissedSnapshot = _appSettings.DismissedNoticeIds.ToArray();
+            string currentVer = AppVersionBadge.TrimStart('v', 'V');
+
+            UpdateCheckResult result = await Task.Run(
+                () => _updateCheckService.CheckAsync(currentVer, includeBeta, dismissedSnapshot, ct),
+                ct);
+
+            if (_disposed)
+            {
+                return null;
+            }
+
+            ApplyUpdateCheckResult(result, isManual);
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            if (isManual && !_disposed)
+            {
+                UpdateLastCheckSummary = "Verifica aggiornamenti annullata.";
+            }
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Updates", $"Errore durante il controllo aggiornamenti: {ex.Message}");
+            if (isManual && !_disposed)
+            {
+                UpdateLastCheckSummary = $"Ultimo controllo ({DateTime.Now:HH:mm}): controllo non riuscito.";
+            }
+            return null;
+        }
+        finally
+        {
+            if (!_disposed)
+            {
+                IsCheckingUpdates = false;
+            }
+        }
+    }
+
+    public void DismissNotices(IEnumerable<string> noticeIds)
+    {
+        if (noticeIds is null)
+        {
+            return;
+        }
+
+        var newlyDismissed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string rawId in noticeIds)
+        {
+            string trimmed = (rawId ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(trimmed))
+            {
+                newlyDismissed.Add(trimmed);
+            }
+        }
+
+        if (newlyDismissed.Count == 0)
+        {
+            return;
+        }
+
+        bool changed = false;
+        var existing = new HashSet<string>(_appSettings.DismissedNoticeIds, StringComparer.OrdinalIgnoreCase);
+        foreach (string id in newlyDismissed)
+        {
+            if (existing.Add(id))
+            {
+                _appSettings.DismissedNoticeIds.Add(id);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            _appSettings.Normalize();
+            _settingsService.EnqueueSave(_appSettings);
+        }
+
+        if (_activeNotices.Count > 0)
+        {
+            var remaining = _activeNotices
+                .Where(n => !newlyDismissed.Contains(n.Id))
+                .ToList();
+            UpdateActiveNoticesState(remaining);
+        }
+    }
+
+    private void ApplyUpdateCheckResult(UpdateCheckResult result, bool isManual)
+    {
+        string timeStamp = result.CheckedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+
+        if (!result.Succeeded)
+        {
+            string reason = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                ? "controllo non riuscito (offline o timeout)"
+                : result.ErrorMessage;
+            UpdateLastCheckSummary = $"Ultimo controllo: {timeStamp} · {reason}";
+            return;
+        }
+
+        _latestUpdateResult = result;
+        IsUpdateAvailable = result.IsUpdateAvailable;
+        IsMandatoryUpdate = result.IsMandatoryUpdate;
+        UpdateTargetVersion = result.TargetVersion ?? string.Empty;
+        OnPropertyChanged(nameof(LatestUpdateResult));
+        OnPropertyChanged(nameof(UpdateBadgeLabel));
+        OnPropertyChanged(nameof(UpdateBadgeTooltip));
+
+        UpdateActiveNoticesState(result.ActiveNotices);
+
+        if (result.IsMandatoryUpdate)
+        {
+            UpdateLastCheckSummary = $"Ultimo controllo: {timeStamp} · Aggiornamento obbligatorio richiesto (v{result.TargetVersion})";
+        }
+        else if (result.IsUpdateAvailable)
+        {
+            string channelLabel = string.Equals(result.TargetChannel, "beta", StringComparison.OrdinalIgnoreCase)
+                ? "Beta"
+                : "Stabile";
+            UpdateLastCheckSummary = $"Ultimo controllo: {timeStamp} · Nuova versione {channelLabel} disponibile (v{result.TargetVersion})";
+        }
+        else
+        {
+            UpdateLastCheckSummary = $"Ultimo controllo: {timeStamp} · KHvision è aggiornato ({AppVersionBadge})";
+            if (isManual)
+            {
+                SetStatus($"KHvision è già aggiornato ({AppVersionBadge})");
+            }
+        }
+    }
+
+    private void UpdateActiveNoticesState(IReadOnlyList<RemoteNotice> notices)
+    {
+        _activeNotices = notices ?? [];
+        ActiveNoticesCount = _activeNotices.Count;
+        HasActiveNotices = ActiveNoticesCount > 0;
+        HasCriticalActiveNotice = _activeNotices.Any(n => string.Equals(n.Severity, "critical", StringComparison.OrdinalIgnoreCase));
+        HasWarningActiveNotice = !HasCriticalActiveNotice &&
+            _activeNotices.Any(n => string.Equals(n.Severity, "warning", StringComparison.OrdinalIgnoreCase));
+        OnPropertyChanged(nameof(ActiveNotices));
+        OnPropertyChanged(nameof(ActiveNoticesBadgeLabel));
+    }
+
+    [RelayCommand]
     private void RequestOpenAudioSettings()
     {
         if (IsSafeLocked)
@@ -3608,8 +3845,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         AppSettings normalized = updated.Clone().Normalize();
+        // Preserva gli ID degli avvisi già chiusi qualora il chiamante abbia passato una lista vuota non intenzionale
+        if (normalized.DismissedNoticeIds.Count == 0 && _appSettings.DismissedNoticeIds.Count > 0)
+        {
+            normalized.DismissedNoticeIds = new List<string>(_appSettings.DismissedNoticeIds);
+            normalized.Normalize();
+        }
         _appSettings = normalized;
         _settingsService.EnqueueSave(normalized);
+        OnPropertyChanged(nameof(CheckUpdatesOnStartup));
+        OnPropertyChanged(nameof(IncludeBetaUpdates));
 
         // Video: frequenza 50/60 Hz applicata subito a caldo senza ricreare la device GPU
         _switcherEngine.SetTargetFps(normalized.Video.TargetFps);
@@ -6693,6 +6938,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         DskLogoPreviewBitmap = null;
 
         _khTimerConnector.Dispose();
+        _updateCheckService.Dispose();
 
         _switcherEngine.DetachOutputWindow();
         _switcherEngine.Stop();
