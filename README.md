@@ -15,7 +15,6 @@
   <img alt="Windows x64" src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat">
   <img alt="Direct3D 11" src="https://img.shields.io/badge/Graphics-Direct3D%2011-107C10?style=flat">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue?style=flat"></a>
-  <a href="docs/ROADMAP.md"><img alt="Status: Beta" src="https://img.shields.io/badge/Status-Beta-D97706?style=flat"></a>
 </p>
 
 ---
@@ -140,7 +139,6 @@ The script reads `<Version>` from `Directory.Build.props`, verifies all 5 FFmpeg
 
 ## Documentation & Contributing
 
-- [Roadmap](docs/ROADMAP.md) — completed milestones and beta hardening progress
 - [Contributing Guide](CONTRIBUTING.md) — branching workflow, build rules, and code guidelines
 - [Third-Party Notices](THIRD_PARTY_NOTICES.md) — NuGet dependency inventory and FFmpeg LGPL v2.1+ compliance details
 - [License](LICENSE) — MIT License
