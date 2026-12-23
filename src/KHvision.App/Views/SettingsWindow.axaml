@@ -996,10 +996,10 @@
                 <Grid Grid.Row="2" Grid.Column="0" ColumnDefinitions="126,*">
                   <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <Border Classes="bc-keycap">
-                      <TextBlock Text="SPAZIO" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                      <TextBlock Text="SPAZIO" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource PreviewGreenBrush}" />
                     </Border>
                   </StackPanel>
-                  <TextBlock Grid.Column="1" Text="Transizione FADE" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="Cue GO (con Scaletta attiva) / FADE" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
                 </Grid>
 
                 <Grid Grid.Row="2" Grid.Column="2" ColumnDefinitions="134,*">

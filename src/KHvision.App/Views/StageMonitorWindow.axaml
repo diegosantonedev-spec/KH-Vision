@@ -18,7 +18,7 @@
 
   <Grid Background="#090A0C"
         Margin="36,26"
-        RowDefinitions="Auto,*"
+        RowDefinitions="Auto,*,Auto"
         Focusable="True">
 
     <!-- FASCIA SUPERIORE: Orologio di sistema + Badge stato scaletta KH Timer -->
@@ -220,6 +220,94 @@
       </Border>
 
     </Grid>
+
+    <!-- FASCIA INFERIORE CUE STRIP (visibile solo quando è caricata una scaletta con >= 1 Cue) -->
+    <Border Grid.Row="2"
+            IsVisible="{Binding StageShowCueStrip}"
+            Background="#111318"
+            BorderBrush="#262C38"
+            BorderThickness="1"
+            CornerRadius="3"
+            Padding="18,12"
+            Margin="0,18,0,0">
+      <StackPanel Spacing="10">
+        <!-- Riga NOW + Tempo Residuo + NEXT -->
+        <Grid ColumnDefinitions="Auto,*,Auto,24,Auto">
+          <!-- Badge stato Cue attivo (ON AIR / OVR / IDLE) -->
+          <Border Grid.Column="0"
+                  Classes="bc-stage-cue-pill"
+                  Classes.is-active="{Binding StageCueIsActive}"
+                  Classes.is-overridden="{Binding StageCueIsOverridden}"
+                  VerticalAlignment="Center"
+                  Margin="0,0,12,0">
+            <TextBlock Text="{Binding StageCueNowBadgeText}"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="16"
+                       FontWeight="Bold"
+                       LetterSpacing="1.0" />
+          </Border>
+
+          <!-- NOW: Numero + Titolo Cue attivo -->
+          <TextBlock Grid.Column="1"
+                     Text="{Binding StageCueNowText}"
+                     FontSize="26"
+                     FontWeight="Bold"
+                     Foreground="#F3F4F6"
+                     TextTrimming="CharacterEllipsis"
+                     VerticalAlignment="Center" />
+
+          <!-- Tempo residuo video / countdown Cue con viraggio semantico (>15s neutro / <=15s ambra / <=5s rosso) -->
+          <Border Grid.Column="2"
+                  IsVisible="{Binding StageCueHasRemaining}"
+                  Classes="bc-stage-cue-remaining"
+                  Classes.is-warning="{Binding StageCueIsRemainingWarning}"
+                  Classes.is-critical="{Binding StageCueIsRemainingCritical}"
+                  Margin="16,0,0,0"
+                  VerticalAlignment="Center">
+            <TextBlock Text="{Binding StageCueRemainingText}"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="26"
+                       FontWeight="Bold" />
+          </Border>
+
+          <!-- NEXT: PROSSIMO Cue o FINE SCALETTA -->
+          <TextBlock Grid.Column="4"
+                     Classes="bc-stage-cue-next"
+                     Classes.is-end="{Binding StageCueIsEndOfSheet}"
+                     Text="{Binding StageCueNextText}"
+                     FontSize="22"
+                     FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis"
+                     MaxWidth="640"
+                     VerticalAlignment="Center" />
+        </Grid>
+
+        <!-- STAGE NOTE in evidenza ad alta leggibilità (nascosto se vuoto) -->
+        <Border IsVisible="{Binding StageCueHasStageNote}"
+                Classes="bc-stage-cue-note">
+          <Grid ColumnDefinitions="Auto,*">
+            <TextBlock Grid.Column="0"
+                       Text="STAGE NOTE"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="14"
+                       FontWeight="Bold"
+                       LetterSpacing="1.2"
+                       Foreground="{StaticResource WarningAmberBrush}"
+                       VerticalAlignment="Center"
+                       Margin="0,0,16,0" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding CurrentCueStageMessage}"
+                       FontSize="26"
+                       FontWeight="Bold"
+                       Foreground="#FEF3C7"
+                       TextWrapping="Wrap"
+                       MaxLines="2"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" />
+          </Grid>
+        </Border>
+      </StackPanel>
+    </Border>
 
   </Grid>
 </Window>

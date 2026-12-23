@@ -1,13 +1,28 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using KHvision.Core.Cues;
 using KHvision.Core.Enums;
 
 namespace KHvision.Core.Models;
 
 /// <summary>
-/// Documento radice serializzabile in formato JSON (.khv.json) per salvare e ricaricare una regia KHvision.
-/// Contiene preferenze output, stato mixer audio e sorgenti utente (mai SAFE SLATE / TEST BARS).
+/// Documento radice serializzabile in formato JSON (.khv / .khv.json) per salvare e ricaricare una regia KHvision.
+/// Contiene preferenze output, stato mixer audio, sorgenti utente (mai SAFE SLATE / TEST BARS) e scaletta Cue opzionale.
 /// </summary>
 public sealed class ProjectDocument
 {
+    /// <summary>
+    /// Opzioni JSON canoniche per serializzazione e deserializzazione retrocompatibile dei file .khv / .khv.json.
+    /// Enum serializzati come stringhe leggibili (case-insensitive in lettura), proprietà null omesse.
+    /// </summary>
+    public static JsonSerializerOptions JsonSerializerOptions { get; } = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     public int SchemaVersion { get; set; } = 1;
     public string ProjectName { get; set; } = "Nuovo Progetto";
     public DateTime SavedAtUtc { get; set; } = DateTime.UtcNow;
@@ -17,6 +32,7 @@ public sealed class ProjectDocument
     public ProjectDskPreferences? DskPreferences { get; set; }
     public ProjectKhTimerPreferences? KhTimerPreferences { get; set; }
     public PipConfig? PipConfig { get; set; }
+    public ShowCueSheet? ShowCueSheet { get; set; }
     public List<ProjectSourceEntry> Sources { get; set; } = [];
     public List<ProjectBgmTrackEntry> BgmTracks { get; set; } = [];
     public List<DskPresetItem> DskPresets { get; set; } = [];

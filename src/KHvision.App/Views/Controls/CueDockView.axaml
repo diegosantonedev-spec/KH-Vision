@@ -1,0 +1,814 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:KHvision.App.ViewModels"
+             x:Class="KHvision.App.Views.Controls.CueDockView"
+             x:DataType="vm:CueDockViewModel">
+
+  <Border Background="{StaticResource BgPanelBrush}"
+          BorderBrush="{StaticResource BorderBrush}"
+          BorderThickness="1"
+          CornerRadius="2">
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto">
+
+      <!-- =================================================================== -->
+      <!-- ROW 0: HEADER COMPATTO (NOME SCALETTA + BADGE STATO + TOGGLE)       -->
+      <!-- =================================================================== -->
+      <Border Grid.Row="0"
+              Background="{StaticResource BgMainBrush}"
+              BorderBrush="{StaticResource BorderBrush}"
+              BorderThickness="0,0,0,1"
+              Padding="8,6">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <TextBlock Text="{Binding SheetName}"
+                       FontSize="11.5"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource TextPrimaryBrush}"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+
+          <!-- Badge Stato Engine (IDLE / LIVE / AUTO / OVERRIDE) -->
+          <Border Grid.Column="1"
+                  Classes="bc-cue-state-badge"
+                  Classes.is-live="{Binding IsEngineLive}"
+                  Classes.is-override="{Binding IsEngineOverride}"
+                  Margin="6,0"
+                  VerticalAlignment="Center">
+            <TextBlock Text="{Binding EngineStateBadgeText}"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="9"
+                       FontWeight="Bold" />
+          </Border>
+
+          <!-- Impostazioni rapide scaletta -->
+          <ToggleButton Grid.Column="2"
+                        Classes="bc-cue-header-toggle"
+                        IsChecked="{Binding IsSheetSettingsVisible, Mode=TwoWay}"
+                        ToolTip.Tip="Impostazioni scaletta (Auto-Preview PVW, Debounce GO, SAFE LOCK)"
+                        Margin="0,0,4,0"
+                        VerticalAlignment="Center">
+            <TextBlock Text="⚙"
+                       FontSize="11"
+                       VerticalAlignment="Center" />
+          </ToggleButton>
+
+          <!-- Toggle Inspector -->
+          <ToggleButton Grid.Column="3"
+                        Classes="bc-cue-header-toggle"
+                        IsChecked="{Binding IsInspectorVisible, Mode=TwoWay}"
+                        ToolTip.Tip="Mostra/nascondi pannello Inspector del Cue selezionato"
+                        VerticalAlignment="Center">
+            <TextBlock Text="INSPECTOR"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="9"
+                       FontWeight="Bold"
+                       VerticalAlignment="Center" />
+          </ToggleButton>
+        </Grid>
+      </Border>
+
+      <!-- =================================================================== -->
+      <!-- ROW 1: IMPOSTAZIONI RAPIDE SCALETTA (COLLASSABILI)                  -->
+      <!-- =================================================================== -->
+      <Border Grid.Row="1"
+              IsVisible="{Binding IsSheetSettingsVisible}"
+              Background="#14161A"
+              BorderBrush="{StaticResource BorderBrush}"
+              BorderThickness="0,0,0,1"
+              Padding="8,7">
+        <StackPanel Spacing="6" IsEnabled="{Binding CanEditSheet}">
+          <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+            <TextBlock Grid.Column="0"
+                       Text="NOME"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="9"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       VerticalAlignment="Center"
+                       Margin="0,0,8,0" />
+            <TextBox Grid.Column="1"
+                     Classes="bc-cue-input"
+                     Text="{Binding SheetName, Mode=TwoWay}"
+                     Watermark="Nome scaletta..." />
+          </Grid>
+
+          <CheckBox Classes="bc-check"
+                    IsChecked="{Binding AutoPreviewNextCue, Mode=TwoWay}"
+                    Content="Precarica prossimo Cue in PVW (Auto-Preview)" />
+
+          <CheckBox Classes="bc-check"
+                    IsChecked="{Binding AllowStandbyNavigationInSafeLock, Mode=TwoWay}"
+                    Content="Consenti navigazione Standby ↑/↓ in SAFE LOCK" />
+
+          <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+            <TextBlock Grid.Column="0"
+                       Text="Debounce anti-doppio-clic GO (ms)"
+                       FontSize="10.5"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       VerticalAlignment="Center" />
+            <NumericUpDown Grid.Column="1"
+                           Classes="bc-cue-num"
+                           Width="96"
+                           Minimum="0"
+                           Maximum="5000"
+                           Increment="50"
+                           FormatString="0"
+                           Value="{Binding GoDebounceMsNumeric, Mode=TwoWay}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- =================================================================== -->
+      <!-- ROW 2: TOOLBAR AUTHORING (BLOCCATA IN SAFE LOCK)                    -->
+      <!-- =================================================================== -->
+      <Border Grid.Row="2"
+              Background="{StaticResource BgPanelBrush}"
+              BorderBrush="{StaticResource BorderBrush}"
+              BorderThickness="0,0,0,1"
+              Padding="6,5">
+        <StackPanel Spacing="4">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" IsEnabled="{Binding CanEditSheet}">
+              <Button Classes="bc-cue-tool-btn"
+                      Content="+ Cue"
+                      ToolTip.Tip="Aggiungi un nuovo Cue Standard dopo la riga selezionata"
+                      Command="{Binding AddStandardCueCommand}" />
+              <Button Classes="bc-cue-tool-btn"
+                      Content="+ Sez."
+                      ToolTip.Tip="Aggiungi intestazione di sezione (non eseguibile)"
+                      Command="{Binding AddSectionHeaderCommand}" />
+              <Button Classes="bc-cue-tool-btn"
+                      Content="+ Nota"
+                      ToolTip.Tip="Aggiungi riga Nota operatore"
+                      Command="{Binding AddNoteCueCommand}" />
+              <Button Classes="bc-cue-tool-btn accent"
+                      Content="Cattura PGM"
+                      ToolTip.Tip="Crea un Cue istantaneo dallo stato attuale di PGM, DSK, PiP e BGM"
+                      Command="{Binding CapturePgmCueCommand}" />
+            </StackPanel>
+
+            <!-- Badge Lucchetto in SAFE LOCK -->
+            <Border Grid.Column="1"
+                    IsVisible="{Binding IsSafeLocked}"
+                    Classes="bc-locked-badge"
+                    VerticalAlignment="Center">
+              <TextBlock Text="LOCKED"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="8.5"
+                         FontWeight="Bold"
+                         Foreground="{StaticResource WarningAmberBrush}" />
+            </Border>
+          </Grid>
+
+          <!-- Seconda riga compatta: Duplica, Riordino Su/Giù, Elimina -->
+          <Grid ColumnDefinitions="Auto,*,Auto" IsEnabled="{Binding CanEditSheet}">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4">
+              <Button Classes="bc-cue-tool-btn subtle"
+                      Content="Duplica"
+                      ToolTip.Tip="Duplica il Cue selezionato"
+                      Command="{Binding DuplicateSelectedCueCommand}" />
+              <Button Classes="bc-cue-tool-btn subtle"
+                      Content="↑"
+                      MinWidth="24"
+                      ToolTip.Tip="Sposta Cue su"
+                      Command="{Binding MoveSelectedCueUpCommand}" />
+              <Button Classes="bc-cue-tool-btn subtle"
+                      Content="↓"
+                      MinWidth="24"
+                      ToolTip.Tip="Sposta Cue giù"
+                      Command="{Binding MoveSelectedCueDownCommand}" />
+            </StackPanel>
+
+            <Button Grid.Column="2"
+                    Classes="bc-cue-tool-btn danger"
+                    Content="Elimina"
+                    ToolTip.Tip="Elimina il Cue selezionato"
+                    Command="{Binding DeleteSelectedCueCommand}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- =================================================================== -->
+      <!-- ROW 3: CUE LIST SCROLLABILE                                         -->
+      <!-- =================================================================== -->
+      <Grid Grid.Row="3" Background="{StaticResource BgMainBrush}">
+
+        <!-- Stato vuoto -->
+        <StackPanel IsVisible="{Binding HasNoCues}"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Spacing="4"
+                    Margin="16">
+          <TextBlock Text="SCALETTA VUOTA"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="10.5"
+                     FontWeight="Bold"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="Usa + Cue o Cattura PGM per iniziare"
+                     FontSize="11"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     Opacity="0.8"
+                     HorizontalAlignment="Center"
+                     TextAlignment="Center" />
+        </StackPanel>
+
+        <ListBox x:Name="CueListBox"
+                 Classes="bc-cue-list"
+                 ItemsSource="{Binding Cues}"
+                 SelectedItem="{Binding SelectedCue, Mode=TwoWay}"
+                 IsVisible="{Binding !HasNoCues}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:CueItemViewModel">
+              <Panel>
+                <!-- RIGA SECTION HEADER (non eseguibile) -->
+                <Border IsVisible="{Binding IsSectionHeader}"
+                        Background="#15181E"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="0,1,0,1"
+                        Padding="8,5"
+                        Margin="0,3,0,1">
+                  <Grid ColumnDefinitions="Auto,*">
+                    <Border Grid.Column="0"
+                            Width="3"
+                            Height="12"
+                            CornerRadius="1"
+                            Background="{Binding ColorAccentBrush}"
+                            Margin="0,0,7,0"
+                            VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding DisplayTitle}"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="9.5"
+                               FontWeight="Bold"
+                               LetterSpacing="0.9"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+
+                <!-- RIGA STANDARD / NOTEONLY -->
+                <Border IsVisible="{Binding IsExecutable}"
+                        Classes="bc-cue-row"
+                        Classes.is-active="{Binding IsActiveNormal}"
+                        Classes.is-overridden="{Binding IsOverridden}"
+                        Classes.is-standby="{Binding IsStandby}"
+                        DoubleTapped="OnCueRowDoubleTapped">
+                  <Grid ColumnDefinitions="3,36,*,Auto">
+
+                    <!-- Tacca colore Cue -->
+                    <Border Grid.Column="0"
+                            Background="{Binding ColorAccentBrush}"
+                            CornerRadius="1"
+                            Margin="0,2" />
+
+                    <!-- Numero Cue Monospace -->
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding DisplayNumber}"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Top"
+                               Margin="4,2,4,0" />
+
+                    <!-- Corpo riga: Titolo + Nota + Pillole azioni -->
+                    <StackPanel Grid.Column="2" Spacing="2" Margin="2,0,4,0">
+                      <TextBlock Text="{Binding DisplayTitle}"
+                                 FontSize="11.5"
+                                 FontWeight="SemiBold"
+                                 Foreground="{StaticResource TextPrimaryBrush}"
+                                 TextTrimming="CharacterEllipsis" />
+
+                      <!-- Sorgente target / Nota operatore -->
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <TextBlock IsVisible="{Binding HasTargetSourceName}"
+                                   Text="{Binding TargetSourceDisplayName}"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   FontSize="9.5"
+                                   Foreground="#A5B0C2"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="130" />
+                        <TextBlock IsVisible="{Binding HasOperatorNote}"
+                                   Text="{Binding OperatorNote}"
+                                   FontSize="9.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   FontStyle="Italic"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="150" />
+                      </StackPanel>
+
+                      <!-- Micro-pillole azioni -->
+                      <WrapPanel Orientation="Horizontal">
+                        <Border IsVisible="{Binding IsNoteOnly}" Classes="bc-cue-pill note">
+                          <TextBlock Text="NOTA" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
+                        </Border>
+                        <Border IsVisible="{Binding HasVideoBadge}" Classes="bc-cue-pill video">
+                          <TextBlock Text="{Binding VideoBadgeText}" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
+                        </Border>
+                        <Border IsVisible="{Binding HasDskBadge}" Classes="bc-cue-pill dsk">
+                          <TextBlock Text="{Binding DskBadgeText}" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
+                        </Border>
+                        <Border IsVisible="{Binding HasPipBadge}" Classes="bc-cue-pill pip">
+                          <TextBlock Text="{Binding PipBadgeText}" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
+                        </Border>
+                        <Border IsVisible="{Binding HasBgmBadge}" Classes="bc-cue-pill bgm">
+                          <TextBlock Text="{Binding BgmBadgeText}" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
+                        </Border>
+                        <Border IsVisible="{Binding HasAutoFollowBadge}" Classes="bc-cue-pill auto">
+                          <TextBlock Text="AUTO" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
+                        </Border>
+                        <Border IsVisible="{Binding HasStageBadge}" Classes="bc-cue-pill stage">
+                          <TextBlock Text="PALCO" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
+                        </Border>
+                      </WrapPanel>
+
+                      <!-- Avanzamento discreto e tempo residuo su riga ON AIR (video / countdown locale) -->
+                      <Grid IsVisible="{Binding HasActiveProgress}"
+                            ColumnDefinitions="*,Auto"
+                            Margin="0,3,0,0">
+                        <ProgressBar Grid.Column="0"
+                                     Classes="bc-cue-progress"
+                                     Classes.is-warning="{Binding IsActiveRemainingWarning}"
+                                     Classes.is-critical="{Binding IsActiveRemainingCritical}"
+                                     Minimum="0"
+                                     Maximum="100"
+                                     Value="{Binding ActiveProgressPercent}"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,6,0" />
+                        <TextBlock Grid.Column="1"
+                                   Classes="bc-cue-remaining"
+                                   Classes.is-warning="{Binding IsActiveRemainingWarning}"
+                                   Classes.is-critical="{Binding IsActiveRemainingCritical}"
+                                   Text="{Binding ActiveRemainingText}"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   FontSize="9"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center" />
+                      </Grid>
+                    </StackPanel>
+
+                    <!-- Destra: Alert Pre-Flight + Badge ON AIR / OVR / NEXT -->
+                    <StackPanel Grid.Column="3"
+                                Orientation="Horizontal"
+                                Spacing="4"
+                                VerticalAlignment="Top"
+                                Margin="2,1,2,0">
+                      <Border IsVisible="{Binding IsTargetSourceMissing}"
+                              Background="{StaticResource ProgramRedBgBrush}"
+                              BorderBrush="{StaticResource ProgramRedBrush}"
+                              BorderThickness="1"
+                              CornerRadius="2"
+                              Padding="4,1"
+                              ToolTip.Tip="{Binding TargetSourceMissingTooltip}">
+                        <TextBlock Text="⚠"
+                                   FontSize="9.5"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource ProgramRedBrush}" />
+                      </Border>
+
+                      <Border IsVisible="{Binding HasStatusBadge}"
+                              Classes="bc-cue-status-pill"
+                              Classes.is-active="{Binding IsActiveNormal}"
+                              Classes.is-overridden="{Binding IsOverridden}"
+                              Classes.is-standby="{Binding IsStandby}">
+                        <TextBlock Text="{Binding StatusBadgeText}"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   FontSize="8.5"
+                                   FontWeight="Bold" />
+                      </Border>
+                    </StackPanel>
+
+                  </Grid>
+                </Border>
+              </Panel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
+
+      <!-- =================================================================== -->
+      <!-- ROW 4: INSPECTOR COLLASSABILE (DISABILITATO IN SAFE LOCK)           -->
+      <!-- =================================================================== -->
+      <Border Grid.Row="4"
+              IsVisible="{Binding IsInspectorVisible}"
+              Background="#15171B"
+              BorderBrush="{StaticResource BorderBrush}"
+              BorderThickness="0,1,0,0"
+              MaxHeight="242">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="8,7" Spacing="7" IsEnabled="{Binding CanEditSelectedCue}">
+
+            <TextBlock Text="INSPECTOR CUE"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="9"
+                       FontWeight="Bold"
+                       LetterSpacing="0.8"
+                       Foreground="{StaticResource TextSecondaryBrush}" />
+
+            <!-- Generali: Numero + Tipo -->
+            <Grid ColumnDefinitions="64,6,*">
+              <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="N°" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                <TextBox Classes="bc-cue-input"
+                         FontFamily="{StaticResource MonoFont}"
+                         Text="{Binding InspectorNumber, Mode=TwoWay}"
+                         Watermark="1.5" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="2">
+                <TextBlock Text="TIPO" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                <ComboBox Classes="bc-cue-combo"
+                          ItemsSource="{Binding CueTypeOptions}"
+                          SelectedItem="{Binding InspectorTypeOption, Mode=TwoWay}" />
+              </StackPanel>
+            </Grid>
+
+            <!-- Titolo + Nota operatore -->
+            <StackPanel Spacing="2">
+              <TextBlock Text="TITOLO" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+              <TextBox Classes="bc-cue-input"
+                       Text="{Binding InspectorTitle, Mode=TwoWay}"
+                       Watermark="Es. Camera Oratore, Video Intro..." />
+            </StackPanel>
+
+            <StackPanel Spacing="2">
+              <TextBlock Text="NOTA OPERATORE" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+              <TextBox Classes="bc-cue-input"
+                       Text="{Binding InspectorOperatorNote, Mode=TwoWay}"
+                       Watermark="Promemoria rapido per la regia..." />
+            </StackPanel>
+
+            <!-- Swatch colore rapido -->
+            <Grid ColumnDefinitions="Auto,*">
+              <TextBlock Grid.Column="0"
+                         Text="COLORE"
+                         FontSize="9"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         VerticalAlignment="Center"
+                         Margin="0,0,8,0" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                <Button Classes="bc-swatch" Classes.selected="{Binding IsInspectorColorNoneSelected}"
+                        Width="20" Height="20" Padding="2"
+                        ToolTip.Tip="Nessun colore"
+                        Command="{Binding SetInspectorColorCommand}" CommandParameter="">
+                  <Border Background="#2E323B" CornerRadius="1" />
+                </Button>
+                <Button Classes="bc-swatch" Classes.selected="{Binding IsInspectorColorGreenSelected}"
+                        Width="20" Height="20" Padding="2"
+                        ToolTip.Tip="Verde"
+                        Command="{Binding SetInspectorColorCommand}" CommandParameter="#22C55E">
+                  <Border Background="#22C55E" CornerRadius="1" />
+                </Button>
+                <Button Classes="bc-swatch" Classes.selected="{Binding IsInspectorColorBlueSelected}"
+                        Width="20" Height="20" Padding="2"
+                        ToolTip.Tip="Blu"
+                        Command="{Binding SetInspectorColorCommand}" CommandParameter="#3B82F6">
+                  <Border Background="#3B82F6" CornerRadius="1" />
+                </Button>
+                <Button Classes="bc-swatch" Classes.selected="{Binding IsInspectorColorAmberSelected}"
+                        Width="20" Height="20" Padding="2"
+                        ToolTip.Tip="Ambra"
+                        Command="{Binding SetInspectorColorCommand}" CommandParameter="#F59E0B">
+                  <Border Background="#F59E0B" CornerRadius="1" />
+                </Button>
+                <Button Classes="bc-swatch" Classes.selected="{Binding IsInspectorColorPurpleSelected}"
+                        Width="20" Height="20" Padding="2"
+                        ToolTip.Tip="Viola"
+                        Command="{Binding SetInspectorColorCommand}" CommandParameter="#A855F7">
+                  <Border Background="#A855F7" CornerRadius="1" />
+                </Button>
+                <Button Classes="bc-swatch" Classes.selected="{Binding IsInspectorColorRedSelected}"
+                        Width="20" Height="20" Padding="2"
+                        ToolTip.Tip="Rosso"
+                        Command="{Binding SetInspectorColorCommand}" CommandParameter="#EF4444">
+                  <Border Background="#EF4444" CornerRadius="1" />
+                </Button>
+              </StackPanel>
+            </Grid>
+
+            <!-- SEZIONE VIDEO (solo Cue Standard) -->
+            <StackPanel Spacing="5" IsVisible="{Binding CanEditSelectedStandardCue}">
+              <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,2" />
+              <TextBlock Text="VIDEO &amp; MEDIA"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="8.5"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+
+              <StackPanel Spacing="2">
+                <TextBlock Text="SORGENTE BERSAGLIO" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                <ComboBox Classes="bc-cue-combo"
+                          ItemsSource="{Binding AvailableSources}"
+                          SelectedItem="{Binding InspectorVideoSource, Mode=TwoWay}" />
+              </StackPanel>
+
+              <Grid ColumnDefinitions="*,6,92">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="TRANSIZIONE" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <ComboBox Classes="bc-cue-combo"
+                            ItemsSource="{Binding TransitionModeOptions}"
+                            SelectedItem="{Binding InspectorTransitionOption, Mode=TwoWay}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="2" IsVisible="{Binding ShowFadeDurationField}">
+                  <TextBlock Text="DURATA (ms)" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <NumericUpDown Classes="bc-cue-num"
+                                 Minimum="50"
+                                 Maximum="5000"
+                                 Increment="100"
+                                 FormatString="0"
+                                 Watermark="Default"
+                                 Value="{Binding InspectorTransitionDurationMs, Mode=TwoWay}" />
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,6,*">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="AVVIO VIDEO" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <ComboBox Classes="bc-cue-combo"
+                            ItemsSource="{Binding MediaStartModeOptions}"
+                            SelectedItem="{Binding InspectorMediaStartOption, Mode=TwoWay}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="2">
+                  <TextBlock Text="FINE VIDEO" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <ComboBox Classes="bc-cue-combo"
+                            ItemsSource="{Binding EndOfMediaOptions}"
+                            SelectedItem="{Binding InspectorEndOfMediaOption, Mode=TwoWay}" />
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Spacing="3" IsVisible="{Binding ShowAutoFollowStep7CHint}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0"
+                             Text="Anticipo Auto-Follow (Pre-Roll ms)"
+                             FontSize="9.5"
+                             Foreground="{StaticResource TextSecondaryBrush}"
+                             VerticalAlignment="Center" />
+                  <NumericUpDown Grid.Column="1"
+                                 Classes="bc-cue-num"
+                                 Width="92"
+                                 Minimum="0"
+                                 Maximum="5000"
+                                 Increment="50"
+                                 FormatString="0"
+                                 Value="{Binding InspectorPreRollOffsetMs, Mode=TwoWay}" />
+                </Grid>
+                <TextBlock Text="Auto-Follow attivo: esegue automaticamente il prossimo Cue al raggiungimento del Pre-Roll."
+                           FontSize="9"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           Opacity="0.85"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+
+              <!-- SEZIONE OVERLAY & AUDIO -->
+              <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,2" />
+              <TextBlock Text="OVERLAY &amp; AUDIO BGM"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="8.5"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+
+              <Grid ColumnDefinitions="*,6,*">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="DSK OVERLAY" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <ComboBox Classes="bc-cue-combo"
+                            ItemsSource="{Binding OverlayModeOptions}"
+                            SelectedItem="{Binding InspectorDskModeOption, Mode=TwoWay}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="2">
+                  <TextBlock Text="PRESET DSK" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <ComboBox Classes="bc-cue-combo"
+                            ItemsSource="{Binding AvailableDskPresets}"
+                            SelectedItem="{Binding InspectorDskPreset, Mode=TwoWay}" />
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,6,*">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="PiP / LIS" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <ComboBox Classes="bc-cue-combo"
+                            ItemsSource="{Binding OverlayModeOptions}"
+                            SelectedItem="{Binding InspectorPipModeOption, Mode=TwoWay}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="2">
+                  <TextBlock Text="SORGENTE PiP" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <ComboBox Classes="bc-cue-combo"
+                            ItemsSource="{Binding AvailablePipSources}"
+                            SelectedItem="{Binding InspectorPipSource, Mode=TwoWay}" />
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,6,86">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="AUDIO BGM" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <ComboBox Classes="bc-cue-combo"
+                            ItemsSource="{Binding BgmModeOptions}"
+                            SelectedItem="{Binding InspectorBgmModeOption, Mode=TwoWay}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="2" IsVisible="{Binding ShowBgmFadeField}">
+                  <TextBlock Text="FADE (ms)" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <NumericUpDown Classes="bc-cue-num"
+                                 Minimum="0"
+                                 Maximum="10000"
+                                 Increment="100"
+                                 FormatString="0"
+                                 Watermark="Default"
+                                 Value="{Binding InspectorBgmFadeMs, Mode=TwoWay}" />
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowBgmDuckField}">
+                <TextBlock Grid.Column="0"
+                           Text="Livello Duck BGM (dB)"
+                           FontSize="9.5"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <NumericUpDown Grid.Column="1"
+                               Classes="bc-cue-num"
+                               Width="86"
+                               Minimum="-60"
+                               Maximum="6"
+                               Increment="1"
+                               FormatString="0.0"
+                               Value="{Binding InspectorBgmTargetDuckDb, Mode=TwoWay}" />
+              </Grid>
+            </StackPanel>
+
+            <!-- SEZIONE PALCO (Standard e NoteOnly) -->
+            <StackPanel Spacing="5" IsVisible="{Binding CanEditSelectedStageFields}">
+              <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,2" />
+              <TextBlock Text="MONITOR DI PALCO &amp; TIMER"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="8.5"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+              <TextBox Classes="bc-cue-input"
+                       Text="{Binding InspectorStageMessage, Mode=TwoWay}"
+                       Watermark="Avviso breve per il relatore..." />
+              <Grid ColumnDefinitions="*,6,86">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="TIMER PALCO" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <ComboBox Classes="bc-cue-combo"
+                            ItemsSource="{Binding StageTimerCommandOptions}"
+                            SelectedItem="{Binding InspectorStageTimerCommandOption, Mode=TwoWay}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="2" IsVisible="{Binding ShowStageTimerDurationField}">
+                  <TextBlock Text="DURATA (sec)" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <NumericUpDown Classes="bc-cue-num"
+                                 Minimum="1"
+                                 Maximum="86400"
+                                 Increment="10"
+                                 FormatString="0"
+                                 Watermark="60"
+                                 Value="{Binding InspectorStageTimerDurationSec, Mode=TwoWay}" />
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- =================================================================== -->
+      <!-- ROW 5: BARRA GO FISSATA IN BASSO (ANTI-ERRORE)                      -->
+      <!-- =================================================================== -->
+      <Border Grid.Row="5"
+              Background="{StaticResource BgPanelBrush}"
+              BorderBrush="{StaticResource BorderBrush}"
+              BorderThickness="0,1,0,0"
+              Padding="8,7">
+        <StackPanel Spacing="6">
+
+          <!-- Banner Avviso Pre-Flight / Bridge -->
+          <Border IsVisible="{Binding HasLastWarning}"
+                  Background="{StaticResource WarningAmberBgBrush}"
+                  BorderBrush="{StaticResource WarningAmberBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="7,5">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding LastWarning}"
+                         FontSize="10"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource WarningAmberBrush}"
+                         TextWrapping="Wrap"
+                         VerticalAlignment="Center"
+                         Margin="0,0,6,0" />
+              <Button Grid.Column="1"
+                      Classes="bc-icon-btn"
+                      Width="20"
+                      Height="20"
+                      Content="×"
+                      ToolTip.Tip="Chiudi avviso"
+                      Command="{Binding DismissWarningCommand}"
+                      VerticalAlignment="Top" />
+            </Grid>
+          </Border>
+
+          <!-- Fascia Auto-Follow armato: badge countdown + HOLD AUTO (sempre attivo anche in SAFE LOCK) -->
+          <Grid IsVisible="{Binding IsAutoFollowArmed}"
+                ColumnDefinitions="*,6,Auto">
+            <Border Grid.Column="0"
+                    Classes="bc-cue-auto-badge"
+                    Classes.is-held="{Binding IsAutoFollowHeld}"
+                    Classes.is-warning="{Binding IsAutoFollowWarning}"
+                    Classes.is-critical="{Binding IsAutoFollowCritical}">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <Border Width="7"
+                        Height="7"
+                        CornerRadius="4"
+                        Classes="bc-cue-auto-dot"
+                        Classes.is-held="{Binding IsAutoFollowHeld}"
+                        Classes.is-warning="{Binding IsAutoFollowWarning}"
+                        Classes.is-critical="{Binding IsAutoFollowCritical}"
+                        VerticalAlignment="Center" />
+                <TextBlock Text="{Binding AutoFollowBadgeText}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="11.5"
+                           FontWeight="Bold"
+                           LetterSpacing="0.6"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+            </Border>
+
+            <Button Grid.Column="2"
+                    Classes="bc-cue-hold-auto-btn"
+                    Classes.is-held="{Binding IsAutoFollowHeld}"
+                    Content="HOLD AUTO"
+                    ToolTip.Tip="Sospende o riprende l'avanzamento automatico a fine clip (sempre attivo anche in SAFE LOCK)"
+                    Command="{Binding ToggleAutoFollowHoldCommand}" />
+          </Grid>
+
+          <!-- Micro-controlli secondari: STANDBY ↑ | STANDBY ↓ | RE-FIRE | RESET -->
+          <Grid ColumnDefinitions="*,4,*,4,*,4,*">
+            <Button Grid.Column="0"
+                    Classes="bc-cue-secondary-btn"
+                    Content="NEXT ↑"
+                    ToolTip.Tip="Sposta Standby sul Cue precedente"
+                    Command="{Binding StandbyPreviousCommand}" />
+            <Button Grid.Column="2"
+                    Classes="bc-cue-secondary-btn"
+                    Content="NEXT ↓"
+                    ToolTip.Tip="Sposta Standby sul Cue successivo"
+                    Command="{Binding StandbyNextCommand}" />
+            <Button Grid.Column="4"
+                    Classes="bc-cue-secondary-btn"
+                    Content="RE-FIRE"
+                    ToolTip.Tip="Rilancia il Cue attivo senza avanzare Standby"
+                    Command="{Binding RefireCommand}" />
+            <Button Grid.Column="6"
+                    Classes="bc-cue-secondary-btn"
+                    Content="RESET"
+                    ToolTip.Tip="Riporta la scaletta in IDLE sul primo Cue (bloccato in SAFE LOCK)"
+                    Command="{Binding StopAndResetCommand}" />
+          </Grid>
+
+          <!-- Pulsante Primario GO (Verde Broadcast #16A34A) -->
+          <Button Classes="bc-cue-go-btn"
+                  Command="{Binding GoCommand}"
+                  ToolTip.Tip="Esegue il Cue in Standby (scorciatoia: SPAZIO)">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+                <TextBlock Text="{Binding GoButtonCaption}"
+                           FontSize="12.5"
+                           FontWeight="Bold"
+                           Foreground="#FFFFFF"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock IsVisible="{Binding HasGoButtonSubCaption}"
+                           Text="{Binding GoButtonSubCaption}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="9"
+                           Foreground="#DCFCE7"
+                           Opacity="0.92"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+
+              <Border Grid.Column="1"
+                      Background="#14532D"
+                      BorderBrush="#4ADE80"
+                      BorderThickness="1"
+                      CornerRadius="2"
+                      Padding="5,2"
+                      Margin="8,0,0,0"
+                      VerticalAlignment="Center">
+                <TextBlock Text="SPAZIO"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="8.5"
+                           FontWeight="Bold"
+                           Foreground="#DCFCE7" />
+              </Border>
+            </Grid>
+          </Button>
+
+        </StackPanel>
+      </Border>
+
+    </Grid>
+  </Border>
+</UserControl>

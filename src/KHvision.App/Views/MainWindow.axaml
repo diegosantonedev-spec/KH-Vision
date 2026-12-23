@@ -4,6 +4,7 @@
         xmlns:vm="using:KHvision.App.ViewModels"
         xmlns:models="using:KHvision.Core.Models"
         xmlns:controls="using:KHvision.App.Controls"
+        xmlns:viewcontrols="using:KHvision.App.Views.Controls"
         x:Class="KHvision.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding WindowTitle}"
@@ -102,6 +103,35 @@
                          VerticalAlignment="Center" />
             </StackPanel>
           </Button>
+
+          <Border Width="1" Height="18" Background="{StaticResource BorderBrush}" />
+
+          <!-- Toggle Cue Dock SCALETTA -->
+          <ToggleButton Classes="bc-cue-dock-toggle"
+                        Height="26"
+                        Padding="9,0"
+                        IsChecked="{Binding CueDock.IsCueDockVisible, Mode=TwoWay}"
+                        ToolTip.Tip="Apri/chiudi la scaletta operativa Cue Dock (regia guidata GO / SPAZIO)">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Border Width="6"
+                      Height="6"
+                      CornerRadius="3"
+                      IsVisible="{Binding CueDock.IsEngineLive}"
+                      Background="{StaticResource PreviewGreenBrush}"
+                      VerticalAlignment="Center" />
+              <Border Width="6"
+                      Height="6"
+                      CornerRadius="3"
+                      IsVisible="{Binding CueDock.IsEngineOverride}"
+                      Background="{StaticResource WarningAmberBrush}"
+                      VerticalAlignment="Center" />
+              <TextBlock Text="{Binding CueDock.TopBarButtonLabel}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </ToggleButton>
         </StackPanel>
 
         <!-- CENTRO: Indicatori / dialoghi rapidi KH TIMER e REMOTE -->
@@ -272,11 +302,31 @@
     </Border>
 
     <!-- ===================================================================== -->
-    <!-- ROW 1: CORPO REGIA (FASCIA SUPERIORE MONITOR + FASCIA INFERIORE DECK) -->
+    <!-- ROW 1: CORPO REGIA (CUE DOCK COLLASSABILE + MONITOR PVW/PGM + DECK)   -->
     <!-- ===================================================================== -->
-    <Grid Grid.Row="1"
-          RowDefinitions="1.38*,8,1*"
-          Margin="8">
+    <Grid x:Name="WorkspaceGrid" Grid.Row="1" Margin="8">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="0" />
+        <ColumnDefinition Width="0" />
+        <ColumnDefinition Width="*" MinWidth="780" />
+      </Grid.ColumnDefinitions>
+
+      <!-- CUE DOCK COLLASSABILE A SINISTRA -->
+      <Panel Grid.Column="0" IsVisible="{Binding CueDock.IsCueDockVisible}">
+        <viewcontrols:CueDockView DataContext="{Binding CueDock}" />
+      </Panel>
+
+      <!-- SPLITTER OPZIONALE DI RIDIMENSIONAMENTO CUE DOCK -->
+      <GridSplitter Grid.Column="1"
+                    IsVisible="{Binding CueDock.IsCueDockVisible}"
+                    ResizeDirection="Columns"
+                    Background="Transparent"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch"
+                    Cursor="SizeWestEast" />
+
+      <!-- CORPO REGIA ESISTENTE (FASCIA SUPERIORE MONITOR + FASCIA INFERIORE DECK) -->
+      <Grid Grid.Column="2" RowDefinitions="1.38*,8,1*">
 
       <!-- ................................................................... -->
       <!-- FASCIA SUPERIORE: PREVIEW (PVW) | TRANSIZIONI | PROGRAM (PGM)       -->
@@ -2592,6 +2642,7 @@
 
       </Grid>
 
+    </Grid>
     </Grid>
 
     <!-- ===================================================================== -->
