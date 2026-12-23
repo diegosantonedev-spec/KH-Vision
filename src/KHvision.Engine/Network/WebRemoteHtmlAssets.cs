@@ -91,8 +91,8 @@ button,select{font-family:inherit;touch-action:manipulation}
 .logout-btn{height:28px;padding:0 10px;background:#22252B;color:#8E95A2;border:1px solid #2E323B;border-radius:2px;font-size:11px;font-weight:700;cursor:pointer}
 .logout-btn:active{background:#2B2F37;color:#E6E8EC}
 
-.tabs{display:grid;grid-template-columns:1fr 1fr;background:#181A1E;border-bottom:1px solid #2E323B;flex-shrink:0}
-.tab{height:48px;background:transparent;color:#8E95A2;border:none;border-bottom:3px solid transparent;font-size:14px;font-weight:800;letter-spacing:.1em;cursor:pointer}
+.tabs{display:grid;grid-template-columns:1fr 1fr 1fr;background:#181A1E;border-bottom:1px solid #2E323B;flex-shrink:0}
+.tab{height:48px;background:transparent;color:#8E95A2;border:none;border-bottom:3px solid transparent;font-size:13px;font-weight:800;letter-spacing:.08em;cursor:pointer}
 .tab.active{color:#E6E8EC;background:#1E2127;border-bottom-color:#22C55E}
 
 .expired-bar{display:none;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:#351618;border-bottom:1px solid #EF4444;color:#FCA5A5;font-size:12px;font-weight:700;flex-shrink:0}
@@ -191,6 +191,76 @@ button,select{font-family:inherit;touch-action:manipulation}
 .act-mute.on{background:#F59E0B;color:#111214;border-color:#FCD34D}
 .cmd-toast{display:none;font-size:11px;font-weight:700;color:#F59E0B;text-align:center}
 .cmd-toast.show{display:block}
+
+/* TAB SCALETTA (CUE ENGINE) */
+.cue-scroll{flex:1;overflow-y:auto;padding:10px 12px 14px;display:flex;flex-direction:column;gap:9px}
+.cue-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px 18px;color:#8E95A2;gap:8px}
+.cue-empty-title{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;font-weight:800;letter-spacing:.08em;color:#E6E8EC}
+.cue-empty-desc{font-size:12.5px;line-height:1.45;max-width:300px}
+.cue-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:#181A1E;border:1px solid #2E323B;border-radius:3px}
+.cue-sheet-name{font-size:13px;font-weight:800;color:#E6E8EC;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cue-head-badges{display:flex;align-items:center;gap:5px;flex-shrink:0}
+.cue-st{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;font-weight:800;padding:3px 7px;border-radius:2px;border:1px solid #3A3F4B;background:#22252B;color:#8E95A2}
+.cue-st.live{background:#132A1C;border-color:#22C55E;color:#22C55E}
+.cue-st.ovr{background:#35250D;border-color:#F59E0B;color:#F59E0B}
+.cue-st.ro{background:#22252B;border-color:#4B5263;color:#9CA3AF}
+
+.cue-cards{display:grid;grid-template-columns:1fr;gap:8px}
+@media (min-width:600px){.cue-cards{grid-template-columns:1fr 1fr}}
+.cue-card{background:#181A1E;border:1px solid #2E323B;border-radius:3px;padding:10px 12px;min-width:0}
+.cue-card.now{border-color:#16A34A;background:#122419}
+.cue-card.now.ovr{border-color:#F59E0B;background:#2A1F0E}
+.cue-card.next{border-color:#0891B2;background:#10222A}
+.cue-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cue-card-lbl{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;font-weight:800;letter-spacing:.08em;color:#8E95A2}
+.cue-card.now .cue-card-lbl{color:#4ADE80}
+.cue-card.now.ovr .cue-card-lbl{color:#F59E0B}
+.cue-card.next .cue-card-lbl{color:#22D3EE}
+.cue-card-val{font-size:16px;font-weight:800;color:#F3F4F6;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cue-auto-pill{display:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;font-weight:800;padding:3px 8px;border-radius:2px;background:#132A1C;border:1px solid #22C55E;color:#86EFAC;white-space:nowrap}
+.cue-auto-pill.show{display:inline-block}
+.cue-auto-pill.warn,.cue-auto-pill.held{background:#35250D;border-color:#F59E0B;color:#FCD34D}
+.cue-auto-pill.crit{background:#351618;border-color:#EF4444;color:#FCA5A5}
+
+.cue-stage-note{display:none;background:#251C0E;border:1px solid #F59E0B;border-left:4px solid #F59E0B;border-radius:3px;padding:10px 12px}
+.cue-stage-note.show{display:block}
+.cue-stage-lbl{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;font-weight:800;letter-spacing:.08em;color:#F59E0B;margin-bottom:3px}
+.cue-stage-txt{font-size:15px;font-weight:700;color:#FEF3C7;line-height:1.35;word-break:break-word}
+
+.cue-warn{display:none;background:#35250D;border:1px solid #F59E0B;border-radius:3px;padding:8px 10px;font-size:12px;font-weight:700;color:#FCD34D}
+.cue-warn.show{display:block}
+
+.cue-list{display:flex;flex-direction:column;gap:5px}
+.cue-sec{display:flex;align-items:center;gap:8px;padding:6px 9px;margin-top:4px;background:#15181E;border-top:1px solid #2E323B;border-bottom:1px solid #2E323B;border-radius:2px}
+.cue-sec-bar{width:3px;height:13px;border-radius:1px;background:#3A3F4B;flex-shrink:0}
+.cue-sec-title{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;font-weight:800;letter-spacing:.08em;color:#9CA3AF;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.cue-row{display:flex;align-items:stretch;gap:8px;padding:8px 9px;background:#181A1E;border:1px solid #242830;border-left:3px solid #2E323B;border-radius:3px}
+.cue-row.is-active{background:#12261B;border-color:#16A34A}
+.cue-row.is-ovr{background:#281E0E;border-color:#F59E0B}
+.cue-row.is-next{background:#10222A;border-color:#06B6D4}
+.cue-bar{width:3px;border-radius:1px;background:#3A3F4B;flex-shrink:0}
+.cue-num{width:34px;flex-shrink:0;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;font-weight:800;color:#8E95A2;text-align:center;padding-top:1px}
+.cue-body{flex:1;min-width:0}
+.cue-title{font-size:13.5px;font-weight:700;color:#E6E8EC;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cue-note{font-size:11.5px;color:#8E95A2;font-style:italic;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cue-right{display:flex;align-items:flex-start;gap:4px;flex-shrink:0}
+.cue-tag{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9.5px;font-weight:800;padding:2px 6px;border-radius:2px}
+.cue-tag.onair{background:#16A34A;color:#FFFFFF}
+.cue-tag.ovr{background:#F59E0B;color:#111214}
+.cue-tag.next{background:#0E7490;color:#ECFEFF}
+.cue-tag.note{background:#27241D;border:1px solid #A16207;color:#FDE68A}
+.cue-tag.miss{background:#351618;border:1px solid #EF4444;color:#FCA5A5}
+
+.cue-dock{display:none;flex-shrink:0;background:#181A1E;border-top:1px solid #2E323B;padding:10px 12px;flex-direction:column;gap:8px}
+.cue-dock.show{display:flex}
+.cue-dock-row{display:flex;gap:8px}
+.cue-go-btn{flex:1;min-height:56px;padding:8px 12px;background:#16A34A;color:#FFFFFF;border:1px solid #4ADE80;border-radius:3px;font-size:15px;font-weight:900;letter-spacing:.04em;cursor:pointer;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cue-go-btn:active{background:#15803D}
+.cue-go-btn:disabled{background:#1E232A;border-color:#2E323B;color:#8E95A2;opacity:.6;cursor:not-allowed}
+.cue-hold-btn{display:none;min-height:56px;padding:0 14px;background:#261D0D;color:#F59E0B;border:1px solid #F59E0B;border-radius:3px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;font-weight:900;letter-spacing:.06em;cursor:pointer;white-space:nowrap;flex-shrink:0}
+.cue-hold-btn.show{display:inline-flex;align-items:center;justify-content:center}
+.cue-hold-btn.held{background:#F59E0B;color:#111214;border-color:#FDE68A}
 </style>
 </head>
 <body>
@@ -208,6 +278,7 @@ button,select{font-family:inherit;touch-action:manipulation}
   <nav class="tabs" role="tablist">
     <button id="tabTallyBtn" class="tab active" type="button" role="tab">TALLY</button>
     <button id="tabRegiaBtn" class="tab" type="button" role="tab">REGIA</button>
+    <button id="tabCuesBtn" class="tab" type="button" role="tab">SCALETTA</button>
   </nav>
 
   <div id="expiredBar" class="expired-bar">
@@ -286,6 +357,59 @@ button,select{font-family:inherit;touch-action:manipulation}
       </div>
     </div>
   </section>
+
+  <!-- TAB SCALETTA (CUE-DRIVEN) -->
+  <section id="cuesPanel" class="panel">
+    <div id="cueEmpty" class="cue-empty">
+      <div class="cue-empty-title">NESSUNA SCALETTA ATTIVA</div>
+      <div class="cue-empty-desc">Carica un progetto con scaletta su KHvision oppure aggiungi un Cue nel pannello SCALETTA.</div>
+    </div>
+
+    <div id="cueScroll" class="cue-scroll" style="display:none">
+      <div class="cue-head">
+        <span id="cueSheetName" class="cue-sheet-name">Scaletta</span>
+        <div class="cue-head-badges">
+          <span id="cueReadonlyPill" class="cue-st ro" style="display:none">SOLA LETTURA</span>
+          <span id="cueEngineBadge" class="cue-st">IDLE</span>
+        </div>
+      </div>
+
+      <div class="cue-cards">
+        <div id="cueNowCard" class="cue-card now">
+          <div class="cue-card-top">
+            <span id="cueNowLabel" class="cue-card-lbl">NOW · IN ATTESA</span>
+            <span id="cueAutoPill" class="cue-auto-pill">AUTO</span>
+          </div>
+          <div id="cueNowVal" class="cue-card-val">—</div>
+        </div>
+
+        <div class="cue-card next">
+          <div class="cue-card-top">
+            <span class="cue-card-lbl">NEXT · PROSSIMO</span>
+          </div>
+          <div id="cueNextVal" class="cue-card-val">—</div>
+        </div>
+      </div>
+
+      <div id="cueStageNote" class="cue-stage-note">
+        <div class="cue-stage-lbl">STAGE NOTE</div>
+        <div id="cueStageNoteTxt" class="cue-stage-txt"></div>
+      </div>
+
+      <div id="cueWarnBox" class="cue-warn"></div>
+
+      <div class="sec-title">Scaletta Evento</div>
+      <div id="cueList" class="cue-list"></div>
+    </div>
+
+    <div id="cueDock" class="cue-dock">
+      <div id="cueToast" class="cmd-toast"></div>
+      <div class="cue-dock-row">
+        <button id="btnCueGo" class="cue-go-btn" type="button">GO</button>
+        <button id="btnCueHoldAuto" class="cue-hold-btn" type="button">HOLD AUTO</button>
+      </div>
+    </div>
+  </section>
 </div>
 
 <script>
@@ -297,21 +421,50 @@ button,select{font-family:inherit;touch-action:manipulation}
   var STORAGE_TAB = 'khv_active_tab';
 
   var lastEtag = null;
+  var lastCuesEtag = null;
+  var lastCuesVersion = -1;
   var lastState = null;
+  var lastCuesState = null;
+  var activeTab = 'tally';
   var selectedTallyId = localStorage.getItem(STORAGE_SRC) || '';
   var sessionExpired = false;
   var pollTimer = null;
   var toastTimer = null;
+  var cueToastTimer = null;
   var wakeLock = null;
   var sourceListSig = '';
   var regiaGridSig = '';
+  var cueListSig = '';
+  var lastScrolledCueKey = '';
+  var cueCmdBusy = false;
 
   var connBadge = document.getElementById('connBadge');
   var expiredBar = document.getElementById('expiredBar');
   var tabTallyBtn = document.getElementById('tabTallyBtn');
   var tabRegiaBtn = document.getElementById('tabRegiaBtn');
+  var tabCuesBtn = document.getElementById('tabCuesBtn');
   var tallyPanel = document.getElementById('tallyPanel');
   var regiaPanel = document.getElementById('regiaPanel');
+  var cuesPanel = document.getElementById('cuesPanel');
+
+  var cueEmpty = document.getElementById('cueEmpty');
+  var cueScroll = document.getElementById('cueScroll');
+  var cueSheetName = document.getElementById('cueSheetName');
+  var cueReadonlyPill = document.getElementById('cueReadonlyPill');
+  var cueEngineBadge = document.getElementById('cueEngineBadge');
+  var cueNowCard = document.getElementById('cueNowCard');
+  var cueNowLabel = document.getElementById('cueNowLabel');
+  var cueAutoPill = document.getElementById('cueAutoPill');
+  var cueNowVal = document.getElementById('cueNowVal');
+  var cueNextVal = document.getElementById('cueNextVal');
+  var cueStageNote = document.getElementById('cueStageNote');
+  var cueStageNoteTxt = document.getElementById('cueStageNoteTxt');
+  var cueWarnBox = document.getElementById('cueWarnBox');
+  var cueList = document.getElementById('cueList');
+  var cueDock = document.getElementById('cueDock');
+  var cueToast = document.getElementById('cueToast');
+  var btnCueGo = document.getElementById('btnCueGo');
+  var btnCueHoldAuto = document.getElementById('btnCueHoldAuto');
 
   var tallySelect = document.getElementById('tallySelect');
   var tallyScreen = document.getElementById('tallyScreen');
@@ -346,19 +499,26 @@ button,select{font-family:inherit;touch-action:manipulation}
   var cmdToast = document.getElementById('cmdToast');
 
   function setTab(name){
-    var isTally = name !== 'regia';
-    tabTallyBtn.classList.toggle('active', isTally);
-    tabRegiaBtn.classList.toggle('active', !isTally);
-    tallyPanel.classList.toggle('active', isTally);
-    regiaPanel.classList.toggle('active', !isTally);
-    try { localStorage.setItem(STORAGE_TAB, isTally ? 'tally' : 'regia'); } catch(e){}
+    if (name !== 'regia' && name !== 'scaletta') name = 'tally';
+    activeTab = name;
+    tabTallyBtn.classList.toggle('active', name === 'tally');
+    tabRegiaBtn.classList.toggle('active', name === 'regia');
+    tabCuesBtn.classList.toggle('active', name === 'scaletta');
+    tallyPanel.classList.toggle('active', name === 'tally');
+    regiaPanel.classList.toggle('active', name === 'regia');
+    cuesPanel.classList.toggle('active', name === 'scaletta');
+    try { localStorage.setItem(STORAGE_TAB, name); } catch(e){}
+    if (name === 'scaletta'){
+      pollCuesState(true);
+    }
   }
 
   tabTallyBtn.addEventListener('click', function(){ setTab('tally'); requestWakeLock(); });
   tabRegiaBtn.addEventListener('click', function(){ setTab('regia'); });
+  tabCuesBtn.addEventListener('click', function(){ setTab('scaletta'); });
   try {
     var savedTab = localStorage.getItem(STORAGE_TAB);
-    if (savedTab === 'regia') setTab('regia');
+    if (savedTab === 'regia' || savedTab === 'scaletta') setTab(savedTab);
   } catch(e){}
 
   tallySelect.addEventListener('change', function(){
@@ -481,6 +641,283 @@ button,select{font-family:inherit;touch-action:manipulation}
   btnMute.addEventListener('click', function(){ sendCmd('pgm_mute'); });
   mediaPlayBtn.addEventListener('click', function(){ sendCmd('media_playpause'); });
   mediaStopBtn.addEventListener('click', function(){ sendCmd('media_stop'); });
+
+  function showCueToast(msg){
+    cueToast.textContent = msg;
+    cueToast.classList.add('show');
+    clearTimeout(cueToastTimer);
+    cueToastTimer = setTimeout(function(){ cueToast.classList.remove('show'); }, 2400);
+  }
+
+  function formatCountdown(sec){
+    if (typeof sec !== 'number' || !isFinite(sec) || sec <= 0) return '00:00';
+    var total = Math.ceil(sec);
+    var h = Math.floor(total / 3600);
+    var m = Math.floor((total % 3600) / 60);
+    var s = total % 60;
+    var mm = (m < 10 ? '0' : '') + m;
+    var ss = (s < 10 ? '0' : '') + s;
+    return h > 0 ? (h + ':' + mm + ':' + ss) : (mm + ':' + ss);
+  }
+
+  function formatCueLabel(cue){
+    if (!cue) return '—';
+    var num = cue.number ? '[' + cue.number + '] ' : '';
+    return num + (cue.title || 'Cue');
+  }
+
+  function sendCueAction(endpoint){
+    if (sessionExpired || cueCmdBusy) return;
+    var canWrite = (lastCuesState && lastCuesState.allowRemoteCommands) || (lastState && lastState.allowRemoteCommands);
+    if (!canWrite){
+      showCueToast('Modalità sola lettura: comandi disabilitati su KHvision');
+      return;
+    }
+    cueCmdBusy = true;
+    fetch(endpoint, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-KHV-CSRF': CSRF
+      },
+      body: '{}'
+    }).then(function(res){
+      if (res.status === 401){
+        markSessionExpired();
+        return null;
+      }
+      if (res.status === 403){
+        showCueToast('Comandi remoti non consentiti (modalità sola lettura)');
+        return null;
+      }
+      if (res.status === 429){
+        showCueToast('Troppi comandi ravvicinati: attendi un istante');
+        return null;
+      }
+      return res.json().catch(function(){ return null; });
+    }).then(function(data){
+      if (data && !data.executed && data.message && data.blockReason !== 'Debounced'){
+        showCueToast(data.message);
+      }
+      pollCuesState(true);
+      schedulePoll(50);
+    }).catch(function(){
+      showCueToast('Errore di rete durante l\'invio del comando');
+    }).finally(function(){
+      cueCmdBusy = false;
+    });
+  }
+
+  btnCueGo.addEventListener('click', function(){ sendCueAction('/api/cues/go'); });
+  btnCueHoldAuto.addEventListener('click', function(){ sendCueAction('/api/cues/hold-auto'); });
+
+  function renderCues(cs){
+    var hasSheet = !!(cs && cs.hasSheet && cs.cues && cs.cues.length > 0);
+    cueEmpty.style.display = hasSheet ? 'none' : 'flex';
+    cueScroll.style.display = hasSheet ? 'flex' : 'none';
+
+    var canCmd = !!(cs && cs.allowRemoteCommands) || !!(lastState && lastState.allowRemoteCommands);
+    cueDock.classList.toggle('show', hasSheet && canCmd);
+    if (!hasSheet) return;
+
+    var cues = cs.cues || [];
+    var activeCue = null;
+    var standbyCue = null;
+    for (var i = 0; i < cues.length; i++){
+      if (cs.activeCueId && cues[i].id === cs.activeCueId) activeCue = cues[i];
+      if (cs.standbyCueId && cues[i].id === cs.standbyCueId) standbyCue = cues[i];
+    }
+
+    cueSheetName.textContent = cs.sheetName || 'Scaletta';
+    cueReadonlyPill.style.display = canCmd ? 'none' : 'inline-block';
+
+    var eng = cs.engineState || 'Idle';
+    var isOvr = eng === 'Overridden';
+    var isAuto = eng === 'AutoFollowArmed';
+    var isLive = eng === 'Running' || isAuto;
+
+    cueEngineBadge.textContent = isOvr ? 'OVERRIDE' : (isAuto ? 'AUTO' : (isLive ? 'LIVE' : 'IDLE'));
+    cueEngineBadge.className = 'cue-st' + (isOvr ? ' ovr' : (isLive ? ' live' : ''));
+
+    cueNowCard.classList.toggle('ovr', isOvr);
+    cueNowLabel.textContent = isOvr ? 'NOW · OVERRIDE' : (activeCue ? 'NOW · ON AIR' : 'NOW · IN ATTESA');
+    cueNowVal.textContent = activeCue ? formatCueLabel(activeCue) : 'In attesa di avvio';
+
+    if (isAuto){
+      cueAutoPill.classList.add('show');
+      var held = !!cs.isAutoFollowHeld;
+      var rem = typeof cs.autoFollowRemainingSec === 'number' ? cs.autoFollowRemainingSec : null;
+      cueAutoPill.textContent = held ? 'AUTO HOLD' : (rem !== null ? ('AUTO ' + formatCountdown(rem)) : 'AUTO');
+      cueAutoPill.classList.toggle('held', held);
+      cueAutoPill.classList.toggle('warn', !held && rem !== null && rem <= 15 && rem > 5);
+      cueAutoPill.classList.toggle('crit', !held && rem !== null && rem <= 5);
+    } else {
+      cueAutoPill.classList.remove('show','held','warn','crit');
+    }
+
+    cueNextVal.textContent = standbyCue ? formatCueLabel(standbyCue) : 'FINE SCALETTA';
+
+    if (cs.stageMessage){
+      cueStageNote.classList.add('show');
+      cueStageNoteTxt.textContent = cs.stageMessage;
+    } else {
+      cueStageNote.classList.remove('show');
+      cueStageNoteTxt.textContent = '';
+    }
+
+    if (cs.lastWarning){
+      cueWarnBox.classList.add('show');
+      cueWarnBox.textContent = cs.lastWarning;
+    } else {
+      cueWarnBox.classList.remove('show');
+      cueWarnBox.textContent = '';
+    }
+
+    if (canCmd){
+      btnCueGo.disabled = !standbyCue;
+      btnCueGo.textContent = standbyCue ? ('GO → ' + formatCueLabel(standbyCue)) : 'FINE SCALETTA';
+      btnCueHoldAuto.classList.toggle('show', isAuto);
+      btnCueHoldAuto.classList.toggle('held', isAuto && !!cs.isAutoFollowHeld);
+      btnCueHoldAuto.textContent = cs.isAutoFollowHeld ? 'AUTO HOLD' : 'HOLD AUTO';
+    }
+
+    var nextSig = (cs.activeCueId || '') + '|' + (cs.standbyCueId || '') + '|' + eng + '|' +
+      cues.map(function(c){
+        return c.id + ':' + (c.number || '') + ':' + c.type + ':' + (c.title || '') + ':' + (c.operatorNote || '') + ':' + (c.colorHex || '') + ':' + (c.isSourceMissing ? 1 : 0);
+      }).join(';');
+
+    if (nextSig !== cueListSig){
+      cueListSig = nextSig;
+      cueList.innerHTML = '';
+      var scrollTarget = null;
+      for (var j = 0; j < cues.length; j++){
+        var c = cues[j];
+        if (c.type === 'SectionHeader'){
+          var sec = document.createElement('div');
+          sec.className = 'cue-sec';
+          var sbar = document.createElement('div');
+          sbar.className = 'cue-sec-bar';
+          if (c.colorHex) sbar.style.background = c.colorHex;
+          var stitle = document.createElement('div');
+          stitle.className = 'cue-sec-title';
+          stitle.textContent = c.title || 'SEZIONE';
+          sec.appendChild(sbar);
+          sec.appendChild(stitle);
+          cueList.appendChild(sec);
+          continue;
+        }
+
+        var isAct = !!(cs.activeCueId && c.id === cs.activeCueId);
+        var isRowOvr = isAct && isOvr;
+        var isNext = !!(cs.standbyCueId && c.id === cs.standbyCueId);
+
+        var row = document.createElement('div');
+        row.className = 'cue-row' + (isRowOvr ? ' is-ovr' : (isAct ? ' is-active' : (isNext ? ' is-next' : '')));
+
+        var bar = document.createElement('div');
+        bar.className = 'cue-bar';
+        if (c.colorHex) bar.style.background = c.colorHex;
+        row.appendChild(bar);
+
+        var num = document.createElement('div');
+        num.className = 'cue-num';
+        num.textContent = c.number || '—';
+        row.appendChild(num);
+
+        var body = document.createElement('div');
+        body.className = 'cue-body';
+        var ttl = document.createElement('div');
+        ttl.className = 'cue-title';
+        ttl.textContent = c.title || 'Cue';
+        body.appendChild(ttl);
+        if (c.operatorNote){
+          var note = document.createElement('div');
+          note.className = 'cue-note';
+          note.textContent = c.operatorNote;
+          body.appendChild(note);
+        }
+        row.appendChild(body);
+
+        var right = document.createElement('div');
+        right.className = 'cue-right';
+        if (c.type === 'NoteOnly'){
+          var nt = document.createElement('span');
+          nt.className = 'cue-tag note';
+          nt.textContent = 'NOTA';
+          right.appendChild(nt);
+        }
+        if (c.isSourceMissing){
+          var ms = document.createElement('span');
+          ms.className = 'cue-tag miss';
+          ms.textContent = '⚠';
+          right.appendChild(ms);
+        }
+        if (isRowOvr){
+          var ov = document.createElement('span');
+          ov.className = 'cue-tag ovr';
+          ov.textContent = 'OVR';
+          right.appendChild(ov);
+        } else if (isAct){
+          var oa = document.createElement('span');
+          oa.className = 'cue-tag onair';
+          oa.textContent = 'ON AIR';
+          right.appendChild(oa);
+        } else if (isNext){
+          var nx = document.createElement('span');
+          nx.className = 'cue-tag next';
+          nx.textContent = 'NEXT';
+          right.appendChild(nx);
+        }
+        row.appendChild(right);
+        cueList.appendChild(row);
+
+        if (isAct || (!scrollTarget && isNext)){
+          scrollTarget = row;
+        }
+      }
+
+      var cueScrollKey = (cs.activeCueId || '') + '|' + (cs.standbyCueId || '');
+      if (scrollTarget && cueScrollKey !== lastScrolledCueKey){
+        lastScrolledCueKey = cueScrollKey;
+        try { scrollTarget.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch(e){}
+      }
+    }
+  }
+
+  function pollCuesState(force){
+    if (sessionExpired) return;
+    var headers = {};
+    if (!force && lastCuesEtag) headers['If-None-Match'] = lastCuesEtag;
+
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var abortTimer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 2200) : null;
+
+    fetch('/api/cues/state', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: headers,
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function(res){
+      if (abortTimer) clearTimeout(abortTimer);
+      if (res.status === 401){
+        markSessionExpired();
+        return null;
+      }
+      if (res.status === 304) return null;
+      if (!res.ok) return null;
+      var et = res.headers.get('ETag');
+      if (et) lastCuesEtag = et;
+      return res.json();
+    }).then(function(data){
+      if (!data) return;
+      lastCuesState = data;
+      renderCues(data);
+    }).catch(function(){
+      if (abortTimer) clearTimeout(abortTimer);
+    });
+  }
 
   function findSourceName(sources, id){
     if (!id || !sources) return '—';
@@ -736,6 +1173,15 @@ button,select{font-family:inherit;touch-action:manipulation}
       setConnState('ok', 'CONNESSO');
       renderTally(data);
       renderRegia(data);
+      var cv = typeof data.cuesVersion === 'number' ? data.cuesVersion : 0;
+      if (cv !== lastCuesVersion){
+        lastCuesVersion = cv;
+        if (activeTab === 'scaletta' || lastCuesState === null){
+          pollCuesState(false);
+        }
+      } else if (activeTab === 'scaletta' && lastCuesState !== null){
+        renderCues(lastCuesState);
+      }
       schedulePoll(280);
     }).catch(function(){
       if (abortTimer) clearTimeout(abortTimer);

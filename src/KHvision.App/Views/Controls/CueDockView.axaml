@@ -325,6 +325,30 @@
                           <TextBlock Text="PALCO" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
                         </Border>
                       </WrapPanel>
+
+                      <!-- Avanzamento discreto e tempo residuo su riga ON AIR (video / countdown locale) -->
+                      <Grid IsVisible="{Binding HasActiveProgress}"
+                            ColumnDefinitions="*,Auto"
+                            Margin="0,3,0,0">
+                        <ProgressBar Grid.Column="0"
+                                     Classes="bc-cue-progress"
+                                     Classes.is-warning="{Binding IsActiveRemainingWarning}"
+                                     Classes.is-critical="{Binding IsActiveRemainingCritical}"
+                                     Minimum="0"
+                                     Maximum="100"
+                                     Value="{Binding ActiveProgressPercent}"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,6,0" />
+                        <TextBlock Grid.Column="1"
+                                   Classes="bc-cue-remaining"
+                                   Classes.is-warning="{Binding IsActiveRemainingWarning}"
+                                   Classes.is-critical="{Binding IsActiveRemainingCritical}"
+                                   Text="{Binding ActiveRemainingText}"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   FontSize="9"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center" />
+                      </Grid>
                     </StackPanel>
 
                     <!-- Destra: Alert Pre-Flight + Badge ON AIR / OVR / NEXT -->
@@ -532,10 +556,10 @@
                                  FormatString="0"
                                  Value="{Binding InspectorPreRollOffsetMs, Mode=TwoWay}" />
                 </Grid>
-                <TextBlock Text="Nota: il trigger automatico a fine clip verrà attivato nello Step 7C (già salvato nel file progetto)."
+                <TextBlock Text="Auto-Follow attivo: esegue automaticamente il prossimo Cue al raggiungimento del Pre-Roll."
                            FontSize="9"
                            Foreground="{StaticResource TextSecondaryBrush}"
-                           Opacity="0.8"
+                           Opacity="0.85"
                            TextWrapping="Wrap" />
               </StackPanel>
 
@@ -615,9 +639,9 @@
             </StackPanel>
 
             <!-- SEZIONE PALCO (Standard e NoteOnly) -->
-            <StackPanel Spacing="3" IsVisible="{Binding CanEditSelectedStageFields}">
+            <StackPanel Spacing="5" IsVisible="{Binding CanEditSelectedStageFields}">
               <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,2" />
-              <TextBlock Text="MESSAGGIO MONITOR DI PALCO"
+              <TextBlock Text="MONITOR DI PALCO &amp; TIMER"
                          FontFamily="{StaticResource MonoFont}"
                          FontSize="8.5"
                          FontWeight="Bold"
@@ -626,6 +650,24 @@
               <TextBox Classes="bc-cue-input"
                        Text="{Binding InspectorStageMessage, Mode=TwoWay}"
                        Watermark="Avviso breve per il relatore..." />
+              <Grid ColumnDefinitions="*,6,86">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="TIMER PALCO" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <ComboBox Classes="bc-cue-combo"
+                            ItemsSource="{Binding StageTimerCommandOptions}"
+                            SelectedItem="{Binding InspectorStageTimerCommandOption, Mode=TwoWay}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="2" IsVisible="{Binding ShowStageTimerDurationField}">
+                  <TextBlock Text="DURATA (sec)" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                  <NumericUpDown Classes="bc-cue-num"
+                                 Minimum="1"
+                                 Maximum="86400"
+                                 Increment="10"
+                                 FormatString="0"
+                                 Watermark="60"
+                                 Value="{Binding InspectorStageTimerDurationSec, Mode=TwoWay}" />
+                </StackPanel>
+              </Grid>
             </StackPanel>
 
           </StackPanel>
@@ -668,6 +710,40 @@
                       VerticalAlignment="Top" />
             </Grid>
           </Border>
+
+          <!-- Fascia Auto-Follow armato: badge countdown + HOLD AUTO (sempre attivo anche in SAFE LOCK) -->
+          <Grid IsVisible="{Binding IsAutoFollowArmed}"
+                ColumnDefinitions="*,6,Auto">
+            <Border Grid.Column="0"
+                    Classes="bc-cue-auto-badge"
+                    Classes.is-held="{Binding IsAutoFollowHeld}"
+                    Classes.is-warning="{Binding IsAutoFollowWarning}"
+                    Classes.is-critical="{Binding IsAutoFollowCritical}">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <Border Width="7"
+                        Height="7"
+                        CornerRadius="4"
+                        Classes="bc-cue-auto-dot"
+                        Classes.is-held="{Binding IsAutoFollowHeld}"
+                        Classes.is-warning="{Binding IsAutoFollowWarning}"
+                        Classes.is-critical="{Binding IsAutoFollowCritical}"
+                        VerticalAlignment="Center" />
+                <TextBlock Text="{Binding AutoFollowBadgeText}"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="11.5"
+                           FontWeight="Bold"
+                           LetterSpacing="0.6"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+            </Border>
+
+            <Button Grid.Column="2"
+                    Classes="bc-cue-hold-auto-btn"
+                    Classes.is-held="{Binding IsAutoFollowHeld}"
+                    Content="HOLD AUTO"
+                    ToolTip.Tip="Sospende o riprende l'avanzamento automatico a fine clip (sempre attivo anche in SAFE LOCK)"
+                    Command="{Binding ToggleAutoFollowHoldCommand}" />
+          </Grid>
 
           <!-- Micro-controlli secondari: STANDBY ↑ | STANDBY ↓ | RE-FIRE | RESET -->
           <Grid ColumnDefinitions="*,4,*,4,*,4,*">

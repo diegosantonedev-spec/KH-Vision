@@ -27,6 +27,8 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
     private const long ActiveClientWindowMs = 10_000;
     private const int RateLimitMaxFailures = 5;
     private const long RateLimitWindowMs = 60_000;
+    private const int CommandRateLimitMaxRequests = 30;
+    private const long CommandRateLimitWindowMs = 10_000;
 
     private static readonly HashSet<string> AllowedCommands = new(StringComparer.Ordinal)
     {
@@ -73,8 +75,10 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
     private readonly SemaphoreSlim _connectionGate = new(MaxConcurrentConnections, MaxConcurrentConnections);
     private readonly Dictionary<string, RemoteSession> _sessions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<long>> _failedAuthByIp = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<long>> _commandHitsByIp = new(StringComparer.Ordinal);
 
     private SnapshotPayload _snapshotPayload;
+    private SnapshotPayload _cuesSnapshotPayload;
     private WebRemoteStatus _status = WebRemoteStatus.Stopped;
     private TcpListener? _listener;
     private CancellationTokenSource? _serverCts;
@@ -92,6 +96,7 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
     {
         _logger = logger ?? NullAppLogger.Instance;
         _snapshotPayload = SerializeSnapshot(WebRemoteStateSnapshot.Empty);
+        _cuesSnapshotPayload = SerializeCuesSnapshot(0, WebRemoteCuesSnapshot.Empty);
     }
 
     public WebRemoteStatus Status
@@ -107,6 +112,8 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
 
     public event Action<WebRemoteStatus>? StatusChanged;
     public event Action<string, string?>? CommandReceived;
+    public Func<CancellationToken, Task<WebRemoteCueActionResult>>? CueGoHandler { get; set; }
+    public Func<CancellationToken, Task<WebRemoteCueActionResult>>? CueToggleHoldAutoHandler { get; set; }
 
     public async Task StartAsync(WebRemoteSettings settings)
     {
@@ -188,6 +195,7 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
 
             _sessions.Clear();
             _failedAuthByIp.Clear();
+            _commandHitsByIp.Clear();
 
             _listener = listener;
             _serverCts = cts;
@@ -233,6 +241,7 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
 
             _sessions.Clear();
             _failedAuthByIp.Clear();
+            _commandHitsByIp.Clear();
             _pin = string.Empty;
             _bootstrapToken = string.Empty;
             _status = WebRemoteStatus.Stopped;
@@ -293,6 +302,17 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
             Volatile.Write(ref _snapshotPayload, next);
         }
 
+        SnapshotPayload currentCues = Volatile.Read(ref _cuesSnapshotPayload);
+        if (currentCues.Version != snapshot.CuesVersion || currentCues.JsonBytes.Length == 0)
+        {
+            WebRemoteCuesSnapshot cues = snapshot.Cues ?? WebRemoteCuesSnapshot.Empty with
+            {
+                AllowRemoteCommands = snapshot.AllowRemoteCommands
+            };
+            SnapshotPayload nextCues = SerializeCuesSnapshot(snapshot.CuesVersion, cues);
+            Volatile.Write(ref _cuesSnapshotPayload, nextCues);
+        }
+
         // Aggiorna a caldo anche il flag AllowRemoteCommands sul server se cambiato
         if (_allowRemoteCommands != snapshot.AllowRemoteCommands)
         {
@@ -330,6 +350,7 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
             _bootstrapToken = GenerateUrlSafeToken(24);
             _sessions.Clear();
             _failedAuthByIp.Clear();
+            _commandHitsByIp.Clear();
             _status = BuildRunningStatusLocked(activeClientsCount: 0);
             updatedStatus = _status;
         }
@@ -543,9 +564,47 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
             return;
         }
 
+        if (method == "GET" && path == "/api/cues/state")
+        {
+            RemoteSession? session = TryGetValidSession(req, touchActivity: true);
+            if (session is null)
+            {
+                await WriteJsonResponseAsync(stream, 401, "Unauthorized", "{\"error\":\"unauthorized\"}"u8.ToArray(), extraHeaders: null, ct).ConfigureAwait(false);
+                return;
+            }
+
+            SnapshotPayload cuesPayload = Volatile.Read(ref _cuesSnapshotPayload);
+            req.Headers.TryGetValue("If-None-Match", out string? ifNoneMatch);
+            if (MatchesIfNoneMatch(ifNoneMatch, cuesPayload.Etag))
+            {
+                await WriteNotModifiedAsync(stream, cuesPayload.Etag, ct).ConfigureAwait(false);
+                return;
+            }
+
+            string[] etagHeaders =
+            [
+                $"ETag: {cuesPayload.Etag}",
+                "Cache-Control: no-cache"
+            ];
+            await WriteJsonResponseAsync(stream, 200, "OK", cuesPayload.JsonBytes, etagHeaders, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (method == "POST" && path == "/api/cues/go")
+        {
+            await HandlePostCueActionAsync(stream, req, remoteIp, isGoCommand: true, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (method == "POST" && path == "/api/cues/hold-auto")
+        {
+            await HandlePostCueActionAsync(stream, req, remoteIp, isGoCommand: false, ct).ConfigureAwait(false);
+            return;
+        }
+
         if (method == "POST" && path == "/api/cmd")
         {
-            await HandlePostCommandAsync(stream, req, ct).ConfigureAwait(false);
+            await HandlePostCommandAsync(stream, req, remoteIp, ct).ConfigureAwait(false);
             return;
         }
 
@@ -642,8 +701,20 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
         await WriteRedirectAsync(stream, "/", cookieHeaders, ct).ConfigureAwait(false);
     }
 
-    private async Task HandlePostCommandAsync(NetworkStream stream, HttpRequestData req, CancellationToken ct)
+    private async Task HandlePostCommandAsync(NetworkStream stream, HttpRequestData req, string remoteIp, CancellationToken ct)
     {
+        if (IsRateLimited(remoteIp, out int authRetryAfter))
+        {
+            await WriteJsonResponseAsync(
+                stream,
+                429,
+                "Too Many Requests",
+                "{\"error\":\"rate_limited\"}"u8.ToArray(),
+                [$"Retry-After: {authRetryAfter}"],
+                ct).ConfigureAwait(false);
+            return;
+        }
+
         RemoteSession? session = TryGetValidSession(req, touchActivity: true);
         if (session is null)
         {
@@ -654,6 +725,7 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
         req.Headers.TryGetValue("X-KHV-CSRF", out string? csrfHeader);
         if (string.IsNullOrEmpty(csrfHeader) || !FixedTimeEqualsString(csrfHeader.Trim(), session.CsrfToken))
         {
+            RecordFailedAuth(remoteIp);
             await WriteJsonResponseAsync(stream, 403, "Forbidden", "{\"error\":\"invalid_csrf\"}"u8.ToArray(), extraHeaders: null, ct).ConfigureAwait(false);
             return;
         }
@@ -661,6 +733,18 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
         if (!_allowRemoteCommands)
         {
             await WriteJsonResponseAsync(stream, 403, "Forbidden", "{\"error\":\"read_only_mode\"}"u8.ToArray(), extraHeaders: null, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (IsCommandRateLimited(remoteIp, out int cmdRetryAfter))
+        {
+            await WriteJsonResponseAsync(
+                stream,
+                429,
+                "Too Many Requests",
+                "{\"error\":\"rate_limited\"}"u8.ToArray(),
+                [$"Retry-After: {cmdRetryAfter}"],
+                ct).ConfigureAwait(false);
             return;
         }
 
@@ -714,6 +798,90 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
         }
 
         await WriteJsonResponseAsync(stream, 200, "OK", "{\"ok\":true}"u8.ToArray(), extraHeaders: null, ct).ConfigureAwait(false);
+    }
+
+    private async Task HandlePostCueActionAsync(
+        NetworkStream stream,
+        HttpRequestData req,
+        string remoteIp,
+        bool isGoCommand,
+        CancellationToken ct)
+    {
+        if (IsRateLimited(remoteIp, out int authRetryAfter))
+        {
+            await WriteJsonResponseAsync(
+                stream,
+                429,
+                "Too Many Requests",
+                "{\"error\":\"rate_limited\"}"u8.ToArray(),
+                [$"Retry-After: {authRetryAfter}"],
+                ct).ConfigureAwait(false);
+            return;
+        }
+
+        RemoteSession? session = TryGetValidSession(req, touchActivity: true);
+        if (session is null)
+        {
+            await WriteJsonResponseAsync(stream, 401, "Unauthorized", "{\"error\":\"unauthorized\"}"u8.ToArray(), extraHeaders: null, ct).ConfigureAwait(false);
+            return;
+        }
+
+        req.Headers.TryGetValue("X-KHV-CSRF", out string? csrfHeader);
+        if (string.IsNullOrEmpty(csrfHeader) || !FixedTimeEqualsString(csrfHeader.Trim(), session.CsrfToken))
+        {
+            RecordFailedAuth(remoteIp);
+            await WriteJsonResponseAsync(stream, 403, "Forbidden", "{\"error\":\"invalid_csrf\"}"u8.ToArray(), extraHeaders: null, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (!_allowRemoteCommands)
+        {
+            await WriteJsonResponseAsync(stream, 403, "Forbidden", "{\"error\":\"read_only_mode\"}"u8.ToArray(), extraHeaders: null, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (IsCommandRateLimited(remoteIp, out int cmdRetryAfter))
+        {
+            await WriteJsonResponseAsync(
+                stream,
+                429,
+                "Too Many Requests",
+                "{\"error\":\"rate_limited\"}"u8.ToArray(),
+                [$"Retry-After: {cmdRetryAfter}"],
+                ct).ConfigureAwait(false);
+            return;
+        }
+
+        Func<CancellationToken, Task<WebRemoteCueActionResult>>? handler = isGoCommand
+            ? CueGoHandler
+            : CueToggleHoldAutoHandler;
+
+        if (handler is null)
+        {
+            byte[] unavailable = JsonSerializer.SerializeToUtf8Bytes(
+                new WebRemoteCueActionResult(Ok: false, Executed: false, Message: "Motore scaletta non disponibile."),
+                JsonOptions);
+            await WriteJsonResponseAsync(stream, 503, "Service Unavailable", unavailable, extraHeaders: null, ct).ConfigureAwait(false);
+            return;
+        }
+
+        WebRemoteCueActionResult actionResult;
+        try
+        {
+            actionResult = await handler(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("WebRemote", $"Errore comando scaletta '{(isGoCommand ? "go" : "hold-auto")}': {ex.Message}");
+            actionResult = new WebRemoteCueActionResult(Ok: false, Executed: false, Message: ex.Message);
+        }
+
+        byte[] jsonBytes = JsonSerializer.SerializeToUtf8Bytes(actionResult, JsonOptions);
+        await WriteJsonResponseAsync(stream, 200, "OK", jsonBytes, extraHeaders: null, ct).ConfigureAwait(false);
     }
 
     private RemoteSession CreateSession()
@@ -970,30 +1138,84 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
         }
     }
 
+    private bool IsCommandRateLimited(string remoteIp, out int retryAfterSeconds)
+    {
+        long now = Environment.TickCount64;
+        lock (_stateLock)
+        {
+            if (_commandHitsByIp.Count > 256)
+            {
+                PruneRateLimitMapLocked(now);
+            }
+
+            if (!_commandHitsByIp.TryGetValue(remoteIp, out List<long>? hits))
+            {
+                hits = [];
+                _commandHitsByIp[remoteIp] = hits;
+            }
+
+            long cutoff = now - CommandRateLimitWindowMs;
+            hits.RemoveAll(t => t < cutoff);
+
+            if (hits.Count >= CommandRateLimitMaxRequests)
+            {
+                long oldest = hits[0];
+                long remainingMs = Math.Max(1000, CommandRateLimitWindowMs - (now - oldest));
+                retryAfterSeconds = (int)Math.Ceiling(remainingMs / 1000.0);
+                return true;
+            }
+
+            hits.Add(now);
+            retryAfterSeconds = 0;
+            return false;
+        }
+    }
+
     private void PruneRateLimitMapLocked(long nowMs)
     {
-        if (_failedAuthByIp.Count == 0)
+        if (_failedAuthByIp.Count > 0)
         {
-            return;
-        }
-
-        long cutoff = nowMs - RateLimitWindowMs;
-        List<string>? emptyKeys = null;
-        foreach (var kv in _failedAuthByIp)
-        {
-            kv.Value.RemoveAll(t => t < cutoff);
-            if (kv.Value.Count == 0)
+            long cutoff = nowMs - RateLimitWindowMs;
+            List<string>? emptyKeys = null;
+            foreach (var kv in _failedAuthByIp)
             {
-                emptyKeys ??= [];
-                emptyKeys.Add(kv.Key);
+                kv.Value.RemoveAll(t => t < cutoff);
+                if (kv.Value.Count == 0)
+                {
+                    emptyKeys ??= [];
+                    emptyKeys.Add(kv.Key);
+                }
+            }
+
+            if (emptyKeys is not null)
+            {
+                foreach (string key in emptyKeys)
+                {
+                    _failedAuthByIp.Remove(key);
+                }
             }
         }
 
-        if (emptyKeys is not null)
+        if (_commandHitsByIp.Count > 0)
         {
-            foreach (string key in emptyKeys)
+            long cmdCutoff = nowMs - CommandRateLimitWindowMs;
+            List<string>? emptyCmdKeys = null;
+            foreach (var kv in _commandHitsByIp)
             {
-                _failedAuthByIp.Remove(key);
+                kv.Value.RemoveAll(t => t < cmdCutoff);
+                if (kv.Value.Count == 0)
+                {
+                    emptyCmdKeys ??= [];
+                    emptyCmdKeys.Add(kv.Key);
+                }
+            }
+
+            if (emptyCmdKeys is not null)
+            {
+                foreach (string key in emptyCmdKeys)
+                {
+                    _commandHitsByIp.Remove(key);
+                }
             }
         }
     }
@@ -1028,6 +1250,12 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
     {
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(snapshot, JsonOptions);
         return new SnapshotPayload(snapshot.Version, $"\"v-{snapshot.Version}\"", json);
+    }
+
+    private static SnapshotPayload SerializeCuesSnapshot(long cuesVersion, WebRemoteCuesSnapshot cues)
+    {
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(cues, JsonOptions);
+        return new SnapshotPayload(cuesVersion, $"\"c-{cuesVersion}\"", json);
     }
 
     private static async Task<HttpReadResult> ReadHttpRequestAsync(NetworkStream stream, CancellationToken ct)

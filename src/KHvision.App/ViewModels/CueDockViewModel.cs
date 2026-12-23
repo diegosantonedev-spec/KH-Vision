@@ -86,6 +86,15 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         new(CueBgmMode.Stop, "Stop")
     ];
 
+    public IReadOnlyList<CueEnumOption<CueStageTimerCommand>> StageTimerCommandOptions { get; } =
+    [
+        new(CueStageTimerCommand.NoChange, "Nessun cambio"),
+        new(CueStageTimerCommand.StartCountdown, "Avvia countdown locale"),
+        new(CueStageTimerCommand.Pause, "Pausa countdown"),
+        new(CueStageTimerCommand.Reset, "Azzera countdown"),
+        new(CueStageTimerCommand.SyncKhTimer, "Sincronizza KH Timer")
+    ];
+
     [ObservableProperty]
     private bool _isCueDockVisible;
 
@@ -112,6 +121,21 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private CueEngineState _engineState = CueEngineState.Idle;
+
+    [ObservableProperty]
+    private bool _isAutoFollowArmed;
+
+    [ObservableProperty]
+    private bool _isAutoFollowHeld;
+
+    [ObservableProperty]
+    private double? _autoFollowRemainingSec;
+
+    [ObservableProperty]
+    private string _autoFollowBadgeText = "AUTO";
+
+    [ObservableProperty]
+    private CueRemainingSeverity _autoFollowSeverity = CueRemainingSeverity.Neutral;
 
     [ObservableProperty]
     private string? _lastWarning;
@@ -192,6 +216,14 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _inspectorStageMessage = string.Empty;
 
+    [ObservableProperty]
+    private CueEnumOption<CueStageTimerCommand>? _inspectorStageTimerCommandOption;
+
+    [ObservableProperty]
+    private decimal? _inspectorStageTimerDurationSec;
+
+    public event Action? SheetContentChanged;
+
     public CueDockViewModel(
         ShowCueEngine engine,
         Func<string, string?> resolveSourceName,
@@ -230,7 +262,11 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     public bool HasLastWarning => !string.IsNullOrWhiteSpace(LastWarning);
     public bool HasGoButtonSubCaption => !string.IsNullOrWhiteSpace(GoButtonSubCaption);
     public bool HasNoCues => Cues.Count == 0;
+    public bool HasAnyCues => Cues.Count > 0;
     public bool ShowAutoFollowStep7CHint => InspectorEndOfMediaOption?.Value == CueEndOfMediaBehavior.AutoFollowNextCue;
+    public bool ShowStageTimerDurationField => InspectorStageTimerCommandOption?.Value == CueStageTimerCommand.StartCountdown;
+    public bool IsAutoFollowWarning => !IsAutoFollowHeld && AutoFollowSeverity == CueRemainingSeverity.Warning;
+    public bool IsAutoFollowCritical => !IsAutoFollowHeld && AutoFollowSeverity == CueRemainingSeverity.Critical;
     public bool ShowBgmDuckField => InspectorBgmModeOption?.Value == CueBgmMode.Duck;
     public bool ShowBgmFadeField => InspectorBgmModeOption?.Value is CueBgmMode.FadeIn or CueBgmMode.FadeOut or CueBgmMode.Duck or CueBgmMode.RestoreVolume;
     public bool ShowFadeDurationField => InspectorTransitionOption?.Value == CueTransitionMode.Fade;
@@ -323,6 +359,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         RefreshAllSourceAvailability();
         ApplySnapshotOnUiThread(_engine.CurrentSnapshot);
         NotifyCollectionAndCapabilityProperties();
+        SheetContentChanged?.Invoke();
     }
 
     public void ResetToEmpty(bool closeDock = true)
@@ -342,6 +379,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
 
         ApplySnapshotOnUiThread(_engine.CurrentSnapshot);
         NotifyCollectionAndCapabilityProperties();
+        SheetContentChanged?.Invoke();
     }
 
     public void SyncSourcesAndPresets(
@@ -394,6 +432,43 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         {
             item.UpdateSourceAvailability(_resolveSourceName, _isSourceAvailable);
         }
+
+        SheetContentChanged?.Invoke();
+    }
+
+    public void UpdateActiveCueProgress(double? remainingSeconds, double? progressRatio)
+    {
+        CueRuntimeSnapshot snap = _engine.CurrentSnapshot;
+        Guid? activeId = snap.ActiveCueId;
+
+        foreach (CueItemViewModel item in Cues)
+        {
+            if (activeId.HasValue && item.Id == activeId.Value)
+            {
+                item.UpdateActiveProgress(remainingSeconds, progressRatio);
+            }
+            else if (item.HasActiveProgress)
+            {
+                item.ClearActiveProgress();
+            }
+        }
+    }
+
+    public async Task<CueGoResult> ExecuteRemoteGoAsync(CancellationToken ct = default)
+    {
+        if (!_hasEngineLoadedCurrentSheet && _sheet.Cues.Count > 0)
+        {
+            EnsureSheetLoadedInEngine();
+        }
+
+        CueGoResult result = await _engine.GoAsync(ct).ConfigureAwait(false);
+        return result;
+    }
+
+    public CueRuntimeSnapshot ExecuteRemoteToggleAutoFollowHold()
+    {
+        _engine.ToggleAutoFollowHold();
+        return _engine.CurrentSnapshot;
     }
 
     public async Task ActivateCueAsStandbyAsync(CueItemViewModel? item)
@@ -484,6 +559,19 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
 
         _engine.StopAndReset();
         _reportStatus("Scaletta riportata in stato IDLE sul primo Cue", false);
+    }
+
+    /// <summary>
+    /// Congela o riattiva l'Auto-Follow armato: SEMPRE attivo anche in SAFE LOCK.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(IsAutoFollowArmed))]
+    private void ToggleAutoFollowHold()
+    {
+        _engine.ToggleAutoFollowHold();
+        bool held = _engine.CurrentSnapshot.IsAutoFollowHeld;
+        _reportStatus(
+            held ? "Auto-Follow in HOLD (avanzamento automatico sospeso)" : "Auto-Follow ripreso",
+            held);
     }
 
     [RelayCommand]
@@ -680,6 +768,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         ApplySnapshotOnUiThread(_engine.CurrentSnapshot);
         NotifyCollectionAndCapabilityProperties();
         _markProjectDirty();
+        SheetContentChanged?.Invoke();
     }
 
     [RelayCommand(CanExecute = nameof(CanMoveSelectedCueUp))]
@@ -697,6 +786,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
 
         NotifyCollectionAndCapabilityProperties();
         _markProjectDirty();
+        SheetContentChanged?.Invoke();
     }
 
     [RelayCommand(CanExecute = nameof(CanMoveSelectedCueDown))]
@@ -714,6 +804,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
 
         NotifyCollectionAndCapabilityProperties();
         _markProjectDirty();
+        SheetContentChanged?.Invoke();
     }
 
     [RelayCommand(CanExecute = nameof(CanEditSelectedCue))]
@@ -749,6 +840,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         if (_suppressSheetSettingsCallbacks) return;
         _sheet.Name = string.IsNullOrWhiteSpace(value) ? ShowCueSheet.DefaultName : value.Trim();
         _markProjectDirty();
+        SheetContentChanged?.Invoke();
     }
 
     partial void OnAutoPreviewNextCueChanged(bool value)
@@ -784,6 +876,26 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsEngineLive));
         OnPropertyChanged(nameof(IsEngineOverride));
     }
+
+    partial void OnIsAutoFollowHeldChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsAutoFollowWarning));
+        OnPropertyChanged(nameof(IsAutoFollowCritical));
+    }
+
+    partial void OnAutoFollowSeverityChanged(CueRemainingSeverity value)
+    {
+        OnPropertyChanged(nameof(IsAutoFollowWarning));
+        OnPropertyChanged(nameof(IsAutoFollowCritical));
+    }
+
+    partial void OnInspectorStageTimerCommandOptionChanged(CueEnumOption<CueStageTimerCommand>? value)
+    {
+        OnPropertyChanged(nameof(ShowStageTimerDurationField));
+        CommitInspectorEdits();
+    }
+
+    partial void OnInspectorStageTimerDurationSecChanged(decimal? value) => CommitInspectorEdits();
 
     partial void OnInspectorNumberChanged(string value) => CommitInspectorEdits();
     partial void OnInspectorTitleChanged(string value) => CommitInspectorEdits();
@@ -858,6 +970,8 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
                 InspectorBgmFadeMs = null;
                 InspectorBgmTargetDuckDb = -14m;
                 InspectorStageMessage = string.Empty;
+                InspectorStageTimerCommandOption = StageTimerCommandOptions[0];
+                InspectorStageTimerDurationSec = null;
             }
             else
             {
@@ -886,6 +1000,8 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
                 InspectorBgmTargetDuckDb = m.Audio?.TargetDuckDb is double duck ? (decimal)Math.Round(duck, 1) : -14m;
 
                 InspectorStageMessage = m.Stage?.StageMessage ?? string.Empty;
+                InspectorStageTimerCommandOption = FindEnumOption(StageTimerCommandOptions, m.Stage?.TimerCommand ?? CueStageTimerCommand.NoChange);
+                InspectorStageTimerDurationSec = m.Stage?.TimerDurationSec;
             }
         }
         finally
@@ -896,6 +1012,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         NotifyColorSwatches();
         OnPropertyChanged(nameof(ShowFadeDurationField));
         OnPropertyChanged(nameof(ShowAutoFollowStep7CHint));
+        OnPropertyChanged(nameof(ShowStageTimerDurationField));
         OnPropertyChanged(nameof(ShowBgmDuckField));
         OnPropertyChanged(nameof(ShowBgmFadeField));
     }
@@ -990,18 +1107,26 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
             m.Audio = null;
         }
 
-        if (nextType != CueItemType.SectionHeader && !string.IsNullOrWhiteSpace(InspectorStageMessage))
+        if (nextType != CueItemType.SectionHeader)
         {
-            m.Stage ??= new CueStageAction();
-            m.Stage.StageMessage = InspectorStageMessage.Trim();
+            string? stageMsg = string.IsNullOrWhiteSpace(InspectorStageMessage) ? null : InspectorStageMessage.Trim();
+            CueStageTimerCommand timerCmd = InspectorStageTimerCommandOption?.Value ?? CueStageTimerCommand.NoChange;
+            int? timerDur = timerCmd == CueStageTimerCommand.StartCountdown && InspectorStageTimerDurationSec is >= 0
+                ? Math.Clamp((int)Math.Round(InspectorStageTimerDurationSec.Value), 0, 86400)
+                : null;
+
+            m.Stage = stageMsg is not null || timerCmd != CueStageTimerCommand.NoChange
+                ? new CueStageAction
+                {
+                    StageMessage = stageMsg,
+                    TimerCommand = timerCmd,
+                    TimerDurationSec = timerDur
+                }
+                : null;
         }
-        else if (m.Stage is not null)
+        else
         {
-            m.Stage.StageMessage = null;
-            if (m.Stage.TimerCommand == CueStageTimerCommand.NoChange)
-            {
-                m.Stage = null;
-            }
+            m.Stage = null;
         }
 
         SelectedCue.RefreshFromModel(_resolveSourceName, _isSourceAvailable);
@@ -1040,6 +1165,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         UpdateGoCaptionFromSnapshot(_engine.CurrentSnapshot);
         NotifyCollectionAndCapabilityProperties();
         _markProjectDirty();
+        SheetContentChanged?.Invoke();
     }
 
     // =========================================================================
@@ -1072,6 +1198,17 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
 
         EngineState = snapshot.State;
         LastWarning = snapshot.LastWarning;
+
+        bool armed = snapshot.State == CueEngineState.AutoFollowArmed;
+        IsAutoFollowArmed = armed;
+        IsAutoFollowHeld = armed && snapshot.IsAutoFollowHeld;
+        AutoFollowRemainingSec = armed ? snapshot.AutoFollowRemainingSec : null;
+        AutoFollowBadgeText = armed
+            ? CueTelemetryHelper.FormatAutoFollowBadge(snapshot.AutoFollowRemainingSec, snapshot.IsAutoFollowHeld)
+            : "AUTO";
+        AutoFollowSeverity = armed
+            ? CueTelemetryHelper.GetRemainingSeverity(snapshot.AutoFollowRemainingSec)
+            : CueRemainingSeverity.Neutral;
 
         foreach (CueItemViewModel item in Cues)
         {
@@ -1157,6 +1294,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         ApplySnapshotOnUiThread(_engine.CurrentSnapshot);
         NotifyCollectionAndCapabilityProperties();
         _markProjectDirty();
+        SheetContentChanged?.Invoke();
     }
 
     private int ResolveInsertIndex()
@@ -1235,6 +1373,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     private void NotifyCollectionAndCapabilityProperties()
     {
         OnPropertyChanged(nameof(HasNoCues));
+        OnPropertyChanged(nameof(HasAnyCues));
         OnPropertyChanged(nameof(CanResetEngine));
         OnPropertyChanged(nameof(TopBarButtonLabel));
         UpdateCanMoveStandby();
@@ -1263,6 +1402,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         StandbyPreviousCommand.NotifyCanExecuteChanged();
         StandbyNextCommand.NotifyCanExecuteChanged();
         StopAndResetCommand.NotifyCanExecuteChanged();
+        ToggleAutoFollowHoldCommand.NotifyCanExecuteChanged();
         AddStandardCueCommand.NotifyCanExecuteChanged();
         AddSectionHeaderCommand.NotifyCanExecuteChanged();
         AddNoteCueCommand.NotifyCanExecuteChanged();

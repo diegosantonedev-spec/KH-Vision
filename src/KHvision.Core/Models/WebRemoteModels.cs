@@ -79,7 +79,11 @@ public sealed record WebRemoteStateSnapshot(
     [property: JsonPropertyName("transitionDurationMs")] int TransitionDurationMs,
     [property: JsonPropertyName("sources")] IReadOnlyList<WebRemoteSourceItem> Sources,
     [property: JsonPropertyName("activeMedia")] WebRemoteActiveMediaInfo? ActiveMedia,
-    [property: JsonPropertyName("khTimer")] WebRemoteKhTimerInfo? KhTimer)
+    [property: JsonPropertyName("khTimer")] WebRemoteKhTimerInfo? KhTimer,
+    [property: JsonPropertyName("hasCueSheet")] bool HasCueSheet = false,
+    [property: JsonPropertyName("cueEngineState")] string? CueEngineState = null,
+    [property: JsonPropertyName("cuesVersion")] long CuesVersion = 0,
+    [property: JsonIgnore] WebRemoteCuesSnapshot? Cues = null)
 {
     public static WebRemoteStateSnapshot Empty { get; } = new(
         Version: 0,
@@ -98,7 +102,11 @@ public sealed record WebRemoteStateSnapshot(
         TransitionDurationMs: 500,
         Sources: [],
         ActiveMedia: null,
-        KhTimer: null);
+        KhTimer: null,
+        HasCueSheet: false,
+        CueEngineState: "Idle",
+        CuesVersion: 0,
+        Cues: WebRemoteCuesSnapshot.Empty);
 }
 
 public sealed record WebRemoteSourceItem(
@@ -120,3 +128,58 @@ public sealed record WebRemoteKhTimerInfo(
     [property: JsonPropertyName("partTitle")] string PartTitle,
     [property: JsonPropertyName("isWarning")] bool IsWarning,
     [property: JsonPropertyName("isOvertime")] bool IsOvertime);
+
+/// <summary>
+/// Elemento sintetico della scaletta Cue esposto dal Web-Remote su GET /api/cues/state.
+/// </summary>
+public sealed record WebRemoteCueItem(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("number")] string Number,
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("operatorNote")] string? OperatorNote,
+    [property: JsonPropertyName("colorHex")] string? ColorHex,
+    [property: JsonPropertyName("isSourceMissing")] bool IsSourceMissing);
+
+/// <summary>
+/// Snapshot immutabile della scaletta Cue esposto su GET /api/cues/state con supporto ETag/304.
+/// </summary>
+public sealed record WebRemoteCuesSnapshot(
+    [property: JsonPropertyName("hasSheet")] bool HasSheet,
+    [property: JsonPropertyName("sheetName")] string SheetName,
+    [property: JsonPropertyName("engineState")] string EngineState,
+    [property: JsonPropertyName("activeCueId")] string? ActiveCueId,
+    [property: JsonPropertyName("standbyCueId")] string? StandbyCueId,
+    [property: JsonPropertyName("autoFollowRemainingSec")] double? AutoFollowRemainingSec,
+    [property: JsonPropertyName("isAutoFollowHeld")] bool IsAutoFollowHeld,
+    [property: JsonPropertyName("stageMessage")] string? StageMessage,
+    [property: JsonPropertyName("lastWarning")] string? LastWarning,
+    [property: JsonPropertyName("allowRemoteCommands")] bool AllowRemoteCommands,
+    [property: JsonPropertyName("cues")] IReadOnlyList<WebRemoteCueItem> Cues)
+{
+    public static WebRemoteCuesSnapshot Empty { get; } = new(
+        HasSheet: false,
+        SheetName: string.Empty,
+        EngineState: "Idle",
+        ActiveCueId: null,
+        StandbyCueId: null,
+        AutoFollowRemainingSec: null,
+        IsAutoFollowHeld: false,
+        StageMessage: null,
+        LastWarning: null,
+        AllowRemoteCommands: false,
+        Cues: []);
+}
+
+/// <summary>
+/// Esito JSON strutturato per i comandi remoti della scaletta (POST /api/cues/go e /api/cues/hold-auto).
+/// </summary>
+public sealed record WebRemoteCueActionResult(
+    [property: JsonPropertyName("ok")] bool Ok,
+    [property: JsonPropertyName("executed")] bool Executed,
+    [property: JsonPropertyName("blockReason")] string? BlockReason = null,
+    [property: JsonPropertyName("executedCueId")] string? ExecutedCueId = null,
+    [property: JsonPropertyName("executedCueNumber")] string? ExecutedCueNumber = null,
+    [property: JsonPropertyName("executedCueTitle")] string? ExecutedCueTitle = null,
+    [property: JsonPropertyName("isAutoFollowHeld")] bool? IsAutoFollowHeld = null,
+    [property: JsonPropertyName("message")] string? Message = null);

@@ -93,6 +93,18 @@ public sealed partial class CueItemViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasStageBadge;
 
+    [ObservableProperty]
+    private bool _hasActiveProgress;
+
+    [ObservableProperty]
+    private double _activeProgressPercent;
+
+    [ObservableProperty]
+    private string _activeRemainingText = string.Empty;
+
+    [ObservableProperty]
+    private CueRemainingSeverity _activeRemainingSeverity = CueRemainingSeverity.Neutral;
+
     public CueItemViewModel(CueItem model)
     {
         Model = model ?? throw new ArgumentNullException(nameof(model));
@@ -128,6 +140,8 @@ public sealed partial class CueItemViewModel : ObservableObject
     public bool HasStatusBadge => IsOverridden || IsActive || IsStandby;
 
     public bool IsActiveNormal => IsActive && !IsOverridden;
+    public bool IsActiveRemainingWarning => ActiveRemainingSeverity == CueRemainingSeverity.Warning;
+    public bool IsActiveRemainingCritical => ActiveRemainingSeverity == CueRemainingSeverity.Critical;
 
     public void RefreshFromModel(
         Func<string, string?>? resolveSourceName,
@@ -189,7 +203,8 @@ public sealed partial class CueItemViewModel : ObservableObject
             HasAutoFollowBadge = false;
         }
 
-        HasStageBadge = !string.IsNullOrWhiteSpace(Model.Stage?.StageMessage);
+        HasStageBadge = !string.IsNullOrWhiteSpace(Model.Stage?.StageMessage) ||
+                        (Model.Stage?.TimerCommand is not null and not CueStageTimerCommand.NoChange);
 
         UpdateSourceAvailability(resolveSourceName, isSourceAvailable);
         NotifyDerivedProperties();
@@ -232,6 +247,47 @@ public sealed partial class CueItemViewModel : ObservableObject
         IsActive = active;
         IsStandby = standby;
         IsOverridden = overridden;
+
+        if (!active)
+        {
+            ClearActiveProgress();
+        }
+    }
+
+    public void UpdateActiveProgress(double? remainingSeconds, double? progressRatio)
+    {
+        if (!IsActive || !remainingSeconds.HasValue || double.IsNaN(remainingSeconds.Value) || double.IsInfinity(remainingSeconds.Value))
+        {
+            ClearActiveProgress();
+            return;
+        }
+
+        double clampedRemaining = Math.Max(0.0, remainingSeconds.Value);
+        double pct = progressRatio.HasValue && !double.IsNaN(progressRatio.Value) && !double.IsInfinity(progressRatio.Value)
+            ? Math.Clamp(progressRatio.Value * 100.0, 0.0, 100.0)
+            : 0.0;
+
+        string formatted = $"-{CueTelemetryHelper.FormatCountdown(clampedRemaining)}";
+        CueRemainingSeverity severity = CueTelemetryHelper.GetRemainingSeverity(clampedRemaining);
+
+        if (!HasActiveProgress) HasActiveProgress = true;
+        if (Math.Abs(ActiveProgressPercent - pct) >= 0.25) ActiveProgressPercent = pct;
+        if (!string.Equals(ActiveRemainingText, formatted, StringComparison.Ordinal)) ActiveRemainingText = formatted;
+        if (ActiveRemainingSeverity != severity) ActiveRemainingSeverity = severity;
+    }
+
+    public void ClearActiveProgress()
+    {
+        if (HasActiveProgress) HasActiveProgress = false;
+        if (ActiveProgressPercent != 0.0) ActiveProgressPercent = 0.0;
+        if (ActiveRemainingText.Length > 0) ActiveRemainingText = string.Empty;
+        if (ActiveRemainingSeverity != CueRemainingSeverity.Neutral) ActiveRemainingSeverity = CueRemainingSeverity.Neutral;
+    }
+
+    partial void OnActiveRemainingSeverityChanged(CueRemainingSeverity value)
+    {
+        OnPropertyChanged(nameof(IsActiveRemainingWarning));
+        OnPropertyChanged(nameof(IsActiveRemainingCritical));
     }
 
     partial void OnIsActiveChanged(bool value) => NotifyStatusProperties();

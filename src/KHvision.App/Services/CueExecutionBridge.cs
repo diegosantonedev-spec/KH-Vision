@@ -22,6 +22,7 @@ internal interface ICueBridgeHost
     void ApplyCuePreview(InputSource source);
     void ApplyCueVideoTransition(InputSource targetSource, CueTransitionMode transition, int? durationMs);
     void ApplyCueMediaStartMode(string sourceId, CueMediaStartMode startMode);
+    void ApplyCueMediaEndBehavior(string sourceId, CueEndOfMediaBehavior endBehavior);
     void ApplyCueDskAction(CueOverlayAction action);
     void ApplyCuePipAction(CueOverlayAction action);
     IReadOnlyList<string> GetTargetBgmTrackIds(bool includeFirstTrackWhenNonePlaying);
@@ -243,10 +244,15 @@ internal sealed class CueExecutionBridge : ICueExecutionBridge, IDisposable
             _host.ApplyCueVideoTransition(targetSource, video.Transition, video.TransitionDurationMs);
         }
 
-        if (video.MediaStartMode != CueMediaStartMode.NoChange)
+        InputSource? mediaTarget = targetSource ?? _host.ProgramSource;
+        if (mediaTarget is { Kind: SourceKind.Media })
         {
-            InputSource? mediaTarget = targetSource ?? _host.ProgramSource;
-            if (mediaTarget is { Kind: SourceKind.Media })
+            if (video.EndOfMedia is { Behavior: not CueEndOfMediaBehavior.None } endOfMedia)
+            {
+                _host.ApplyCueMediaEndBehavior(mediaTarget.Id, endOfMedia.Behavior);
+            }
+
+            if (video.MediaStartMode != CueMediaStartMode.NoChange)
             {
                 _host.ApplyCueMediaStartMode(mediaTarget.Id, video.MediaStartMode);
             }

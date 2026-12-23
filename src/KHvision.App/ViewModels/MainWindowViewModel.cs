@@ -49,10 +49,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private double _lastTickSeconds;
     private double _ftbBlinkAccumulator;
     private double _telemetryAccumulator;
+    private double _cueProgressAccumulator;
     private double _webRemoteSnapshotAccumulator;
     private long _webRemoteSnapshotVersion;
+    private long _webRemoteCuesVersion;
     private WebRemoteStateSnapshot? _lastWebRemoteSnapshot;
+    private WebRemoteCuesSnapshot? _lastWebRemoteCuesSnapshot;
     private string? _lastWebRemoteQrPayload;
+    private readonly CueMediaSeekGuard _cueMediaSeekGuard = new();
+    private readonly CueLocalCountdownTracker _cueLocalCountdown = new();
+    private int _cueProgressReportInFlight;
+    private Guid _lastActiveCueRunToken = Guid.Empty;
     private long _lastPreviewFrameSeq;
     private long _lastProgramFrameSeq;
     private long _latestPreviewReadySeq;
@@ -560,9 +567,55 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     [ObservableProperty]
     private bool _hasWarningActiveNotice;
 
-    // Messaggio breve per il Monitor di Palco proveniente dalla scaletta Cue (pronto per Step 7C)
+    // Messaggio breve e fascia Cue Strip per il Monitor di Palco (Step 7C)
     [ObservableProperty]
     private string _currentCueStageMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _stageShowCueStrip;
+
+    [ObservableProperty]
+    private string _stageCueNowBadgeText = "IDLE";
+
+    [ObservableProperty]
+    private bool _stageCueIsActive;
+
+    [ObservableProperty]
+    private bool _stageCueIsOverridden;
+
+    [ObservableProperty]
+    private string _stageCueNowText = string.Empty;
+
+    [ObservableProperty]
+    private string _stageCueNextText = string.Empty;
+
+    [ObservableProperty]
+    private bool _stageCueIsEndOfSheet;
+
+    [ObservableProperty]
+    private bool _stageCueHasRemaining;
+
+    [ObservableProperty]
+    private string _stageCueRemainingText = string.Empty;
+
+    [ObservableProperty]
+    private bool _stageCueIsRemainingWarning;
+
+    [ObservableProperty]
+    private bool _stageCueIsRemainingCritical;
+
+    public bool StageCueHasStageNote => StageShowCueStrip && !string.IsNullOrWhiteSpace(CurrentCueStageMessage);
+
+    partial void OnCurrentCueStageMessageChanged(string value)
+    {
+        OnPropertyChanged(nameof(StageCueHasStageNote));
+        PushWebRemoteSnapshot();
+    }
+
+    partial void OnStageShowCueStripChanged(bool value)
+    {
+        OnPropertyChanged(nameof(StageCueHasStageNote));
+    }
 
     public MainWindowViewModel(
         ISourceProvider sourceProvider,
@@ -654,7 +707,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         PushPipConfigToEngine(markDirty: false);
         UpdateStageClockText();
 
-        // Motore Cue-Driven & Cue Dock (Step 7B)
+        // Motore Cue-Driven & Cue Dock (Step 7B + 7C)
         _cueBridge = new CueExecutionBridge(this, _audioEngine, _logger);
         _cueEngine = new ShowCueEngine(_cueBridge);
         CueDock = new CueDockViewModel(
@@ -665,6 +718,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             SetStatus,
             MarkDirty);
         CueDock.SyncSourcesAndPresets(Sources, DskPresets);
+        _cueEngine.StateChanged += OnCueEngineStateChanged;
+        CueDock.SheetContentChanged += OnCueSheetContentChanged;
+        _webRemoteServer.CueGoHandler = HandleWebRemoteCueGoAsync;
+        _webRemoteServer.CueToggleHoldAutoHandler = HandleWebRemoteCueToggleHoldAutoAsync;
+        UpdateStageCueStripState(remainingSeconds: null);
 
         _switcherEngine.Start();
         SyncSwitcherState();
@@ -3075,6 +3133,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             : null;
 
         string? pipSourceId = SelectedPipSourceOption?.SourceId;
+        WebRemoteCuesSnapshot cuesSnapshot = BuildWebRemoteCuesSnapshot();
+        if (force || _lastWebRemoteCuesSnapshot is null || !AreCuesSnapshotsEqual(_lastWebRemoteCuesSnapshot, cuesSnapshot))
+        {
+            _lastWebRemoteCuesSnapshot = cuesSnapshot;
+            _webRemoteCuesVersion++;
+        }
 
         var candidate = new WebRemoteStateSnapshot(
             Version: _webRemoteSnapshotVersion,
@@ -3093,7 +3157,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             TransitionDurationMs: FadeDurationMs,
             Sources: sourceItems,
             ActiveMedia: activeMedia,
-            KhTimer: khTimer);
+            KhTimer: khTimer,
+            HasCueSheet: cuesSnapshot.HasSheet,
+            CueEngineState: cuesSnapshot.EngineState,
+            CuesVersion: _webRemoteCuesVersion,
+            Cues: cuesSnapshot);
 
         if (!force && _lastWebRemoteSnapshot is not null && AreSnapshotsSemanticallyEqual(_lastWebRemoteSnapshot, candidate))
         {
@@ -3109,6 +3177,152 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         _lastWebRemoteSnapshot = finalSnapshot;
         _webRemoteServer.UpdateSnapshot(finalSnapshot);
+    }
+
+    private WebRemoteCuesSnapshot BuildWebRemoteCuesSnapshot()
+    {
+        if (CueDock is null || CueDock.Cues.Count == 0)
+        {
+            return WebRemoteCuesSnapshot.Empty with
+            {
+                AllowRemoteCommands = _appSettings.WebRemote.AllowRemoteCommands
+            };
+        }
+
+        CueRuntimeSnapshot snap = _cueEngine.CurrentSnapshot;
+        var cueItems = new List<WebRemoteCueItem>(CueDock.Cues.Count);
+        foreach (CueItemViewModel item in CueDock.Cues)
+        {
+            cueItems.Add(new WebRemoteCueItem(
+                Id: item.Id.ToString("D"),
+                Number: item.Number ?? string.Empty,
+                Type: item.Type.ToString(),
+                Title: item.DisplayTitle,
+                OperatorNote: string.IsNullOrWhiteSpace(item.OperatorNote) ? null : item.OperatorNote,
+                ColorHex: string.IsNullOrWhiteSpace(item.ColorHex) ? null : item.ColorHex,
+                IsSourceMissing: item.IsTargetSourceMissing));
+        }
+
+        double? roundedRemaining = snap.State == CueEngineState.AutoFollowArmed && snap.AutoFollowRemainingSec.HasValue
+            ? Math.Round(Math.Max(0.0, snap.AutoFollowRemainingSec.Value), 1)
+            : null;
+
+        return new WebRemoteCuesSnapshot(
+            HasSheet: true,
+            SheetName: CueDock.SheetName,
+            EngineState: snap.State.ToString(),
+            ActiveCueId: snap.ActiveCueId?.ToString("D"),
+            StandbyCueId: snap.StandbyCueId?.ToString("D"),
+            AutoFollowRemainingSec: roundedRemaining,
+            IsAutoFollowHeld: snap.State == CueEngineState.AutoFollowArmed && snap.IsAutoFollowHeld,
+            StageMessage: string.IsNullOrWhiteSpace(CurrentCueStageMessage) ? null : CurrentCueStageMessage,
+            LastWarning: string.IsNullOrWhiteSpace(snap.LastWarning) ? null : snap.LastWarning,
+            AllowRemoteCommands: _appSettings.WebRemote.AllowRemoteCommands,
+            Cues: cueItems);
+    }
+
+    private static bool AreCuesSnapshotsEqual(WebRemoteCuesSnapshot a, WebRemoteCuesSnapshot b)
+    {
+        if (a.HasSheet != b.HasSheet ||
+            a.SheetName != b.SheetName ||
+            a.EngineState != b.EngineState ||
+            a.ActiveCueId != b.ActiveCueId ||
+            a.StandbyCueId != b.StandbyCueId ||
+            a.AutoFollowRemainingSec != b.AutoFollowRemainingSec ||
+            a.IsAutoFollowHeld != b.IsAutoFollowHeld ||
+            a.StageMessage != b.StageMessage ||
+            a.LastWarning != b.LastWarning ||
+            a.AllowRemoteCommands != b.AllowRemoteCommands ||
+            a.Cues.Count != b.Cues.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Cues.Count; i++)
+        {
+            if (a.Cues[i] != b.Cues[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private async Task<WebRemoteCueActionResult> HandleWebRemoteCueGoAsync(CancellationToken ct)
+    {
+        if (_disposed)
+        {
+            return new WebRemoteCueActionResult(Ok: false, Executed: false, Message: "Applicazione in chiusura.");
+        }
+
+        if (!_appSettings.WebRemote.AllowRemoteCommands)
+        {
+            return new WebRemoteCueActionResult(Ok: false, Executed: false, BlockReason: "ReadOnly", Message: "Modalità sola lettura.");
+        }
+
+        CueGoResult result = await CueDock.ExecuteRemoteGoAsync(ct).ConfigureAwait(false);
+
+        if (!_disposed)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_disposed) return;
+                if (!result.Executed && result.BlockReason != CueGoBlockReason.Debounced && !string.IsNullOrWhiteSpace(result.Message))
+                {
+                    SetStatus(result.Message, isWarning: true);
+                }
+
+                PushWebRemoteSnapshot(force: true);
+            }, DispatcherPriority.Normal);
+        }
+
+        if (result.Executed && result.ExecutedCue is not null)
+        {
+            _logger.Info("WebRemote", $"Comando remoto CUE GO -> [{result.ExecutedCue.Number}] '{result.ExecutedCue.Title}'");
+        }
+
+        return new WebRemoteCueActionResult(
+            Ok: true,
+            Executed: result.Executed,
+            BlockReason: result.BlockReason == CueGoBlockReason.None ? null : result.BlockReason.ToString(),
+            ExecutedCueId: result.ExecutedCue?.Id.ToString("D"),
+            ExecutedCueNumber: result.ExecutedCue?.Number,
+            ExecutedCueTitle: result.ExecutedCue?.Title,
+            Message: result.Message);
+    }
+
+    private Task<WebRemoteCueActionResult> HandleWebRemoteCueToggleHoldAutoAsync(CancellationToken ct)
+    {
+        if (_disposed)
+        {
+            return Task.FromResult(new WebRemoteCueActionResult(Ok: false, Executed: false, Message: "Applicazione in chiusura."));
+        }
+
+        if (!_appSettings.WebRemote.AllowRemoteCommands)
+        {
+            return Task.FromResult(new WebRemoteCueActionResult(Ok: false, Executed: false, BlockReason: "ReadOnly", Message: "Modalità sola lettura."));
+        }
+
+        CueRuntimeSnapshot snap = CueDock.ExecuteRemoteToggleAutoFollowHold();
+        _logger.Info("WebRemote", $"Comando remoto HOLD AUTO -> {(snap.IsAutoFollowHeld ? "ON" : "OFF")}");
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed) return;
+            SetStatus(
+                snap.IsAutoFollowHeld
+                    ? "Auto-Follow in HOLD (Web-Remote)"
+                    : "Auto-Follow ripreso (Web-Remote)",
+                isWarning: snap.IsAutoFollowHeld);
+            PushWebRemoteSnapshot(force: true);
+        }, DispatcherPriority.Normal);
+
+        return Task.FromResult(new WebRemoteCueActionResult(
+            Ok: true,
+            Executed: true,
+            IsAutoFollowHeld: snap.IsAutoFollowHeld,
+            Message: snap.IsAutoFollowHeld ? "Auto-Follow in HOLD" : "Auto-Follow attivo"));
     }
 
     private static bool AreSnapshotsSemanticallyEqual(WebRemoteStateSnapshot a, WebRemoteStateSnapshot b)
@@ -3127,6 +3341,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             a.TransitionDurationMs != b.TransitionDurationMs ||
             a.ActiveMedia != b.ActiveMedia ||
             a.KhTimer != b.KhTimer ||
+            a.HasCueSheet != b.HasCueSheet ||
+            a.CueEngineState != b.CueEngineState ||
+            a.CuesVersion != b.CuesVersion ||
             a.Sources.Count != b.Sources.Count)
         {
             return false;
@@ -6463,7 +6680,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             IsStageOvertimeBlinkLit = false;
         }
 
-        // 4. Telemetria Status Bar ogni ~500ms & sync periodico Web-Remote (max 4 Hz)
+        // 4. Telemetria Status Bar ogni ~500ms, progress Auto-Follow/Cue ogni ~120ms & sync Web-Remote (max 4 Hz)
+        _cueProgressAccumulator += delta;
+        if (_cueProgressAccumulator >= 0.12)
+        {
+            _cueProgressAccumulator = 0.0;
+            UpdateCueRuntimeTelemetryTick();
+        }
+
         _telemetryAccumulator += delta;
         if (_telemetryAccumulator >= 0.5)
         {
@@ -7083,6 +7307,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         }
     }
 
+    void ICueBridgeHost.ApplyCueMediaEndBehavior(string sourceId, CueEndOfMediaBehavior endBehavior)
+    {
+        if (endBehavior is CueEndOfMediaBehavior.HoldLastFrame or CueEndOfMediaBehavior.AutoFollowNextCue)
+        {
+            // Garantisce che a fine clip la sorgente trattenga l'ultimo frame senza ripartire in loop né tagliare su SAFE SLATE
+            _switcherEngine.MediaSetEndAction(sourceId, MediaEndAction.HoldLastFrame);
+        }
+    }
+
     void ICueBridgeHost.ApplyCueDskAction(CueOverlayAction action)
     {
         if (!string.IsNullOrWhiteSpace(action.SlotId))
@@ -7205,8 +7438,304 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
     void ICueBridgeHost.ApplyCueStageTimerCommand(CueStageTimerCommand command, int? durationSec)
     {
-        // Aggancio pronto per Step 7C (Stage Monitor & timer locale); no-op sicura in Step 7B
-        _logger.Info("Cue", $"Comando Stage Timer '{command}' (durata={durationSec?.ToString() ?? "n/d"}s) registrato per Step 7C");
+        switch (command)
+        {
+            case CueStageTimerCommand.StartCountdown:
+                _cueLocalCountdown.Start(durationSec ?? 0);
+                _logger.Info("Cue", $"Countdown locale Stage Monitor avviato ({durationSec ?? 0}s)");
+                break;
+
+            case CueStageTimerCommand.Pause:
+                _cueLocalCountdown.Pause();
+                _logger.Info("Cue", "Countdown locale Stage Monitor messo in pausa");
+                break;
+
+            case CueStageTimerCommand.Reset:
+                _cueLocalCountdown.Reset();
+                _logger.Info("Cue", "Countdown locale Stage Monitor azzerato");
+                break;
+
+            case CueStageTimerCommand.SyncKhTimer:
+                // Restituisce il controllo al connettore esterno HttpKhTimerConnector senza interferire con la sessione
+                _cueLocalCountdown.SyncKhTimer();
+                _logger.Info("Cue", "Stage Timer sincronizzato su KH Timer");
+                break;
+        }
+
+        UpdateCueRuntimeTelemetryTick();
+    }
+
+    private void OnCueEngineStateChanged(object? sender, CueRuntimeSnapshot snapshot)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            ApplyCueEngineStateToStageAndRemote(snapshot);
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(() => ApplyCueEngineStateToStageAndRemote(snapshot), DispatcherPriority.Normal);
+        }
+    }
+
+    private void OnCueSheetContentChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        UpdateCueRuntimeTelemetryTick();
+        PushWebRemoteSnapshot();
+    }
+
+    private void ApplyCueEngineStateToStageAndRemote(CueRuntimeSnapshot snapshot)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (snapshot.State == CueEngineState.Idle && snapshot.ActiveCueId is null)
+        {
+            _cueMediaSeekGuard.Reset();
+            _cueLocalCountdown.Reset();
+            _lastActiveCueRunToken = Guid.Empty;
+            if (!string.IsNullOrEmpty(CurrentCueStageMessage))
+            {
+                CurrentCueStageMessage = string.Empty;
+            }
+        }
+        else if (snapshot.ActiveRunToken == Guid.Empty)
+        {
+            _cueMediaSeekGuard.Reset();
+            _lastActiveCueRunToken = Guid.Empty;
+        }
+
+        UpdateCueRuntimeTelemetryTick();
+        PushWebRemoteSnapshot();
+    }
+
+    private void UpdateCueRuntimeTelemetryTick()
+    {
+        if (_disposed || CueDock is null)
+        {
+            return;
+        }
+
+        CueRuntimeSnapshot snap = _cueEngine.CurrentSnapshot;
+        if (snap.ActiveRunToken != _lastActiveCueRunToken)
+        {
+            _lastActiveCueRunToken = snap.ActiveRunToken;
+            if (snap.ActiveRunToken == Guid.Empty)
+            {
+                _cueMediaSeekGuard.Reset();
+            }
+        }
+
+        CueItem? activeCue = FindActiveCueModel(snap.ActiveCueId);
+
+        double? activeRemainingSec = null;
+        double? activeProgressRatio = null;
+
+        // 1. Telemetria FFmpeg della sorgente media del Cue attivo (riusa GetMediaTransportState, zero polling extra su D3D11/FFmpeg)
+        if (activeCue is not null && snap.ActiveCueId.HasValue)
+        {
+            string? mediaSourceId = ResolveActiveCueMediaSourceId(activeCue);
+            if (!string.IsNullOrWhiteSpace(mediaSourceId))
+            {
+                MediaTransportState? mediaOpt = _switcherEngine.GetMediaTransportState(mediaSourceId);
+                if (mediaOpt is { } ms && ms.Duration > TimeSpan.Zero)
+                {
+                    CueMediaStartMode startMode = activeCue.Video?.MediaStartMode ?? CueMediaStartMode.NoChange;
+                    bool canReportProgress = _cueMediaSeekGuard.ShouldReportProgress(
+                        snap.ActiveRunToken,
+                        startMode,
+                        ms.IsPlaying,
+                        ms.Position.TotalSeconds,
+                        ms.Duration.TotalSeconds);
+
+                    if (snap.State == CueEngineState.AutoFollowArmed &&
+                        snap.ActiveRunToken != Guid.Empty &&
+                        ms.IsPlaying &&
+                        canReportProgress)
+                    {
+                        TriggerReportActiveMediaProgress(snap.ActiveRunToken, ms.Remaining.TotalSeconds);
+                    }
+
+                    if (!_cueMediaSeekGuard.IsAwaitingStartReset)
+                    {
+                        activeRemainingSec = ms.Remaining.TotalSeconds;
+                        activeProgressRatio = CueTelemetryHelper.ComputeProgressRatio(
+                            ms.Remaining.TotalSeconds,
+                            ms.Duration.TotalSeconds);
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback / integrazione con countdown locale Cue (Stage.TimerCommand == StartCountdown)
+        CueLocalCountdownSnapshot localCountdown = _cueLocalCountdown.GetSnapshot();
+        if (!activeRemainingSec.HasValue && localCountdown.IsActive)
+        {
+            activeRemainingSec = localCountdown.RemainingSeconds;
+            activeProgressRatio = localCountdown.ProgressRatio;
+        }
+        else if (!activeRemainingSec.HasValue &&
+                 snap.State == CueEngineState.AutoFollowArmed &&
+                 snap.AutoFollowRemainingSec.HasValue)
+        {
+            activeRemainingSec = snap.AutoFollowRemainingSec.Value;
+            activeProgressRatio = 0.0;
+        }
+
+        CueDock.UpdateActiveCueProgress(activeRemainingSec, activeProgressRatio);
+        UpdateStageCueStripState(activeRemainingSec);
+    }
+
+    private CueItem? FindActiveCueModel(Guid? activeCueId)
+    {
+        if (!activeCueId.HasValue)
+        {
+            return null;
+        }
+
+        ShowCueSheet? sheet = _cueEngine.CurrentSheet;
+        if (sheet is not null)
+        {
+            foreach (CueItem cue in sheet.Cues)
+            {
+                if (cue.Id == activeCueId.Value)
+                {
+                    return cue;
+                }
+            }
+        }
+
+        return CueDock.Cues.FirstOrDefault(c => c.Id == activeCueId.Value)?.Model;
+    }
+
+    private string? ResolveActiveCueMediaSourceId(CueItem activeCue)
+    {
+        if (activeCue.Type != CueItemType.Standard)
+        {
+            return null;
+        }
+
+        string? explicitId = string.IsNullOrWhiteSpace(activeCue.Video?.TargetSourceId)
+            ? null
+            : activeCue.Video.TargetSourceId.Trim();
+
+        if (explicitId is not null)
+        {
+            SourceTileViewModel? tile = Sources.FirstOrDefault(t =>
+                string.Equals(t.Source.Id, explicitId, StringComparison.Ordinal));
+            return tile?.IsVideo == true ? explicitId : null;
+        }
+
+        return ProgramSource?.Kind == SourceKind.Media ? ProgramSource.Id : null;
+    }
+
+    private void TriggerReportActiveMediaProgress(Guid runToken, double remainingSeconds)
+    {
+        if (_disposed || Interlocked.CompareExchange(ref _cueProgressReportInFlight, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = ReportActiveMediaProgressSafeAsync(runToken, remainingSeconds);
+    }
+
+    private async Task ReportActiveMediaProgressSafeAsync(Guid runToken, double remainingSeconds)
+    {
+        try
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await _cueEngine.ReportActiveMediaProgressAsync(runToken, remainingSeconds).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Chiusura applicazione
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Cue", $"Errore reporting Auto-Follow media progress: {ex.Message}");
+        }
+        finally
+        {
+            Volatile.Write(ref _cueProgressReportInFlight, 0);
+        }
+    }
+
+    private void UpdateStageCueStripState(double? remainingSeconds)
+    {
+        bool hasCues = CueDock.HasAnyCues;
+        if (StageShowCueStrip != hasCues)
+        {
+            StageShowCueStrip = hasCues;
+        }
+
+        if (!hasCues)
+        {
+            if (StageCueHasRemaining) StageCueHasRemaining = false;
+            return;
+        }
+
+        CueRuntimeSnapshot snap = _cueEngine.CurrentSnapshot;
+        CueItemViewModel? activeItem = snap.ActiveCueId.HasValue
+            ? CueDock.Cues.FirstOrDefault(c => c.Id == snap.ActiveCueId.Value)
+            : null;
+        CueItemViewModel? standbyItem = snap.StandbyCueId.HasValue
+            ? CueDock.Cues.FirstOrDefault(c => c.Id == snap.StandbyCueId.Value)
+            : null;
+
+        bool isOverridden = activeItem is not null && snap.State == CueEngineState.Overridden;
+        bool isActive = activeItem is not null && !isOverridden;
+        string nowBadge = isOverridden ? "OVR" : (isActive ? "ON AIR" : "IDLE");
+
+        string nowText = activeItem is not null
+            ? FormatStageCueLabel(activeItem)
+            : "IN ATTESA DI AVVIO";
+
+        bool isEndOfSheet = standbyItem is null;
+        string nextText = standbyItem is not null
+            ? $"PROSSIMO: {FormatStageCueLabel(standbyItem)}"
+            : "FINE SCALETTA";
+
+        bool hasRem = remainingSeconds.HasValue &&
+                      !double.IsNaN(remainingSeconds.Value) &&
+                      !double.IsInfinity(remainingSeconds.Value);
+        string remText = hasRem ? CueTelemetryHelper.FormatCountdown(remainingSeconds!.Value) : string.Empty;
+        CueRemainingSeverity severity = hasRem
+            ? CueTelemetryHelper.GetRemainingSeverity(remainingSeconds)
+            : CueRemainingSeverity.Neutral;
+        bool isWarn = hasRem && severity == CueRemainingSeverity.Warning;
+        bool isCrit = hasRem && severity == CueRemainingSeverity.Critical;
+
+        if (StageCueIsActive != isActive) StageCueIsActive = isActive;
+        if (StageCueIsOverridden != isOverridden) StageCueIsOverridden = isOverridden;
+        if (!string.Equals(StageCueNowBadgeText, nowBadge, StringComparison.Ordinal)) StageCueNowBadgeText = nowBadge;
+        if (!string.Equals(StageCueNowText, nowText, StringComparison.Ordinal)) StageCueNowText = nowText;
+        if (StageCueIsEndOfSheet != isEndOfSheet) StageCueIsEndOfSheet = isEndOfSheet;
+        if (!string.Equals(StageCueNextText, nextText, StringComparison.Ordinal)) StageCueNextText = nextText;
+        if (StageCueHasRemaining != hasRem) StageCueHasRemaining = hasRem;
+        if (!string.Equals(StageCueRemainingText, remText, StringComparison.Ordinal)) StageCueRemainingText = remText;
+        if (StageCueIsRemainingWarning != isWarn) StageCueIsRemainingWarning = isWarn;
+        if (StageCueIsRemainingCritical != isCrit) StageCueIsRemainingCritical = isCrit;
+    }
+
+    private static string FormatStageCueLabel(CueItemViewModel item)
+    {
+        string numPart = string.IsNullOrWhiteSpace(item.Number) ? string.Empty : $"[{item.Number.Trim()}] ";
+        return $"{numPart}{item.DisplayTitle}";
     }
 
     void ICueBridgeHost.CompleteCueExecutionUi(CueItem cue)
@@ -7230,6 +7759,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         _uiRefreshTimer.Stop();
         _uiRefreshTimer.Tick -= OnUiTimerTick;
 
+        _cueEngine.StateChanged -= OnCueEngineStateChanged;
+        CueDock.SheetContentChanged -= OnCueSheetContentChanged;
+        _webRemoteServer.CueGoHandler = null;
+        _webRemoteServer.CueToggleHoldAutoHandler = null;
         CueDock.Dispose();
         _cueEngine.Dispose();
         _cueBridge.Dispose();

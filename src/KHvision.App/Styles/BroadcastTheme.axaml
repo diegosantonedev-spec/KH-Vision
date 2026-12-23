@@ -1326,6 +1326,72 @@
     <Setter Property="Foreground" Value="#FCA5A5" />
   </Style>
 
+  <!-- Stage Monitor Cue Strip (Step 7C — High-Legibility Broadcast Dark Matte) -->
+  <Style Selector="Border.bc-stage-cue-pill">
+    <Setter Property="Background" Value="#1E222A" />
+    <Setter Property="BorderBrush" Value="#3A404D" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Padding" Value="10,3" />
+  </Style>
+  <Style Selector="Border.bc-stage-cue-pill TextBlock">
+    <Setter Property="Foreground" Value="#9CA3AF" />
+  </Style>
+  <Style Selector="Border.bc-stage-cue-pill.is-active">
+    <Setter Property="Background" Value="#16A34A" />
+    <Setter Property="BorderBrush" Value="#4ADE80" />
+  </Style>
+  <Style Selector="Border.bc-stage-cue-pill.is-active TextBlock">
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Border.bc-stage-cue-pill.is-overridden">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderBrush" Value="#FDE68A" />
+  </Style>
+  <Style Selector="Border.bc-stage-cue-pill.is-overridden TextBlock">
+    <Setter Property="Foreground" Value="#111214" />
+  </Style>
+
+  <Style Selector="Border.bc-stage-cue-remaining">
+    <Setter Property="Background" Value="#181C24" />
+    <Setter Property="BorderBrush" Value="#343B48" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Padding" Value="12,3" />
+  </Style>
+  <Style Selector="Border.bc-stage-cue-remaining TextBlock">
+    <Setter Property="Foreground" Value="#E6E8EC" />
+  </Style>
+  <Style Selector="Border.bc-stage-cue-remaining.is-warning">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-stage-cue-remaining.is-warning TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-stage-cue-remaining.is-critical">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+  <Style Selector="Border.bc-stage-cue-remaining.is-critical TextBlock">
+    <Setter Property="Foreground" Value="#FCA5A5" />
+  </Style>
+
+  <Style Selector="TextBlock.bc-stage-cue-next">
+    <Setter Property="Foreground" Value="#67E8F9" />
+  </Style>
+  <Style Selector="TextBlock.bc-stage-cue-next.is-end">
+    <Setter Property="Foreground" Value="#9CA3AF" />
+  </Style>
+
+  <Style Selector="Border.bc-stage-cue-note">
+    <Setter Property="Background" Value="#251C0E" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderThickness" Value="3,1,1,1" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="Padding" Value="14,9" />
+  </Style>
+
   <!-- Compact Deck & Contextual Bar Action Button (◄, ►, ✎, 0dB) -->
   <Style Selector="Button.bc-deck-action">
     <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
@@ -1983,6 +2049,109 @@
     <Setter Property="Background" Value="#1E232A" />
     <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
     <Setter Property="Opacity" Value="0.55" />
+  </Style>
+
+  <!-- Cue Row Active Progress Bar & Remaining Timecode (Step 7C) -->
+  <Style Selector="ProgressBar.bc-cue-progress">
+    <Setter Property="Height" Value="4" />
+    <Setter Property="MinHeight" Value="4" />
+    <Setter Property="MinWidth" Value="40" />
+    <Setter Property="Background" Value="#0E1115" />
+    <Setter Property="Foreground" Value="#22C55E" />
+    <Setter Property="CornerRadius" Value="1" />
+  </Style>
+  <Style Selector="ProgressBar.bc-cue-progress.is-warning">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="ProgressBar.bc-cue-progress.is-critical">
+    <Setter Property="Foreground" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+
+  <Style Selector="TextBlock.bc-cue-remaining">
+    <Setter Property="Foreground" Value="#9CA3AF" />
+  </Style>
+  <Style Selector="TextBlock.bc-cue-remaining.is-warning">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="TextBlock.bc-cue-remaining.is-critical">
+    <Setter Property="Foreground" Value="#FCA5A5" />
+  </Style>
+
+  <!-- Auto-Follow Armed Countdown Badge & HOLD AUTO Button (Step 7C) -->
+  <Style Selector="Border.bc-cue-auto-badge">
+    <Setter Property="Background" Value="#132A1C" />
+    <Setter Property="BorderBrush" Value="#22C55E" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="8,0" />
+  </Style>
+  <Style Selector="Border.bc-cue-auto-badge TextBlock">
+    <Setter Property="Foreground" Value="#86EFAC" />
+  </Style>
+  <Style Selector="Border.bc-cue-auto-badge.is-warning">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-auto-badge.is-warning TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-auto-badge.is-critical">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-auto-badge.is-critical TextBlock">
+    <Setter Property="Foreground" Value="#FCA5A5" />
+  </Style>
+  <Style Selector="Border.bc-cue-auto-badge.is-held">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-auto-badge.is-held TextBlock">
+    <Setter Property="Foreground" Value="#FCD34D" />
+  </Style>
+
+  <Style Selector="Border.bc-cue-auto-dot">
+    <Setter Property="Background" Value="#22C55E" />
+  </Style>
+  <Style Selector="Border.bc-cue-auto-dot.is-warning">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-auto-dot.is-critical">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-auto-dot.is-held">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+
+  <Style Selector="Button.bc-cue-hold-auto-btn">
+    <Setter Property="Background" Value="#261D0D" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-cue-hold-auto-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#3B2B10" />
+    <Setter Property="BorderBrush" Value="#FCD34D" />
+  </Style>
+  <Style Selector="Button.bc-cue-hold-auto-btn.is-held">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderBrush" Value="#FDE68A" />
+    <Setter Property="Foreground" Value="#111214" />
+  </Style>
+  <Style Selector="Button.bc-cue-hold-auto-btn.is-held:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#FBBF24" />
+    <Setter Property="BorderBrush" Value="#FEF3C7" />
+    <Setter Property="Foreground" Value="#111214" />
   </Style>
 
 </Styles>

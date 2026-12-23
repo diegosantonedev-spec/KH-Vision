@@ -422,9 +422,11 @@ public partial class MainWindow : Window
 
             if (_boundViewModel.CueDock.IsCueDockVisible)
             {
+                // Consuma sempre SPAZIO con scaletta aperta (anche a fine scaletta / Standby null)
+                // per evitare ricadute accidentali sul fallback FADE o su controlli focalizzati.
+                e.Handled = true;
                 if (_boundViewModel.CueDock.CanGo && _boundViewModel.CueDock.GoCommand.CanExecute(null))
                 {
-                    e.Handled = true;
                     _boundViewModel.CueDock.GoCommand.Execute(null);
                 }
 
