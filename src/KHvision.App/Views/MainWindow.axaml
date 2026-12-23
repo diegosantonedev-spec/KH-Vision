@@ -1128,6 +1128,18 @@
                         <TextBlock Text="PiP / LIS" VerticalAlignment="Center" />
                       </StackPanel>
                     </Button>
+                    <Button Classes="bc-deck-tab"
+                            Classes.selected="{Binding IsCaptionsTabSelected}"
+                            Command="{Binding SelectCaptionsTabCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Border Classes="bc-tab-tally"
+                                Classes.is-onair="{Binding IsCaptionsTabTallyOnAir}"
+                                Classes.is-playing="{Binding IsCaptionsTabTallyRunning}"
+                                Classes.is-warning="{Binding IsCaptionsTabTallyPanic}"
+                                ToolTip.Tip="{loc:T Main_Deck_CaptionsTallyTooltip}" />
+                        <TextBlock Text="{loc:T Main_Deck_TabCaptions}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
                   </StackPanel>
 
                   <!-- Controlli Header Tab SORGENTI (Riordino ◄/► + Rinomina ✎ + Aggiungi Sorgente) -->
@@ -2439,6 +2451,253 @@
                                      Background="{StaticResource BgPanelBrush}"
                                      Foreground="{StaticResource ProgramRedBrush}" />
                       </StackPanel>
+                    </Border>
+                  </Grid>
+                </Border>
+              </Grid>
+
+              <!-- TAB 5: PANNELLO LIVE CAPTIONS (OFFLINE SPEECH-TO-TEXT + PANIC CLEAR + ON AIR) -->
+              <Grid Grid.Row="1"
+                    IsVisible="{Binding IsCaptionsTabSelected}"
+                    ColumnDefinitions="224,8,*,8,236"
+                    Margin="8,6">
+
+                <!-- Colonna Sinistra: Stato motore + Badge Lingua + START/STOP (bloccato in SAFE LOCK) + Setup rapido -->
+                <Border Grid.Column="0"
+                        Background="{StaticResource BgMainBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="2"
+                        Padding="9,8">
+                  <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="7">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+                      <TextBlock Grid.Column="0"
+                                 Text="{loc:T Captions_Panel_EngineTitle}"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 LetterSpacing="0.7"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 VerticalAlignment="Center" />
+                      <Border Grid.Column="1"
+                              IsVisible="{Binding HasCaptionsDetectedLanguage}"
+                              Background="{StaticResource BgSurfaceBrush}"
+                              BorderBrush="{StaticResource BorderBrush}"
+                              BorderThickness="1"
+                              CornerRadius="2"
+                              Padding="5,1"
+                              VerticalAlignment="Center">
+                        <TextBlock Text="{Binding CaptionsDetectedLanguageBadge}"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   FontSize="8.5"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource TextPrimaryBrush}" />
+                      </Border>
+                      <Border Grid.Column="2"
+                              Classes="bc-captions-status"
+                              Classes.is-live="{Binding IsCaptionsStatusLive}"
+                              Classes.is-warning="{Binding IsCaptionsStatusWarning}"
+                              Classes.is-error="{Binding IsCaptionsStatusError}"
+                              VerticalAlignment="Center">
+                        <TextBlock Text="{Binding CaptionsStatusBadgeText}"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   FontSize="8.5"
+                                   FontWeight="Bold" />
+                      </Border>
+                    </Grid>
+
+                    <!-- Pulsante START / STOP (bloccato in SAFE LOCK) -->
+                    <Button Grid.Row="1"
+                            Classes="bc-btn"
+                            Height="30"
+                            FontFamily="{StaticResource MonoFont}"
+                            FontSize="10.5"
+                            FontWeight="Bold"
+                            Content="{Binding CaptionsStartStopButtonLabel}"
+                            IsEnabled="{Binding CanToggleCaptionsEngine}"
+                            ToolTip.Tip="{loc:T Captions_Btn_StartStopTooltip}"
+                            Command="{Binding ToggleCaptionsEngineCommand}" />
+
+                    <!-- Info profilo attivo / Avviso modello mancante con pulsante rapido Settings -> Captions -->
+                    <StackPanel Grid.Row="2" Spacing="5" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding CaptionsActiveProfileSummary}"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="9"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding CaptionsActiveProfileSummary}" />
+
+                      <Border IsVisible="{Binding IsCaptionsModelMissing}"
+                              Background="{StaticResource WarningAmberBgBrush}"
+                              BorderBrush="{StaticResource WarningAmberBrush}"
+                              BorderThickness="1"
+                              CornerRadius="2"
+                              Padding="7,5">
+                        <TextBlock Text="{loc:T Captions_Panel_ModelMissingHint}"
+                                   FontSize="9.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource WarningAmberBrush}"
+                                   TextWrapping="Wrap" />
+                      </Border>
+                    </StackPanel>
+
+                    <Button Grid.Row="3"
+                            Classes="bc-btn"
+                            Height="24"
+                            FontSize="9.5"
+                            Content="{loc:T Captions_Btn_OpenSettings}"
+                            IsEnabled="{Binding IsNotSafeLocked}"
+                            ToolTip.Tip="{loc:T Captions_Btn_OpenSettingsTooltip}"
+                            Command="{Binding RequestOpenCaptionsSettingsCommand}" />
+                  </Grid>
+                </Border>
+
+                <!-- Colonna Centrale: Anteprima testo live (anche con ON AIR spento) + Error banner + Glossario progetto -->
+                <Border Grid.Column="2"
+                        Background="{StaticResource BgMainBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="2"
+                        Padding="10,8">
+                  <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="6">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0"
+                                 Text="{loc:T Captions_Panel_LivePreviewTitle}"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 LetterSpacing="0.7"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 IsVisible="{Binding !IsCaptionsOnAir}"
+                                 Text="{loc:T Captions_Panel_OffAirMonitorTag}"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="8.5"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 VerticalAlignment="Center" />
+                    </Grid>
+
+                    <!-- Box anteprima live compatta (2-3 righe) -->
+                    <Border Grid.Row="1"
+                            Background="#0C0D10"
+                            BorderBrush="{StaticResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="2"
+                            Padding="10,7"
+                            MinHeight="60">
+                      <Grid>
+                        <StackPanel IsVisible="{Binding HasCaptionsPreviewText}"
+                                    Spacing="2"
+                                    VerticalAlignment="Center">
+                          <TextBlock Text="{Binding CaptionsPreviewLine1}"
+                                     FontSize="12.5"
+                                     FontWeight="SemiBold"
+                                     Foreground="#F3F4F6"
+                                     TextTrimming="CharacterEllipsis"
+                                     TextAlignment="Center" />
+                          <TextBlock IsVisible="{Binding HasCaptionsPreviewLine2}"
+                                     Text="{Binding CaptionsPreviewLine2}"
+                                     FontSize="12.5"
+                                     FontWeight="SemiBold"
+                                     Foreground="#F3F4F6"
+                                     TextTrimming="CharacterEllipsis"
+                                     TextAlignment="Center" />
+                          <TextBlock IsVisible="{Binding HasCaptionsPreviewLine3}"
+                                     Text="{Binding CaptionsPreviewLine3}"
+                                     FontSize="11.5"
+                                     FontWeight="SemiBold"
+                                     Foreground="#D1D5DB"
+                                     TextTrimming="CharacterEllipsis"
+                                     TextAlignment="Center" />
+                        </StackPanel>
+
+                        <TextBlock IsVisible="{Binding !HasCaptionsPreviewText}"
+                                   Text="{Binding CaptionsPreviewPlaceholderText}"
+                                   FontSize="10.5"
+                                   FontStyle="Italic"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Opacity="0.8"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center" />
+                      </Grid>
+                    </Border>
+
+                    <!-- Eventuale banner compatto di LastError -->
+                    <Border Grid.Row="2"
+                            IsVisible="{Binding HasCaptionsLastError}"
+                            Background="{StaticResource ProgramRedBgBrush}"
+                            BorderBrush="{StaticResource ProgramRedBrush}"
+                            BorderThickness="1"
+                            CornerRadius="2"
+                            Padding="7,4">
+                      <TextBlock Text="{Binding CaptionsLastErrorText}"
+                                 FontSize="9.5"
+                                 FontWeight="SemiBold"
+                                 Foreground="#FCA5A5"
+                                 TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding CaptionsLastErrorText}" />
+                    </Border>
+
+                    <!-- Glossario custom del progetto (.khv, bloccato in SAFE LOCK) -->
+                    <Grid Grid.Row="3" ColumnDefinitions="Auto,8,*">
+                      <TextBlock Grid.Column="0"
+                                 Text="{loc:T Captions_Panel_ProjectGlossaryLabel}"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 LetterSpacing="0.5"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 VerticalAlignment="Center" />
+                      <TextBox Grid.Column="2"
+                               Classes="bc-input"
+                               Height="24"
+                               MinHeight="24"
+                               FontSize="10"
+                               IsEnabled="{Binding IsNotSafeLocked}"
+                               Text="{Binding ProjectCaptionsGlossaryText, Mode=TwoWay}"
+                               LostFocus="OnProjectCaptionsGlossaryLostFocus"
+                               Watermark="{loc:T Captions_Panel_ProjectGlossaryWatermark}"
+                               ToolTip.Tip="{loc:T Captions_Panel_ProjectGlossaryTooltip}" />
+                    </Grid>
+                  </Grid>
+                </Border>
+
+                <!-- Colonna Destra (236px): PANIC CLEAR / RESUME isolato + CAPTIONS ON AIR fisso in basso (sempre operativi in SAFE LOCK) -->
+                <Border Grid.Column="4"
+                        Background="{StaticResource BgMainBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="2"
+                        Padding="8,7">
+                  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="6">
+                    <StackPanel Grid.Row="0" Spacing="4">
+                      <TextBlock Text="{loc:T Captions_Panel_SafetyTitle}"
+                                 FontSize="9"
+                                 FontWeight="Bold"
+                                 LetterSpacing="0.7"
+                                 Foreground="{StaticResource TextSecondaryBrush}" />
+                      <Button Classes="bc-captions-panic"
+                              Classes.is-panic-muted="{Binding IsCaptionsPanicMuted}"
+                              Height="36"
+                              Content="{Binding CaptionsPanicButtonLabel}"
+                              ToolTip.Tip="{loc:T Captions_Btn_PanicTooltip}"
+                              Command="{Binding ToggleCaptionsPanicClearCommand}" />
+                      <TextBlock Text="{loc:T Captions_Panel_SafeLockNote}"
+                                 FontSize="9"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <Border Grid.Row="2"
+                            BorderBrush="{StaticResource BorderSubtleBrush}"
+                            BorderThickness="0,1,0,0"
+                            Padding="0,6,0,0">
+                      <Button Classes="bc-pip-onair"
+                              Classes.is-onair="{Binding IsCaptionsOnAir}"
+                              Height="34"
+                              Content="{Binding CaptionsOnAirButtonLabel}"
+                              ToolTip.Tip="{loc:T Captions_Btn_OnAirTooltip}"
+                              Command="{Binding ToggleCaptionsOnAirCommand}" />
                     </Border>
                   </Grid>
                 </Border>

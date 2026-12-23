@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KHvision.Core.Captions;
 using KHvision.Core.Cues;
 using KHvision.Core.Localization;
 
@@ -45,6 +46,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     public ObservableCollection<CueEnumOption<CueOverlayMode>> OverlayModeOptions { get; } = [];
     public ObservableCollection<CueEnumOption<CueBgmMode>> BgmModeOptions { get; } = [];
     public ObservableCollection<CueEnumOption<CueStageTimerCommand>> StageTimerCommandOptions { get; } = [];
+    public ObservableCollection<CueEnumOption<CueCaptionsMode>> CaptionsModeOptions { get; } = [];
 
     [ObservableProperty]
     private bool _isCueDockVisible;
@@ -172,6 +174,9 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private decimal? _inspectorStageTimerDurationSec;
+
+    [ObservableProperty]
+    private CueEnumOption<CueCaptionsMode>? _inspectorCaptionsModeOption;
 
     public event Action? SheetContentChanged;
 
@@ -870,6 +875,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     partial void OnInspectorDskPresetChanged(CueDskPresetOption? value) => CommitInspectorEdits();
     partial void OnInspectorPipModeOptionChanged(CueEnumOption<CueOverlayMode>? value) => CommitInspectorEdits();
     partial void OnInspectorPipSourceChanged(CueSourceOption? value) => CommitInspectorEdits();
+    partial void OnInspectorCaptionsModeOptionChanged(CueEnumOption<CueCaptionsMode>? value) => CommitInspectorEdits();
 
     partial void OnInspectorColorHexChanged(string? value)
     {
@@ -931,6 +937,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
                 InspectorStageMessage = string.Empty;
                 InspectorStageTimerCommandOption = StageTimerCommandOptions[0];
                 InspectorStageTimerDurationSec = null;
+                InspectorCaptionsModeOption = CaptionsModeOptions[0];
             }
             else
             {
@@ -961,6 +968,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
                 InspectorStageMessage = m.Stage?.StageMessage ?? string.Empty;
                 InspectorStageTimerCommandOption = FindEnumOption(StageTimerCommandOptions, m.Stage?.TimerCommand ?? CueStageTimerCommand.NoChange);
                 InspectorStageTimerDurationSec = m.Stage?.TimerDurationSec;
+                InspectorCaptionsModeOption = FindEnumOption(CaptionsModeOptions, m.Captions?.Mode ?? CueCaptionsMode.NoChange);
             }
         }
         finally
@@ -1057,6 +1065,20 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
                     TargetDuckDb = duckDb
                 }
                 : null;
+
+            CueCaptionsMode captionsMode = InspectorCaptionsModeOption?.Value ?? CueCaptionsMode.NoChange;
+            string? existingLangOverride = m.Captions?.SourceLanguageOverride;
+            bool? existingTranslateOverride = m.Captions?.TranslateToEnglishOverride;
+            m.Captions = captionsMode != CueCaptionsMode.NoChange ||
+                         existingLangOverride is not null ||
+                         existingTranslateOverride.HasValue
+                ? new CueCaptionsAction
+                {
+                    Mode = captionsMode,
+                    SourceLanguageOverride = existingLangOverride,
+                    TranslateToEnglishOverride = existingTranslateOverride
+                }.Normalize()
+                : null;
         }
         else
         {
@@ -1064,6 +1086,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
             m.Dsk = null;
             m.Pip = null;
             m.Audio = null;
+            m.Captions = null;
         }
 
         if (nextType != CueItemType.SectionHeader)
@@ -1221,6 +1244,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         if (standby.HasDskBadge) parts.Add(standby.DskBadgeText);
         if (standby.HasPipBadge) parts.Add(standby.PipBadgeText);
         if (standby.HasBgmBadge) parts.Add(standby.BgmBadgeText);
+        if (standby.HasCaptionsBadge) parts.Add("CC");
         if (standby.IsNoteOnly) parts.Add(LocalizationService.Instance.Get("Cue_Badge_Note"));
 
         GoButtonSubCaption = parts.Count > 0 ? string.Join("  ·  ", parts) : string.Empty;
@@ -1508,6 +1532,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         CueOverlayMode selPip = InspectorPipModeOption?.Value ?? CueOverlayMode.NoChange;
         CueBgmMode selBgm = InspectorBgmModeOption?.Value ?? CueBgmMode.NoChange;
         CueStageTimerCommand selTimer = InspectorStageTimerCommandOption?.Value ?? CueStageTimerCommand.NoChange;
+        CueCaptionsMode selCaptions = InspectorCaptionsModeOption?.Value ?? CueCaptionsMode.NoChange;
 
         bool prevSuppress = _suppressInspectorCallbacks;
         _suppressInspectorCallbacks = true;
@@ -1571,6 +1596,14 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
                 new(CueStageTimerCommand.SyncKhTimer, loc.Get("Cue_Opt_TimerSyncKh"))
             ]);
 
+            ReplaceCollection(CaptionsModeOptions,
+            [
+                new(CueCaptionsMode.NoChange, loc.Get("Cue_Opt_NoChange")),
+                new(CueCaptionsMode.OnAir, loc.Get("Cue_Opt_CaptionsOnAir")),
+                new(CueCaptionsMode.OffAir, loc.Get("Cue_Opt_CaptionsOffAir")),
+                new(CueCaptionsMode.PanicClear, loc.Get("Cue_Opt_CaptionsPanicClear"))
+            ]);
+
             if (preserveSelection)
             {
                 InspectorTypeOption = FindEnumOption(CueTypeOptions, selType);
@@ -1581,6 +1614,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
                 InspectorPipModeOption = FindEnumOption(OverlayModeOptions, selPip);
                 InspectorBgmModeOption = FindEnumOption(BgmModeOptions, selBgm);
                 InspectorStageTimerCommandOption = FindEnumOption(StageTimerCommandOptions, selTimer);
+                InspectorCaptionsModeOption = FindEnumOption(CaptionsModeOptions, selCaptions);
             }
         }
         finally
@@ -1685,6 +1719,14 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
             {
                 Mode = cue.Trigger.Mode,
                 AutoDelayMs = cue.Trigger.AutoDelayMs
+            },
+        Captions = cue.Captions is null
+            ? null
+            : new CueCaptionsAction
+            {
+                Mode = cue.Captions.Mode,
+                SourceLanguageOverride = cue.Captions.SourceLanguageOverride,
+                TranslateToEnglishOverride = cue.Captions.TranslateToEnglishOverride
             }
     };
 

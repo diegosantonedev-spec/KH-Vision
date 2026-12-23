@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using KHvision.Core.Captions;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
 using KHvision.Core.Models;
@@ -34,7 +35,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private const int DxgiErrorDeviceReset = unchecked((int)0x887A0007);
     private const int DxgiErrorWasStillDrawing = unchecked((int)0x887A000A);
     private const int DxgiStatusOccluded = 0x087A0001;
-    private const int BaseCompositorTextureCount = 12; // 2 system + 2 canvas RT + 2 preview RT + 4 staging + 2 DSK/Timer overlay
+    private const int BaseCompositorTextureCount = 13; // 2 system + 2 canvas RT + 2 preview RT + 4 staging + 2 DSK/Timer overlay + 1 Captions overlay
 
     private readonly int _canvasWidth;
     private readonly int _canvasHeight;
@@ -69,6 +70,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
     private readonly ID3D11Texture2D _testBarsTexture;
     private readonly ID3D11ShaderResourceView _testBarsSrv;
     private readonly DskOverlayRenderer _dskRenderer;
+    private readonly CaptionOverlayRenderer _captionRenderer;
+    private CaptionOverlayInput? _captionOverlayInput;
 
     // Registro thread-safe delle sorgenti utente dinamiche (Immagini + Video FFmpeg + Finestre WGC)
     private readonly Dictionary<string, DynamicSourceEntry> _dynamicSources = new(StringComparer.Ordinal);
@@ -214,6 +217,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         (_safeSlateTexture, _safeSlateSrv) = SystemTextureGenerator.CreateSafeSlateTexture(device);
         (_testBarsTexture, _testBarsSrv) = SystemTextureGenerator.CreateTestBarsTexture(device);
         _dskRenderer = new DskOverlayRenderer(device);
+        _captionRenderer = new CaptionOverlayRenderer(device, _canvasWidth, _canvasHeight);
 
         (_pvwRt, _pvwRtv, _pvwSrv) = CreateRenderTargetWithSrv(device, _canvasWidth, _canvasHeight);
         (_pgmRt, _pgmRtv, _pgmSrv) = CreateRenderTargetWithSrv(device, _canvasWidth, _canvasHeight);
@@ -474,6 +478,16 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             _pipFadeTarget = 1.0;
             _pipFadeDurationSeconds = Math.Max(0.05, _pipConfig.FadeDurationMs / 1000.0);
         }
+    }
+
+    public void SetCaptionOverlay(CaptionDisplayState state, CaptionsSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(settings);
+
+        Volatile.Write(
+            ref _captionOverlayInput,
+            new CaptionOverlayInput(state, settings.Clone().Normalize()));
     }
 
     private bool IsPipSourceAvailable(string? sourceId, out string? unavailableReason)
@@ -2767,16 +2781,24 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             SourceBFlipH = pvwTex.FlipHorizontal ? 1.0f : 0.0f
         };
 
-        DrawComposePass(ctx, _pvwRtv, _canvasWidth, _canvasHeight, pvwTex.Srv, pvwTex.Srv, dskSrv: null, timerSrv: null, pipSrv: null, in pvwParams);
+        DrawComposePass(ctx, _pvwRtv, _canvasWidth, _canvasHeight, pvwTex.Srv, pvwTex.Srv, dskSrv: null, timerSrv: null, pipSrv: null, captionSrv: null, in pvwParams);
 
         // 2. Render PROGRAM con ordine broadcast rigoroso:
-        //    PGM (A/B crossfade) -> Layer PiP / LIS -> Layer DSK -> eventuale KH Timer -> FTB sopra tutto
+        //    PGM (A/B crossfade) -> Layer PiP / LIS -> Layer DSK -> eventuale KH Timer -> Layer Captions -> FTB sopra tutto
         ComputeAspectFitRect(pgmTexA.Width, pgmTexA.Height, _canvasWidth, _canvasHeight, out float aL, out float aT, out float aW, out float aH);
         ComputeAspectFitRect(pgmTexB.Width, pgmTexB.Height, _canvasWidth, _canvasHeight, out float bL, out float bT, out float bW, out float bH);
 
         float mix = blending ? s.TransitionProgress : 0.0f;
         float dskOpacity = _dskRenderer.HasVisibleDskContent ? s.DskFadeProgress : 0.0f;
         float timerOpacity = (s.DskState.ShowKhTimerOnProgram && _dskRenderer.HasVisibleTimerContent) ? 1.0f : 0.0f;
+
+        bool isLowerThirdOnAir = s.DskState.ActiveKind == DskOverlayKind.LowerThird &&
+                                 _dskRenderer.HasVisibleDskContent &&
+                                 (s.DskState.IsOnAir || s.DskFadeProgress > 0.01f);
+        CaptionOverlayInput? captionInput = Volatile.Read(ref _captionOverlayInput);
+        bool captionVisible = captionInput is not null &&
+                              _captionRenderer.UpdateIfDirty(ctx, captionInput.State, captionInput.Settings, isLowerThirdOnAir);
+        float captionOpacity = captionVisible ? 1.0f : 0.0f;
 
         ID3D11ShaderResourceView? pipSrv = null;
         float pipOpacity = 0.0f;
@@ -2850,7 +2872,8 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             PipBorderNormX = pipBorderNormX,
             PipBorderNormY = pipBorderNormY,
             PipFlipH = pipFlipH,
-            PipIsTestBars = pipIsTestBars
+            PipIsTestBars = pipIsTestBars,
+            CaptionOpacity = captionOpacity
         };
 
         DrawComposePass(
@@ -2863,6 +2886,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
             _dskRenderer.DskSrv,
             _dskRenderer.TimerSrv,
             pipSrv,
+            captionVisible ? _captionRenderer.CaptionSrv : null,
             in pgmParams);
 
         // 3. Downscale GPU 640x360 + ping-pong staging readback (~25-30fps, zero stall sul compositor)
@@ -2903,6 +2927,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetShaderResource(2, null!);
         ctx.PSSetShaderResource(3, null!);
         ctx.PSSetShaderResource(4, null!);
+        ctx.PSSetShaderResource(5, null!);
 
         // 5. Quando OUTPUT LIVE è spento (_outputSwapChain == null / nessun Present imminente),
         //    sottometti subito il command buffer alla GPU (inclusi PVW/PGM e CopyResource su staging)
@@ -3324,6 +3349,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ID3D11ShaderResourceView? dskSrv,
         ID3D11ShaderResourceView? timerSrv,
         ID3D11ShaderResourceView? pipSrv,
+        ID3D11ShaderResourceView? captionSrv,
         in CompositorConstantBuffer parameters)
     {
         UpdateConstantBuffer(ctx, in parameters);
@@ -3335,6 +3361,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetShaderResource(2, dskSrv!);
         ctx.PSSetShaderResource(3, timerSrv!);
         ctx.PSSetShaderResource(4, pipSrv!);
+        ctx.PSSetShaderResource(5, captionSrv!);
         ctx.Draw(3, 0);
     }
 
@@ -3355,6 +3382,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         ctx.PSSetShaderResource(2, null!);
         ctx.PSSetShaderResource(3, null!);
         ctx.PSSetShaderResource(4, null!);
+        ctx.PSSetShaderResource(5, null!);
         ctx.Draw(3, 0);
     }
 
@@ -3877,6 +3905,7 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         _pgmRtv.Dispose();
         _pgmRt.Dispose();
 
+        _captionRenderer.Dispose();
         _dskRenderer.Dispose();
         _safeSlateSrv.Dispose();
         _safeSlateTexture.Dispose();
@@ -3911,6 +3940,10 @@ public sealed class D3D11VideoCompositor : IVideoSwitcherEngine
         Resize = 2,
         Detach = 3
     }
+
+    private sealed record CaptionOverlayInput(
+        CaptionDisplayState State,
+        CaptionsSettings Settings);
 
     private readonly record struct ResolvedSourceTexture(
         ID3D11ShaderResourceView Srv,

@@ -5,8 +5,8 @@ using Vortice.Direct3D11;
 namespace KHvision.Engine.Video;
 
 /// <summary>
-/// Parametri del Pixel Shader Compositor allineati a 16 byte (10 x float4 = 160 byte).
-/// Include rettangoli aspect-fit separati per SourceA/SourceB, layer PiP/LIS hardware, DSK/Timer e FTB.
+/// Parametri del Pixel Shader Compositor allineati a 16 byte (11 x float4 = 176 byte).
+/// Include rettangoli aspect-fit separati per SourceA/SourceB, layer PiP/LIS hardware, DSK/Timer, Captions e FTB.
 /// </summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 internal struct CompositorConstantBuffer
@@ -65,6 +65,12 @@ internal struct CompositorConstantBuffer
     public float PipBorderNormY;
     public float PipFlipH;
     public float PipIsTestBars;
+
+    // Layer Offline Live Captions premultiplied alpha sopra DSK/PiP e sotto FTB
+    public float CaptionOpacity;
+    public float CaptionReserved1;
+    public float CaptionReserved2;
+    public float CaptionReserved3;
 }
 
 /// <summary>
@@ -78,6 +84,7 @@ internal static class CompositorShaders
         Texture2D DskOverlay : register(t2);
         Texture2D TimerOverlay : register(t3);
         Texture2D PipSource : register(t4);
+        Texture2D CaptionOverlay : register(t5);
         SamplerState LinearSampler : register(s0);
 
         cbuffer CompositorParams : register(b0)
@@ -101,6 +108,7 @@ internal static class CompositorShaders
             float4 PipCrop;             // x=cropLeft, y=cropRight, z=cropTop, w=cropBottom
             float4 PipBorderAndOpacity; // x=borderR, y=borderG, z=borderB, w=pipOpacity
             float4 PipParams;           // x=borderNormX, y=borderNormY, z=pipFlipH, w=pipIsTestBars
+            float4 CaptionParams;       // x=captionOpacity, yzw=reserved
         };
 
         struct VSOut
@@ -166,7 +174,8 @@ internal static class CompositorShaders
         // 1. Base PGM: CUT / FADE sorgenti video (aspect-fit + FlipH GPU + sync cursor)
         // 2. Layer PiP / LIS hardware (crop UV aspect-preserving, bordo, alpha fade indipendente da CUT/FADE)
         // 3. Layer DSK GPU (premultiplied alpha sopra PiP) + eventuale Timer Program
-        // 4. Layer FTB (Fade to Black) applicato SOPRA TUTTO fino al nero assoluto #000000
+        // 4. Layer Live Captions GPU (premultiplied alpha sopra DSK/PiP, indipendente da CUT/FADE/DSK)
+        // 5. Layer FTB (Fade to Black) applicato SOPRA TUTTO fino al nero assoluto #000000
         float4 PSCompose(VSOut input) : SV_TARGET
         {
             float2 uv = input.UV;
@@ -236,6 +245,13 @@ internal static class CompositorShaders
             {
                 float4 tmr = TimerOverlay.Sample(LinearSampler, uv);
                 mixed = tmr.rgb * timerFade + mixed * (1.0f - saturate(tmr.a * timerFade));
+            }
+
+            float captionFade = saturate(CaptionParams.x);
+            if (captionFade > 0.0005f)
+            {
+                float4 cap = CaptionOverlay.Sample(LinearSampler, uv);
+                mixed = cap.rgb * captionFade + mixed * (1.0f - saturate(cap.a * captionFade));
             }
 
             mixed *= (1.0f - saturate(FtbAmount));

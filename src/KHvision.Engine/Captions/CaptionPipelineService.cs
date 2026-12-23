@@ -115,8 +115,67 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         }
     }
 
+    public bool IsRunning => _isRunning;
     public int ConsecutiveRestartAttempts => Volatile.Read(ref _consecutiveRestartAttempts);
     public long DroppedAudioSamples => Volatile.Read(ref _ringBuffer)?.DroppedSamples ?? 0;
+
+    /// <summary>
+    /// Aggiorna live le impostazioni visive e di stabilizzazione (CaptionStabilizer) e gli override di progetto.
+    /// Restituisce in <paramref name="workerRestartRequired"/> true se mentre la pipeline è in esecuzione
+    /// sono cambiati parametri strutturali del worker (modello, sorgente audio, lingua, traduzione, thread o glossario).
+    /// </summary>
+    public CaptionsSettings UpdateLiveConfiguration(
+        CaptionsSettings settings,
+        ProjectCaptionsOverrides? projectOverrides,
+        out bool workerRestartRequired)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        CaptionsSettings effective;
+        lock (_configLock)
+        {
+            CaptionsSettings prevEffective = _effectiveSettings;
+            IReadOnlyList<string>? prevGlossary = _effectiveGlossaryHints;
+
+            _baseSettings = settings.Clone().Normalize();
+            _projectOverrides = CloneOverrides(projectOverrides);
+            (effective, IReadOnlyList<string>? nextGlossary) = ComputeEffectiveConfigurationLocked();
+            _effectiveSettings = effective;
+            _effectiveGlossaryHints = nextGlossary;
+
+            workerRestartRequired = _isRunning &&
+                (!string.Equals(prevEffective.SelectedModelId, effective.SelectedModelId, StringComparison.OrdinalIgnoreCase) ||
+                 prevEffective.AudioSourceMode != effective.AudioSourceMode ||
+                 !string.Equals(prevEffective.DedicatedInputDeviceId, effective.DedicatedInputDeviceId, StringComparison.OrdinalIgnoreCase) ||
+                 !string.Equals(prevEffective.SourceLanguage, effective.SourceLanguage, StringComparison.OrdinalIgnoreCase) ||
+                 prevEffective.TranslateToEnglish != effective.TranslateToEnglish ||
+                 prevEffective.CpuThreads != effective.CpuThreads ||
+                 !AreStringListsEqual(prevGlossary, nextGlossary));
+        }
+
+        _stabilizer.UpdateSettings(effective);
+        return effective.Clone();
+    }
+
+    private static bool AreStringListsEqual(IReadOnlyList<string>? a, IReadOnlyList<string>? b)
+    {
+        int countA = a?.Count ?? 0;
+        int countB = b?.Count ?? 0;
+        if (countA != countB)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < countA; i++)
+        {
+            if (!string.Equals(a![i], b![i], StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public event EventHandler<CaptionDisplayState>? DisplayStateChanged;
 

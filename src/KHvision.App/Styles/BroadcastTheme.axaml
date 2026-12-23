@@ -310,6 +310,9 @@
   <Style Selector="Border.bc-tab-tally.is-playing">
     <Setter Property="Background" Value="{StaticResource PreviewGreenBrush}" />
   </Style>
+  <Style Selector="Border.bc-tab-tally.is-warning">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
 
   <!-- Mixer Small Toggle Buttons (MUTE / AFV) -->
   <Style Selector="ToggleButton.bc-mixer-btn">
@@ -1934,6 +1937,13 @@
   <Style Selector="Border.bc-cue-pill.note TextBlock">
     <Setter Property="Foreground" Value="#FDE68A" />
   </Style>
+  <Style Selector="Border.bc-cue-pill.captions">
+    <Setter Property="Background" Value="#122B28" />
+    <Setter Property="BorderBrush" Value="#14B8A6" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.captions TextBlock">
+    <Setter Property="Foreground" Value="#5EEAD4" />
+  </Style>
 
   <!-- Cue Row Status Pill (ON AIR / OVR / NEXT) -->
   <Style Selector="Border.bc-cue-status-pill">
@@ -2149,6 +2159,73 @@
     <Setter Property="Foreground" Value="#111214" />
   </Style>
   <Style Selector="Button.bc-cue-hold-auto-btn.is-held:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#FBBF24" />
+    <Setter Property="BorderBrush" Value="#FEF3C7" />
+    <Setter Property="Foreground" Value="#111214" />
+  </Style>
+
+  <!-- ======================================================================= -->
+  <!-- OFFLINE LIVE CAPTIONS (STEP 8C — BROADCAST DARK MATTE)                  -->
+  <!-- ======================================================================= -->
+
+  <Style Selector="Border.bc-captions-status">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="7,2" />
+  </Style>
+  <Style Selector="Border.bc-captions-status TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-status.is-live">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-status.is-live TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-status.is-warning">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-status.is-warning TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-status.is-error">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-status.is-error TextBlock">
+    <Setter Property="Foreground" Value="#FCA5A5" />
+  </Style>
+
+  <!-- PANIC CLEAR / RESUME Button (sempre operativo in SAFE LOCK) -->
+  <Style Selector="Button.bc-captions-panic">
+    <Setter Property="Background" Value="#2D1618" />
+    <Setter Property="Foreground" Value="#FCA5A5" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-captions-panic:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#451A1E" />
+    <Setter Property="BorderBrush" Value="#F87171" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Button.bc-captions-panic.is-panic-muted">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderBrush" Value="#FDE68A" />
+    <Setter Property="Foreground" Value="#111214" />
+  </Style>
+  <Style Selector="Button.bc-captions-panic.is-panic-muted:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="#FBBF24" />
     <Setter Property="BorderBrush" Value="#FEF3C7" />
     <Setter Property="Foreground" Value="#111214" />

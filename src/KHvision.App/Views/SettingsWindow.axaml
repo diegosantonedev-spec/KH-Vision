@@ -7,8 +7,8 @@
         x:DataType="vm:MainWindowViewModel"
         Title="{loc:T Settings_WindowTitle}"
         Icon="{x:Static app:BrandAssetCache.AppWindowIcon}"
-        Width="740"
-        Height="600"
+        Width="780"
+        Height="620"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource BgMainBrush}">
@@ -52,7 +52,7 @@
       </Grid>
     </Border>
 
-    <!-- Tab Bar (5 tab chiare) -->
+    <!-- Tab Bar (6 tab chiare) -->
     <Border Grid.Row="1"
             Background="{StaticResource BgPanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
@@ -75,6 +75,10 @@
                 Classes="bc-settings-tab"
                 Content="{loc:T Settings_Tab_WebRemote}"
                 Click="OnSelectTabWebRemote" />
+        <Button x:Name="TabCaptionsBtn"
+                Classes="bc-settings-tab"
+                Content="{loc:T Settings_Tab_Captions}"
+                Click="OnSelectTabCaptions" />
         <Button x:Name="TabGeneralBtn"
                 Classes="bc-settings-tab"
                 Content="{loc:T Settings_Tab_General}"
@@ -828,7 +832,418 @@
         </StackPanel>
 
         <!-- =============================================================== -->
-        <!-- TAB 5: GENERALE & SCORCIATOIE / GENERAL & SHORTCUTS             -->
+        <!-- TAB 5: CAPTIONS / SOTTOTITOLI + MODEL MANAGER (OFFLINE/ONLINE)  -->
+        <!-- =============================================================== -->
+        <StackPanel x:Name="CaptionsTabPanel" Spacing="10" IsVisible="False" IsEnabled="{Binding IsNotSafeLocked}">
+
+          <!-- 1. Model Manager Offline & Online -->
+          <Border Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="12,10">
+            <StackPanel Spacing="9">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0"
+                           Text="{loc:T Settings_Captions_ModelManagerTitle}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           LetterSpacing="0.7"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        Classes="bc-btn"
+                        Height="24"
+                        Padding="9,0"
+                        FontSize="10"
+                        Content="{loc:T Settings_Captions_OpenModelsFolder}"
+                        Click="OnOpenCaptionModelsFolderClick" />
+              </Grid>
+
+              <TextBlock Text="{loc:T Settings_Captions_ModelManagerHint}"
+                         FontSize="10"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         TextWrapping="Wrap" />
+
+              <!-- Banner esito/warning operazioni Model Manager -->
+              <Border x:Name="CaptionModelFeedbackBanner"
+                      IsVisible="False"
+                      Background="{StaticResource BgMainBrush}"
+                      BorderBrush="{StaticResource BorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="2"
+                      Padding="8,6">
+                <TextBlock x:Name="CaptionModelFeedbackText"
+                           FontSize="10"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource TextPrimaryBrush}"
+                           TextWrapping="Wrap" />
+              </Border>
+
+              <ItemsControl x:Name="CaptionModelsList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CaptionModelRowViewModel">
+                    <Border Background="{StaticResource BgMainBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="2"
+                            Padding="10,8"
+                            Margin="0,0,0,6">
+                      <StackPanel Spacing="7">
+                        <Grid ColumnDefinitions="Auto,10,*,Auto,Auto" ColumnSpacing="6">
+                          <!-- Selezione modello attivo -->
+                          <Button Grid.Column="0"
+                                  Classes="bc-seg"
+                                  Classes.selected="{Binding IsSelected}"
+                                  Height="26"
+                                  MinWidth="74"
+                                  Padding="8,0"
+                                  FontSize="9.5"
+                                  Content="{Binding SelectButtonLabel}"
+                                  Tag="{Binding ModelId}"
+                                  Click="OnSelectCaptionModelClick" />
+
+                          <!-- Nome, profilo consigliato e dimensione -->
+                          <StackPanel Grid.Column="2" Spacing="1" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                              <TextBlock Text="{Binding DisplayName}"
+                                         FontSize="11.5"
+                                         FontWeight="Bold"
+                                         Foreground="{StaticResource TextPrimaryBrush}"
+                                         VerticalAlignment="Center" />
+                              <TextBlock Text="{Binding SizeLabel}"
+                                         FontFamily="{StaticResource MonoFont}"
+                                         FontSize="10"
+                                         Foreground="{StaticResource TextSecondaryBrush}"
+                                         VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding ProfileLabel}"
+                                       FontSize="9.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                          </StackPanel>
+
+                          <!-- Badge stato installazione -->
+                          <Border Grid.Column="3"
+                                  Classes="bc-captions-status"
+                                  Classes.is-live="{Binding IsInstalled}"
+                                  VerticalAlignment="Center">
+                            <TextBlock Text="{Binding StatusBadgeText}"
+                                       FontFamily="{StaticResource MonoFont}"
+                                       FontSize="9"
+                                       FontWeight="Bold" />
+                          </Border>
+
+                          <!-- Azioni: Download / Cancel / Import .bin / Delete -->
+                          <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Button Classes="bc-btn"
+                                    Height="26"
+                                    Padding="8,0"
+                                    FontSize="10"
+                                    Content="{loc:T Settings_Captions_BtnDownload}"
+                                    IsVisible="{Binding !IsDownloading}"
+                                    IsEnabled="{Binding CanDownload}"
+                                    Tag="{Binding ModelId}"
+                                    Click="OnDownloadCaptionModelClick" />
+                            <Button Classes="bc-btn-warning"
+                                    Height="26"
+                                    Padding="8,0"
+                                    FontSize="10"
+                                    Content="{loc:T Common_Cancel}"
+                                    IsVisible="{Binding IsDownloading}"
+                                    Tag="{Binding ModelId}"
+                                    Click="OnCancelCaptionModelDownloadClick" />
+                            <Button Classes="bc-btn"
+                                    Height="26"
+                                    Padding="8,0"
+                                    FontSize="10"
+                                    Content="{loc:T Settings_Captions_BtnImportUsb}"
+                                    IsEnabled="{Binding CanImport}"
+                                    Tag="{Binding ModelId}"
+                                    Click="OnImportCaptionModelClick" />
+                            <Button Classes="bc-btn"
+                                    Height="26"
+                                    Padding="8,0"
+                                    FontSize="10"
+                                    Content="{loc:T Common_Delete}"
+                                    IsVisible="{Binding IsInstalled}"
+                                    IsEnabled="{Binding CanDelete}"
+                                    Tag="{Binding ModelId}"
+                                    Click="OnDeleteCaptionModelClick" />
+                          </StackPanel>
+                        </Grid>
+
+                        <!-- Barra progresso download live -->
+                        <StackPanel IsVisible="{Binding IsBusy}" Spacing="3">
+                          <ProgressBar Minimum="0"
+                                       Maximum="100"
+                                       Value="{Binding DownloadProgressPercent}"
+                                       IsIndeterminate="{Binding IsProgressIndeterminate}"
+                                       Height="5"
+                                       CornerRadius="1"
+                                       Background="{StaticResource BgPanelBrush}"
+                                       Foreground="{StaticResource PreviewGreenBrush}" />
+                          <TextBlock Text="{Binding DownloadStatusText}"
+                                     FontFamily="{StaticResource MonoFont}"
+                                     FontSize="9.5"
+                                     Foreground="{StaticResource TextSecondaryBrush}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <!-- 2. Audio & Motore -->
+          <Border Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="12,10">
+            <StackPanel Spacing="9">
+              <TextBlock Text="{loc:T Settings_Captions_AudioEngineTitle}"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+
+              <!-- Sorgente Audio: PGM Pre-BGM vs Ingresso Dedicato -->
+              <Grid ColumnDefinitions="*,8,*">
+                <Button x:Name="CaptionAudioPreBgmBtn"
+                        Grid.Column="0"
+                        Classes="bc-seg"
+                        Height="30"
+                        Content="{loc:T Settings_Captions_AudioPreBgm}"
+                        Click="OnSelectCaptionAudioPreBgm" />
+                <Button x:Name="CaptionAudioDedicatedBtn"
+                        Grid.Column="2"
+                        Classes="bc-seg"
+                        Height="30"
+                        Content="{loc:T Settings_Captions_AudioDedicated}"
+                        Click="OnSelectCaptionAudioDedicated" />
+              </Grid>
+
+              <!-- Dispositivo di cattura WASAPI dedicato (popolato in background) -->
+              <Grid x:Name="CaptionDedicatedDeviceRow"
+                    ColumnDefinitions="160,10,*,6,Auto"
+                    IsVisible="False">
+                <TextBlock Grid.Column="0"
+                           Text="{loc:T Settings_Captions_DedicatedDeviceLabel}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <ComboBox x:Name="CaptionDedicatedDeviceCombo"
+                          Grid.Column="2"
+                          Classes="bc-combo"
+                          HorizontalAlignment="Stretch"
+                          SelectionChanged="OnFormSelectionChanged" />
+                <Button x:Name="RefreshCaptionCaptureDevicesBtn"
+                        Grid.Column="4"
+                        Classes="bc-btn"
+                        Height="28"
+                        Padding="9,0"
+                        FontSize="10"
+                        Content="{loc:T Settings_Audio_RefreshDevices}"
+                        Click="OnRefreshCaptionCaptureDevicesClick" />
+              </Grid>
+
+              <!-- Lingua parlata + Traduzione in inglese + Thread CPU -->
+              <Grid ColumnDefinitions="160,10,*,16,Auto,8,92">
+                <TextBlock Grid.Column="0"
+                           Text="{loc:T Settings_Captions_SourceLanguage}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <ComboBox x:Name="CaptionSourceLanguageCombo"
+                          Grid.Column="2"
+                          Classes="bc-combo"
+                          HorizontalAlignment="Stretch"
+                          SelectionChanged="OnFormSelectionChanged" />
+                <TextBlock Grid.Column="4"
+                           Text="{loc:T Settings_Captions_CpuThreads}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <NumericUpDown x:Name="CaptionCpuThreadsNum"
+                               Grid.Column="6"
+                               Classes="bc-cue-num"
+                               Minimum="0"
+                               Maximum="64"
+                               Increment="1"
+                               FormatString="0"
+                               ValueChanged="OnCaptionNumericChanged" />
+              </Grid>
+
+              <Grid ColumnDefinitions="*,Auto">
+                <CheckBox x:Name="CaptionTranslateToEnglishCheckBox"
+                          Grid.Column="0"
+                          Classes="bc-check"
+                          Content="{loc:T Settings_Captions_TranslateToEnglish}"
+                          IsCheckedChanged="OnFormControlChanged" />
+                <TextBlock Grid.Column="1"
+                           Text="{loc:T Settings_Captions_CpuThreadsHint}"
+                           FontSize="9.5"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- 3. Aspetto & Comportamento -->
+          <Border Background="{StaticResource BgPanelBrush}"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="2"
+                  Padding="12,10">
+            <StackPanel Spacing="9">
+              <TextBlock Text="{loc:T Settings_Captions_AppearanceTitle}"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+
+              <!-- Posizione -->
+              <Grid ColumnDefinitions="160,10,*">
+                <TextBlock Grid.Column="0"
+                           Text="{loc:T Settings_Captions_PositionPreset}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <ComboBox x:Name="CaptionPositionPresetCombo"
+                          Grid.Column="2"
+                          Classes="bc-combo"
+                          HorizontalAlignment="Stretch"
+                          SelectionChanged="OnFormSelectionChanged" />
+              </Grid>
+
+              <!-- FontScale + BackgroundOpacity -->
+              <Grid ColumnDefinitions="160,10,*,8,54" RowDefinitions="Auto,8,Auto">
+                <TextBlock Grid.Row="0" Grid.Column="0"
+                           Text="{loc:T Settings_Captions_FontScale}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <Slider x:Name="CaptionFontScaleSlider"
+                        Grid.Row="0" Grid.Column="2"
+                        Classes="bc-slider"
+                        Minimum="0.7"
+                        Maximum="1.8"
+                        TickFrequency="0.05"
+                        IsSnapToTickEnabled="True"
+                        ValueChanged="OnCaptionSliderChanged" />
+                <TextBlock x:Name="CaptionFontScaleValueText"
+                           Grid.Row="0" Grid.Column="4"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="10.5"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}"
+                           TextAlignment="Right"
+                           VerticalAlignment="Center" />
+
+                <TextBlock Grid.Row="2" Grid.Column="0"
+                           Text="{loc:T Settings_Captions_BackgroundOpacity}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <Slider x:Name="CaptionBgOpacitySlider"
+                        Grid.Row="2" Grid.Column="2"
+                        Classes="bc-slider"
+                        Minimum="0.0"
+                        Maximum="1.0"
+                        TickFrequency="0.02"
+                        IsSnapToTickEnabled="True"
+                        ValueChanged="OnCaptionSliderChanged" />
+                <TextBlock x:Name="CaptionBgOpacityValueText"
+                           Grid.Row="2" Grid.Column="4"
+                           FontFamily="{StaticResource MonoFont}"
+                           FontSize="10.5"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}"
+                           TextAlignment="Right"
+                           VerticalAlignment="Center" />
+              </Grid>
+
+              <!-- MaxLines, MaxCharsPerLine, AutoClearSilenceSec -->
+              <Grid ColumnDefinitions="*,10,*,10,*">
+                <StackPanel Grid.Column="0" Spacing="3">
+                  <TextBlock Text="{loc:T Settings_Captions_MaxLines}"
+                             FontSize="9.5"
+                             FontWeight="Bold"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                  <NumericUpDown x:Name="CaptionMaxLinesNum"
+                                 Classes="bc-cue-num"
+                                 Minimum="1"
+                                 Maximum="3"
+                                 Increment="1"
+                                 FormatString="0"
+                                 ValueChanged="OnCaptionNumericChanged" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Spacing="3">
+                  <TextBlock Text="{loc:T Settings_Captions_MaxCharsPerLine}"
+                             FontSize="9.5"
+                             FontWeight="Bold"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                  <NumericUpDown x:Name="CaptionMaxCharsNum"
+                                 Classes="bc-cue-num"
+                                 Minimum="24"
+                                 Maximum="64"
+                                 Increment="2"
+                                 FormatString="0"
+                                 ValueChanged="OnCaptionNumericChanged" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="4" Spacing="3">
+                  <TextBlock Text="{loc:T Settings_Captions_AutoClearSec}"
+                             FontSize="9.5"
+                             FontWeight="Bold"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                  <NumericUpDown x:Name="CaptionAutoClearSecNum"
+                                 Classes="bc-cue-num"
+                                 Minimum="1"
+                                 Maximum="30"
+                                 Increment="1"
+                                 FormatString="0.0"
+                                 ValueChanged="OnCaptionNumericChanged" />
+                </StackPanel>
+              </Grid>
+
+              <CheckBox x:Name="CaptionShowOnStageCheckBox"
+                        Classes="bc-check"
+                        Content="{loc:T Settings_Captions_ShowOnStageMonitor}"
+                        IsCheckedChanged="OnFormControlChanged" />
+
+              <!-- Custom Hallucination Filter (una frase per riga) -->
+              <StackPanel Spacing="4">
+                <TextBlock Text="{loc:T Settings_Captions_HallucinationFilterLabel}"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+                <TextBox x:Name="CaptionHallucinationPhrasesTextBox"
+                         Classes="bc-input"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         Height="68"
+                         VerticalContentAlignment="Top"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="10"
+                         Watermark="{loc:T Settings_Captions_HallucinationFilterWatermark}"
+                         TextChanged="OnFormTextChanged" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+        </StackPanel>
+
+        <!-- =============================================================== -->
+        <!-- TAB 6: GENERALE & SCORCIATOIE / GENERAL & SHORTCUTS             -->
         <!-- =============================================================== -->
         <StackPanel x:Name="GeneralTabPanel" Spacing="10" IsVisible="False">
 

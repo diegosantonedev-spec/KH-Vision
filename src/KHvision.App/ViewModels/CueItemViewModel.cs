@@ -1,5 +1,6 @@
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using KHvision.Core.Captions;
 using KHvision.Core.Cues;
 using KHvision.Core.Localization;
 
@@ -95,6 +96,12 @@ public sealed partial class CueItemViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasStageBadge;
+
+    [ObservableProperty]
+    private bool _hasCaptionsBadge;
+
+    [ObservableProperty]
+    private string _captionsBadgeTooltip = string.Empty;
 
     [ObservableProperty]
     private bool _hasActiveProgress;
@@ -200,6 +207,8 @@ public sealed partial class CueItemViewModel : ObservableObject
             };
 
             HasAutoFollowBadge = Model.Video?.EndOfMedia?.Behavior == CueEndOfMediaBehavior.AutoFollowNextCue;
+            HasCaptionsBadge = Model.Captions is { Mode: not CueCaptionsMode.NoChange };
+            CaptionsBadgeTooltip = BuildCaptionsBadgeTooltip(Model.Captions?.Mode ?? CueCaptionsMode.NoChange);
         }
         else
         {
@@ -208,6 +217,8 @@ public sealed partial class CueItemViewModel : ObservableObject
             PipBadgeText = string.Empty;
             BgmBadgeText = string.Empty;
             HasAutoFollowBadge = false;
+            HasCaptionsBadge = false;
+            CaptionsBadgeTooltip = string.Empty;
         }
 
         HasStageBadge = !string.IsNullOrWhiteSpace(Model.Stage?.StageMessage) ||
@@ -315,8 +326,19 @@ public sealed partial class CueItemViewModel : ObservableObject
         Func<string, bool>? isSourceAvailable)
     {
         UpdateSourceAvailability(resolveSourceName, isSourceAvailable);
+        CaptionsBadgeTooltip = Model.Type == CueItemType.Standard
+            ? BuildCaptionsBadgeTooltip(Model.Captions?.Mode ?? CueCaptionsMode.NoChange)
+            : string.Empty;
         OnPropertyChanged(nameof(DisplayTitle));
     }
+
+    private static string BuildCaptionsBadgeTooltip(CueCaptionsMode mode) => mode switch
+    {
+        CueCaptionsMode.OnAir => LocalizationService.Instance.Get("Cue_Opt_CaptionsOnAir"),
+        CueCaptionsMode.OffAir => LocalizationService.Instance.Get("Cue_Opt_CaptionsOffAir"),
+        CueCaptionsMode.PanicClear => LocalizationService.Instance.Get("Cue_Opt_CaptionsPanicClear"),
+        _ => string.Empty
+    };
 
     private void NotifyStatusProperties()
     {

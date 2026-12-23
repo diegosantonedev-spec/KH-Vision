@@ -1,3 +1,4 @@
+using KHvision.Core.Captions;
 using KHvision.Core.Enums;
 using KHvision.Core.Models;
 
@@ -93,6 +94,9 @@ public interface IVideoSwitcherEngine : IDisposable
     void UpdatePipConfig(PipConfig config);
     void TogglePipOnAir();
     void SetPipOnAir(bool onAir);
+
+    // Offline Live Captions layer dedicato in GPU sopra DSK/PiP e sotto FTB (non bloccante)
+    void SetCaptionOverlay(CaptionDisplayState state, CaptionsSettings settings);
 
     // Gestione sorgenti dinamiche a runtime
     IReadOnlyList<WindowCaptureTarget> GetCapturableWindows();

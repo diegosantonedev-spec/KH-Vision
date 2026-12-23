@@ -325,6 +325,11 @@
                         <Border IsVisible="{Binding HasStageBadge}" Classes="bc-cue-pill stage">
                           <TextBlock Text="{loc:T Cue_Badge_Stage}" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
                         </Border>
+                        <Border IsVisible="{Binding HasCaptionsBadge}"
+                                Classes="bc-cue-pill captions"
+                                ToolTip.Tip="{Binding CaptionsBadgeTooltip}">
+                          <TextBlock Text="CC" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
+                        </Border>
                       </WrapPanel>
 
                       <!-- Avanzamento discreto e tempo residuo su riga ON AIR (video / countdown locale) -->
@@ -637,6 +642,21 @@
                                FormatString="0.0"
                                Value="{Binding InspectorBgmTargetDuckDb, Mode=TwoWay}" />
               </Grid>
+
+              <!-- SEZIONE CAPTIONS (OFFLINE LIVE CAPTIONS) -->
+              <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,2" />
+              <TextBlock Text="{loc:T Cue_Inspector_CaptionsSection}"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="8.5"
+                         FontWeight="Bold"
+                         LetterSpacing="0.7"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+              <StackPanel Spacing="2">
+                <TextBlock Text="{loc:T Cue_Inspector_CaptionsMode}" FontSize="9" Foreground="{StaticResource TextSecondaryBrush}" />
+                <ComboBox Classes="bc-cue-combo"
+                          ItemsSource="{Binding CaptionsModeOptions}"
+                          SelectedItem="{Binding InspectorCaptionsModeOption, Mode=TwoWay}" />
+              </StackPanel>
             </StackPanel>
 
             <!-- SEZIONE PALCO (Standard e NoteOnly) -->

@@ -960,4 +960,109 @@ Salva l'editor o importa da KH Timer.</value></data>
   <data name="SafeLock_OutputLive" xml:space="preserve"><value>SAFE LOCK attivo — sblocca (Ctrl+L) per modificare OUTPUT LIVE</value></data>
   <data name="SafeLock_StageMonitor" xml:space="preserve"><value>SAFE LOCK attivo — sblocca (Ctrl+L) per modificare il Monitor di Palco</value></data>
   <data name="SafeLock_TestTone" xml:space="preserve"><value>SAFE LOCK attivo — tono 1kHz bloccato durante l'evento</value></data>
+  <data name="SafeLock_CaptionsEngine" xml:space="preserve"><value>SAFE LOCK attivo — avvio/arresto motore Sottotitoli bloccati</value></data>
+  <data name="SafeLock_OpenCaptionsSettings" xml:space="preserve"><value>SAFE LOCK attivo — sblocca la regia (Ctrl+L) per aprire Impostazioni Sottotitoli</value></data>
+  <data name="Main_Deck_TabCaptions" xml:space="preserve"><value>SOTTOTITOLI</value></data>
+  <data name="Main_Deck_CaptionsTallyTooltip" xml:space="preserve"><value>Stato Sottotitoli Live (Rosso: ON AIR, Verde: Motore attivo, Ambra: Panic Mute)</value></data>
+  <data name="Captions_Panel_EngineTitle" xml:space="preserve"><value>MOTORE SOTTOTITOLI</value></data>
+  <data name="Captions_Status_Off" xml:space="preserve"><value>SPENTO</value></data>
+  <data name="Captions_Status_ModelMissing" xml:space="preserve"><value>MODELLO MANCANTE</value></data>
+  <data name="Captions_Status_Starting" xml:space="preserve"><value>AVVIO</value></data>
+  <data name="Captions_Status_Live" xml:space="preserve"><value>LIVE</value></data>
+  <data name="Captions_Status_Paused" xml:space="preserve"><value>IN PAUSA</value></data>
+  <data name="Captions_Status_Restarting" xml:space="preserve"><value>RIAVVIO</value></data>
+  <data name="Captions_Status_PanicMuted" xml:space="preserve"><value>PANIC MUTED</value></data>
+  <data name="Captions_Status_Faulted" xml:space="preserve"><value>ERRORE</value></data>
+  <data name="Captions_Btn_Start" xml:space="preserve"><value>AVVIA MOTORE</value></data>
+  <data name="Captions_Btn_Stop" xml:space="preserve"><value>FERMA MOTORE</value></data>
+  <data name="Captions_Btn_Working" xml:space="preserve"><value>ATTENDERE...</value></data>
+  <data name="Captions_Btn_StartStopTooltip" xml:space="preserve"><value>Avvia o ferma il processo locale di trascrizione vocale offline (bloccato in SAFE LOCK)</value></data>
+  <data name="Captions_Panel_ModelMissingHint" xml:space="preserve"><value>Il modello vocale selezionato non è installato. Apri Impostazioni → Sottotitoli per scaricarlo o importare un file .bin.</value></data>
+  <data name="Captions_Btn_OpenSettings" xml:space="preserve"><value>IMPOSTAZIONI SOTTOTITOLI</value></data>
+  <data name="Captions_Btn_OpenSettingsTooltip" xml:space="preserve"><value>Configura modelli, ingresso audio, lingua e stile dei sottotitoli</value></data>
+  <data name="Captions_Panel_LivePreviewTitle" xml:space="preserve"><value>MONITOR TRASCRIZIONE LIVE</value></data>
+  <data name="Captions_Panel_OffAirMonitorTag" xml:space="preserve"><value>ANTEPRIMA OFF AIR</value></data>
+  <data name="Captions_Preview_PanicMuted" xml:space="preserve"><value>Sottotitoli silenziati (PANIC CLEAR attivo) — clicca RIPRENDI per riattivare</value></data>
+  <data name="Captions_Preview_ModelMissing" xml:space="preserve"><value>Nessun modello vocale installato — scaricalo o importalo in Impostazioni → Sottotitoli</value></data>
+  <data name="Captions_Preview_Starting" xml:space="preserve"><value>Caricamento modello vocale offline...</value></data>
+  <data name="Captions_Preview_Restarting" xml:space="preserve"><value>Riavvio pulito del motore sottotitoli...</value></data>
+  <data name="Captions_Preview_Listening" xml:space="preserve"><value>In ascolto del parlato...</value></data>
+  <data name="Captions_Preview_EngineOff" xml:space="preserve"><value>Motore sottotitoli spento — clicca AVVIA MOTORE per iniziare la trascrizione offline</value></data>
+  <data name="Captions_AudioShort_PreBgm" xml:space="preserve"><value>PGM Pre-BGM</value></data>
+  <data name="Captions_AudioShort_Dedicated" xml:space="preserve"><value>Ingresso Dedicato</value></data>
+  <data name="Captions_Panel_ProjectGlossaryLabel" xml:space="preserve"><value>GLOSSARIO PROGETTO</value></data>
+  <data name="Captions_Panel_ProjectGlossaryWatermark" xml:space="preserve"><value>Nomi relatori, termini tecnici (separati da virgola)</value></data>
+  <data name="Captions_Panel_ProjectGlossaryTooltip" xml:space="preserve"><value>Nomi propri o termini tecnici opzionali salvati nel progetto per migliorare il riconoscimento</value></data>
+  <data name="Captions_Panel_SafetyTitle" xml:space="preserve"><value>USCITA LIVE E SICUREZZA</value></data>
+  <data name="Captions_Btn_PanicClear" xml:space="preserve"><value>PANIC CLEAR</value></data>
+  <data name="Captions_Btn_Resume" xml:space="preserve"><value>RIPRENDI</value></data>
+  <data name="Captions_Btn_PanicTooltip" xml:space="preserve"><value>Pulisce istantaneamente i sottotitoli dallo schermo e li silenzia fino a RIPRENDI (sempre attivo in SAFE LOCK)</value></data>
+  <data name="Captions_Panel_SafeLockNote" xml:space="preserve"><value>CAPTIONS ON AIR e PANIC CLEAR restano sempre attivi in SAFE LOCK.</value></data>
+  <data name="Captions_Btn_OnAir" xml:space="preserve"><value>CAPTIONS ON AIR</value></data>
+  <data name="Captions_Btn_OffAir" xml:space="preserve"><value>CAPTIONS OFF</value></data>
+  <data name="Captions_Btn_OnAirTooltip" xml:space="preserve"><value>Attiva o disattiva il layer Sottotitoli Live sull'uscita Program (sempre attivo in SAFE LOCK)</value></data>
+  <data name="Captions_StatusMsg_Stopped" xml:space="preserve"><value>Motore sottotitoli fermato</value></data>
+  <data name="Captions_StatusMsg_ModelMissing" xml:space="preserve"><value>Modello sottotitoli non installato — apri Impostazioni → Sottotitoli per scaricarlo o importarlo</value></data>
+  <data name="Captions_StatusMsg_Starting" xml:space="preserve"><value>Avvio motore sottotitoli offline...</value></data>
+  <data name="Captions_StatusMsg_Started" xml:space="preserve"><value>Motore sottotitoli offline attivo</value></data>
+  <data name="Captions_StatusMsg_Error" xml:space="preserve"><value>Errore motore sottotitoli: {0}</value></data>
+  <data name="Captions_StatusMsg_OnAir" xml:space="preserve"><value>CAPTIONS ON AIR</value></data>
+  <data name="Captions_StatusMsg_OffAir" xml:space="preserve"><value>Sottotitoli rimossi dalla diretta (OFF AIR)</value></data>
+  <data name="Captions_StatusMsg_Resumed" xml:space="preserve"><value>Sottotitoli riattivati dopo PANIC CLEAR</value></data>
+  <data name="Captions_StatusMsg_PanicCleared" xml:space="preserve"><value>PANIC CLEAR attivo — sottotitoli puliti e silenziati</value></data>
+  <data name="Settings_Tab_Captions" xml:space="preserve"><value>SOTTOTITOLI</value></data>
+  <data name="Settings_Captions_ModelManagerTitle" xml:space="preserve"><value>MODELLI VOCALI (100% OFFLINE)</value></data>
+  <data name="Settings_Captions_OpenModelsFolder" xml:space="preserve"><value>Apri Cartella Modelli</value></data>
+  <data name="Settings_Captions_ModelManagerHint" xml:space="preserve"><value>Scarica un modello vocale locale una sola volta oppure importa un file .bin da chiavetta USB per sale completamente offline.</value></data>
+  <data name="Settings_Captions_ProfileBase" xml:space="preserve"><value>CPU Leggero — Risposta rapida su portatili standard</value></data>
+  <data name="Settings_Captions_ProfileSmall" xml:space="preserve"><value>Alta Accuratezza Multilingua — Punteggiatura e nomi migliori</value></data>
+  <data name="Settings_Captions_ModelInstalled" xml:space="preserve"><value>INSTALLATO</value></data>
+  <data name="Settings_Captions_ModelNotInstalled" xml:space="preserve"><value>NON INSTALLATO</value></data>
+  <data name="Settings_Captions_ModelActive" xml:space="preserve"><value>ATTIVO</value></data>
+  <data name="Settings_Captions_ModelSelect" xml:space="preserve"><value>SELEZIONA</value></data>
+  <data name="Settings_Captions_BtnDownload" xml:space="preserve"><value>Scarica</value></data>
+  <data name="Settings_Captions_BtnImportUsb" xml:space="preserve"><value>Importa .bin (USB)</value></data>
+  <data name="Settings_Captions_DownloadConnecting" xml:space="preserve"><value>Connessione al server modelli...</value></data>
+  <data name="Settings_Captions_DownloadVerifying" xml:space="preserve"><value>Verifica integrità (SHA-256)...</value></data>
+  <data name="Settings_Captions_DownloadCompleted" xml:space="preserve"><value>Modello '{0}' scaricato e verificato.</value></data>
+  <data name="Settings_Captions_DownloadCanceled" xml:space="preserve"><value>Download annullato per '{0}'.</value></data>
+  <data name="Settings_Captions_DownloadFailed" xml:space="preserve"><value>Download non riuscito per '{0}': {1}</value></data>
+  <data name="Settings_Captions_ImportPickerTitle" xml:space="preserve"><value>Seleziona file modello Whisper GGML (.bin)</value></data>
+  <data name="Settings_Captions_ImportPickerFilter" xml:space="preserve"><value>Modello Vocale GGML (*.bin)</value></data>
+  <data name="Settings_Captions_Importing" xml:space="preserve"><value>Validazione e copia modello offline...</value></data>
+  <data name="Settings_Captions_ImportSuccess" xml:space="preserve"><value>Modello '{0}' importato e verificato offline.</value></data>
+  <data name="Settings_Captions_ImportSuccessWarning" xml:space="preserve"><value>Modello '{0}' importato con avviso: {1}</value></data>
+  <data name="Settings_Captions_ImportFailed" xml:space="preserve"><value>Importazione offline non riuscita: {0}</value></data>
+  <data name="Settings_Captions_ModelDeleted" xml:space="preserve"><value>Modello '{0}' eliminato dal disco locale.</value></data>
+  <data name="Settings_Captions_ModelDeleteFailed" xml:space="preserve"><value>Impossibile eliminare il modello '{0}'.</value></data>
+  <data name="Settings_Captions_AudioEngineTitle" xml:space="preserve"><value>SORGENTE AUDIO E MOTORE TRASCRIZIONE</value></data>
+  <data name="Settings_Captions_AudioPreBgm" xml:space="preserve"><value>PGM Pre-BGM (Voce senza BGM)</value></data>
+  <data name="Settings_Captions_AudioDedicated" xml:space="preserve"><value>Ingresso Audio Dedicato</value></data>
+  <data name="Settings_Captions_DedicatedDeviceLabel" xml:space="preserve"><value>INGRESSO CATTURA AUDIO</value></data>
+  <data name="Settings_Captions_DefaultCaptureDevice" xml:space="preserve"><value>Microfono / Line-In predefinito di Windows</value></data>
+  <data name="Settings_Captions_CaptureDevicesRefreshed" xml:space="preserve"><value>Ingressi audio aggiornati ({0} disponibili)</value></data>
+  <data name="Settings_Captions_CaptureDeviceOffline" xml:space="preserve"><value>{0} (Scollegato)</value></data>
+  <data name="Settings_Captions_SourceLanguage" xml:space="preserve"><value>LINGUA PARLATA</value></data>
+  <data name="Settings_Captions_Lang_Auto" xml:space="preserve"><value>Rilevamento automatico (auto)</value></data>
+  <data name="Settings_Captions_CpuThreads" xml:space="preserve"><value>THREAD CPU</value></data>
+  <data name="Settings_Captions_CpuThreadsHint" xml:space="preserve"><value>0 = Auto (carico CPU bilanciato)</value></data>
+  <data name="Settings_Captions_TranslateToEnglish" xml:space="preserve"><value>Traduci sottotitoli in Inglese</value></data>
+  <data name="Settings_Captions_AppearanceTitle" xml:space="preserve"><value>ASPETTO E COMPORTAMENTO</value></data>
+  <data name="Settings_Captions_PositionPreset" xml:space="preserve"><value>POSIZIONE OVERLAY</value></data>
+  <data name="Settings_Captions_Pos_AutoAvoidLowerThird" xml:space="preserve"><value>Auto — Evita Lower Third (Consigliato)</value></data>
+  <data name="Settings_Captions_Pos_BottomSafeArea" xml:space="preserve"><value>Fascia Bassa (Safe Area Broadcast)</value></data>
+  <data name="Settings_Captions_Pos_TopSafeArea" xml:space="preserve"><value>Fascia Alta (Safe Area Broadcast)</value></data>
+  <data name="Settings_Captions_FontScale" xml:space="preserve"><value>SCALA TESTO</value></data>
+  <data name="Settings_Captions_BackgroundOpacity" xml:space="preserve"><value>OPACITÀ SFONDO</value></data>
+  <data name="Settings_Captions_MaxLines" xml:space="preserve"><value>MAX RIGHE (1–3)</value></data>
+  <data name="Settings_Captions_MaxCharsPerLine" xml:space="preserve"><value>MAX CARATTERI / RIGA</value></data>
+  <data name="Settings_Captions_AutoClearSec" xml:space="preserve"><value>AUTO-CLEAR SILENZIO (s)</value></data>
+  <data name="Settings_Captions_ShowOnStageMonitor" xml:space="preserve"><value>Mostra sottotitoli live sul Monitor di Palco</value></data>
+  <data name="Settings_Captions_HallucinationFilterLabel" xml:space="preserve"><value>FILTRO ALLUCINAZIONI PERSONALIZZATO (UNA FRASE PER RIGA)</value></data>
+  <data name="Settings_Captions_HallucinationFilterWatermark" xml:space="preserve"><value>Grazie per aver guardato&#10;Iscriviti al canale</value></data>
+  <data name="Cue_Inspector_CaptionsSection" xml:space="preserve"><value>SOTTOTITOLI</value></data>
+  <data name="Cue_Inspector_CaptionsMode" xml:space="preserve"><value>Sottotitoli Live</value></data>
+  <data name="Cue_Opt_CaptionsOnAir" xml:space="preserve"><value>Sottotitoli ON AIR</value></data>
+  <data name="Cue_Opt_CaptionsOffAir" xml:space="preserve"><value>Sottotitoli OFF AIR</value></data>
+  <data name="Cue_Opt_CaptionsPanicClear" xml:space="preserve"><value>Panic Clear (Silenzia)</value></data>
 </root>

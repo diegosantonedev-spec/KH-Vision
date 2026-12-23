@@ -1124,6 +1124,11 @@ public partial class MainWindow : Window
         _boundViewModel?.ResetPipCropSide("Bottom");
     }
 
+    private void OnProjectCaptionsGlossaryLostFocus(object? sender, RoutedEventArgs e)
+    {
+        _boundViewModel?.CommitProjectCaptionsGlossaryChanges();
+    }
+
     private async void OnAddWindowCaptureRequested()
     {
         if (_boundViewModel is null)

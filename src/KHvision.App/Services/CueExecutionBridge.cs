@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia.Threading;
+using KHvision.Core.Captions;
 using KHvision.Core.Cues;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
@@ -26,6 +27,7 @@ internal interface ICueBridgeHost
     void ApplyCueMediaEndBehavior(string sourceId, CueEndOfMediaBehavior endBehavior);
     void ApplyCueDskAction(CueOverlayAction action);
     void ApplyCuePipAction(CueOverlayAction action);
+    void ApplyCueCaptionsAction(CueCaptionsAction action);
     IReadOnlyList<string> GetTargetBgmTrackIds(bool includeFirstTrackWhenNonePlaying);
     double GetBgmTrackVolumeDb(string trackId);
     void SyncBgmTrackVolumeUi(string trackId, double volumeDb);
@@ -206,6 +208,15 @@ internal sealed class CueExecutionBridge : ICueExecutionBridge, IDisposable
                 if (cue.Pip is { Mode: not CueOverlayMode.NoChange } pipAction)
                 {
                     _host.ApplyCuePipAction(pipAction);
+                }
+
+                // 5b. Offline Live Captions (OnAir / OffAir / PanicClear + eventuali override lingua)
+                if (cue.Captions is not null &&
+                    (cue.Captions.Mode != CueCaptionsMode.NoChange ||
+                     cue.Captions.SourceLanguageOverride is not null ||
+                     cue.Captions.TranslateToEnglishOverride.HasValue))
+                {
+                    _host.ApplyCueCaptionsAction(cue.Captions);
                 }
 
                 // 6. Stage Monitor (messaggio relatore e aggancio timer pronto per Step 7C)

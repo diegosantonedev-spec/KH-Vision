@@ -9,12 +9,14 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KHvision.App.Services;
+using KHvision.Core.Captions;
 using KHvision.Core.Cues;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
 using KHvision.Core.Localization;
 using KHvision.Core.Models;
 using KHvision.Core.Updates;
+using KHvision.Engine.Captions;
 
 namespace KHvision.App.ViewModels;
 
@@ -34,6 +36,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private readonly IAppSettingsService _settingsService;
     private readonly IUpdateCheckService _updateCheckService;
     private readonly IAppLogger _logger;
+    private readonly CaptionModelManager _captionModelManager;
+    private readonly CaptionPipelineService _captionPipeline;
     private readonly CueExecutionBridge _cueBridge;
     private readonly ShowCueEngine _cueEngine;
     private readonly DispatcherTimer _uiRefreshTimer;
@@ -121,6 +125,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private Bitmap? _customDskLogoPreviewBitmap;
     private UpdateCheckResult? _latestUpdateResult;
     private IReadOnlyList<RemoteNotice> _activeNotices = [];
+    private ProjectCaptionsOverrides? _projectCaptionsOverrides;
+    private CaptionDisplayState _latestCaptionDisplayState = CaptionDisplayState.CreateInitial(DateTimeOffset.UtcNow);
+    private int _captionUiDispatchPending;
+    private int _captionRestartGeneration;
+    private bool _suppressCaptionsGlossaryDirty;
+    private bool _projectGlossaryRestartPending;
     private long _lastCpuSampleWallMs;
     private double _lastCpuTotalProcessorMs;
     private int _lastCpuPercent;
@@ -605,6 +615,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     [ObservableProperty]
     private bool _stageCueIsRemainingCritical;
 
+    // Stato Live Captions Offline (Step 8C)
+    [ObservableProperty]
+    private CaptionDisplayState _captionDisplayState = CaptionDisplayState.CreateInitial(DateTimeOffset.UtcNow);
+
+    [ObservableProperty]
+    private bool _isCaptionsBusy;
+
+    [ObservableProperty]
+    private string _projectCaptionsGlossaryText = string.Empty;
+
     public bool StageCueHasStageNote => StageShowCueStrip && !string.IsNullOrWhiteSpace(CurrentCueStageMessage);
 
     partial void OnCurrentCueStageMessageChanged(string value)
@@ -708,6 +728,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         PushPipConfigToEngine(markDirty: false);
         UpdateStageClockText();
 
+        // Pipeline Offline Live Captions (Step 8C: worker isolato + tap WASAPI Pre-BGM)
+        _captionModelManager = new CaptionModelManager(logger: _logger);
+        _captionPipeline = new CaptionPipelineService(
+            _captionModelManager,
+            programAudioTapSource: _audioEngine as ICaptionAudioTapSource,
+            logger: _logger);
+        _captionPipeline.DisplayStateChanged += OnCaptionDisplayStateChanged;
+        CaptionsSettings initialCaptionsEffective = _captionPipeline.UpdateLiveConfiguration(
+            _appSettings.Captions,
+            _projectCaptionsOverrides,
+            out _);
+        _latestCaptionDisplayState = _captionPipeline.CurrentState;
+        CaptionDisplayState = _latestCaptionDisplayState;
+        _switcherEngine.SetCaptionOverlay(_latestCaptionDisplayState, initialCaptionsEffective);
+
         // Motore Cue-Driven & Cue Dock (Step 7B + 7C)
         _cueBridge = new CueExecutionBridge(this, _audioEngine, _logger);
         _cueEngine = new ShowCueEngine(_cueBridge);
@@ -794,6 +829,154 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     public bool IsBgmTabSelected => ActiveDeckTabIndex == 1;
     public bool IsDskTabSelected => ActiveDeckTabIndex == 2;
     public bool IsPipTabSelected => ActiveDeckTabIndex == 3;
+    public bool IsCaptionsTabSelected => ActiveDeckTabIndex == 4;
+
+    // Accessori Captions per SettingsWindow e futuri sink Step 8D (RegisterBroadcastSink)
+    public CaptionModelManager CaptionModelManager => _captionModelManager;
+    public ICaptionPipeline CaptionPipeline => _captionPipeline;
+    public bool IsCaptionPipelineRunning => _captionPipeline.IsRunning;
+    public string CaptionActiveRunningModelId => _captionPipeline.IsRunning
+        ? _captionPipeline.EffectiveSettings.SelectedModelId
+        : string.Empty;
+
+    public CaptionPipelineStatus CaptionsStatus => CaptionDisplayState.Status;
+    public bool IsCaptionsOnAir => CaptionDisplayState.IsOnAir;
+    public bool IsCaptionsPanicMuted => CaptionDisplayState.IsPanicMuted;
+    public bool IsCaptionsEngineActive => CaptionsStatus is
+        CaptionPipelineStatus.Running or
+        CaptionPipelineStatus.Starting or
+        CaptionPipelineStatus.Restarting or
+        CaptionPipelineStatus.PanicMuted;
+
+    public bool IsCaptionsTabTallyOnAir => IsCaptionsOnAir && !IsCaptionsPanicMuted;
+    public bool IsCaptionsTabTallyPanic => IsCaptionsPanicMuted;
+    public bool IsCaptionsTabTallyRunning => !IsCaptionsOnAir && !IsCaptionsPanicMuted && CaptionsStatus == CaptionPipelineStatus.Running;
+
+    public bool IsCaptionsStatusLive => CaptionsStatus == CaptionPipelineStatus.Running && !IsCaptionsPanicMuted;
+    public bool IsCaptionsStatusWarning => CaptionsStatus is
+        CaptionPipelineStatus.Starting or
+        CaptionPipelineStatus.Restarting or
+        CaptionPipelineStatus.ModelMissing or
+        CaptionPipelineStatus.Paused;
+    public bool IsCaptionsStatusError => CaptionsStatus is
+        CaptionPipelineStatus.Faulted or
+        CaptionPipelineStatus.PanicMuted;
+
+    public string CaptionsStatusBadgeText => CaptionsStatus switch
+    {
+        CaptionPipelineStatus.ModelMissing => LocalizationService.Instance.Get("Captions_Status_ModelMissing"),
+        CaptionPipelineStatus.Starting => LocalizationService.Instance.Get("Captions_Status_Starting"),
+        CaptionPipelineStatus.Running => LocalizationService.Instance.Get("Captions_Status_Live"),
+        CaptionPipelineStatus.Paused => LocalizationService.Instance.Get("Captions_Status_Paused"),
+        CaptionPipelineStatus.Restarting => LocalizationService.Instance.Get("Captions_Status_Restarting"),
+        CaptionPipelineStatus.PanicMuted => LocalizationService.Instance.Get("Captions_Status_PanicMuted"),
+        CaptionPipelineStatus.Faulted => LocalizationService.Instance.Get("Captions_Status_Faulted"),
+        _ => LocalizationService.Instance.Get("Captions_Status_Off")
+    };
+
+    public string CaptionsDetectedLanguageBadge => string.IsNullOrWhiteSpace(CaptionDisplayState.DetectedLanguage)
+        ? string.Empty
+        : CaptionDisplayState.DetectedLanguage.Trim().ToUpperInvariant();
+
+    public bool HasCaptionsDetectedLanguage => !string.IsNullOrWhiteSpace(CaptionsDetectedLanguageBadge);
+
+    public bool IsCaptionsModelMissing =>
+        CaptionsStatus == CaptionPipelineStatus.ModelMissing ||
+        (!IsCaptionsEngineActive && !_captionModelManager.IsModelInstalled(_appSettings.Captions.SelectedModelId));
+
+    public string CaptionsStartStopButtonLabel => IsCaptionsBusy
+        ? LocalizationService.Instance.Get("Captions_Btn_Working")
+        : (IsCaptionsEngineActive
+            ? LocalizationService.Instance.Get("Captions_Btn_Stop")
+            : LocalizationService.Instance.Get("Captions_Btn_Start"));
+
+    // SAFE LOCK: START/STOP motore e modifica glossario/impostazioni sono bloccati; ON AIR e PANIC CLEAR restano sempre operativi
+    public bool CanToggleCaptionsEngine => !IsSafeLocked && !IsCaptionsBusy;
+
+    public string CaptionsOnAirButtonLabel => IsCaptionsOnAir
+        ? LocalizationService.Instance.Get("Captions_Btn_OnAir")
+        : LocalizationService.Instance.Get("Captions_Btn_OffAir");
+
+    public string CaptionsPanicButtonLabel => IsCaptionsPanicMuted
+        ? LocalizationService.Instance.Get("Captions_Btn_Resume")
+        : LocalizationService.Instance.Get("Captions_Btn_PanicClear");
+
+    public bool HasCaptionsPreviewText => CaptionDisplayState.HasVisibleText;
+    public string CaptionsPreviewLine1 => CaptionDisplayState.Line1;
+    public string CaptionsPreviewLine2 => CaptionDisplayState.Line2;
+    public string CaptionsPreviewLine3 => CaptionDisplayState.Line3;
+    public bool HasCaptionsPreviewLine2 => !string.IsNullOrWhiteSpace(CaptionDisplayState.Line2);
+    public bool HasCaptionsPreviewLine3 => !string.IsNullOrWhiteSpace(CaptionDisplayState.Line3);
+
+    public string CaptionsPreviewPlaceholderText
+    {
+        get
+        {
+            if (IsCaptionsPanicMuted)
+            {
+                return LocalizationService.Instance.Get("Captions_Preview_PanicMuted");
+            }
+
+            if (IsCaptionsModelMissing)
+            {
+                return LocalizationService.Instance.Get("Captions_Preview_ModelMissing");
+            }
+
+            if (CaptionsStatus == CaptionPipelineStatus.Starting)
+            {
+                return LocalizationService.Instance.Get("Captions_Preview_Starting");
+            }
+
+            if (CaptionsStatus == CaptionPipelineStatus.Restarting)
+            {
+                return LocalizationService.Instance.Get("Captions_Preview_Restarting");
+            }
+
+            if (CaptionsStatus == CaptionPipelineStatus.Running)
+            {
+                return LocalizationService.Instance.Get("Captions_Preview_Listening");
+            }
+
+            return LocalizationService.Instance.Get("Captions_Preview_EngineOff");
+        }
+    }
+
+    public bool HasCaptionsLastError => !string.IsNullOrWhiteSpace(CaptionDisplayState.LastError);
+    public string CaptionsLastErrorText => CaptionDisplayState.LastError ?? string.Empty;
+
+    public string CaptionsActiveProfileSummary
+    {
+        get
+        {
+            CaptionsSettings cfg = _captionPipeline.EffectiveSettings;
+            CaptionModelDescriptor model = CaptionModelCatalog.ResolveOrDefault(cfg.SelectedModelId);
+            string audioLabel = cfg.AudioSourceMode == CaptionAudioSourceMode.ProgramPreBgm
+                ? LocalizationService.Instance.Get("Captions_AudioShort_PreBgm")
+                : LocalizationService.Instance.Get("Captions_AudioShort_Dedicated");
+            string langLabel = string.Equals(cfg.SourceLanguage, CaptionLanguageHelper.AutoLanguage, StringComparison.OrdinalIgnoreCase)
+                ? "AUTO"
+                : cfg.SourceLanguage.ToUpperInvariant();
+            if (cfg.TranslateToEnglish)
+            {
+                langLabel += " → EN";
+            }
+
+            return $"{model.DisplayName} · {langLabel} · {audioLabel}";
+        }
+    }
+
+    // Monitor di Palco: fascia sottotitoli visibile SOLO se ShowOnStageMonitor && IsOnAir && !IsPanicMuted && HasVisibleText
+    public bool StageShowCaptionsStrip =>
+        _appSettings.Captions.ShowOnStageMonitor &&
+        CaptionDisplayState.IsOnAir &&
+        !CaptionDisplayState.IsPanicMuted &&
+        CaptionDisplayState.HasVisibleText;
+
+    public string StageCaptionsLine1 => CaptionDisplayState.Line1;
+    public string StageCaptionsLine2 => CaptionDisplayState.Line2;
+    public string StageCaptionsLine3 => CaptionDisplayState.Line3;
+    public bool StageCaptionsHasLine2 => !string.IsNullOrWhiteSpace(CaptionDisplayState.Line2);
+    public bool StageCaptionsHasLine3 => !string.IsNullOrWhiteSpace(CaptionDisplayState.Line3);
 
     // Stato & Label Picture-in-Picture (PiP / LIS)
     public string PipOnAirButtonLabel => IsPipOnAir ? "PiP ON AIR" : "PiP OFF";
@@ -1359,6 +1542,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             CueDock.ResetToEmpty(closeDock: true);
             CueDock.SyncSourcesAndPresets(Sources, DskPresets);
 
+            _projectCaptionsOverrides = null;
+            SyncProjectCaptionsGlossaryTextFromOverrides();
+            ApplyProjectCaptionsOverridesToPipeline(allowBackgroundRestart: true);
+
             CurrentProjectPath = null;
             CustomProjectName = null;
             IsDirty = false;
@@ -1448,7 +1635,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 ShowOverlayOnProgram = ShowKhTimerOnProgram
             },
             PipConfig = BuildCurrentPipConfig(),
-            ShowCueSheet = CueDock.ExportSheetForProject()
+            ShowCueSheet = CueDock.ExportSheetForProject(),
+            Captions = CloneProjectCaptionsOverrides(_projectCaptionsOverrides)
         };
 
         foreach (var tile in Sources)
@@ -1967,6 +2155,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             CueDock.SyncSourcesAndPresets(Sources, DskPresets);
             CueDock.LoadFromProject(doc.ShowCueSheet);
 
+            // 4f. Caricamento override progetto Captions (.khv — retrocompatibile)
+            _projectCaptionsOverrides = CloneProjectCaptionsOverrides(doc.Captions)?.Normalize();
+            SyncProjectCaptionsGlossaryTextFromOverrides();
+            ApplyProjectCaptionsOverridesToPipeline(allowBackgroundRestart: true);
+
             // 5. Stato iniziale sicuro: SAFE SLATE in Program, TEST BARS in Preview
             var safeSlate = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.SafeSlate)?.Source;
             var testBars = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.TestBars)?.Source;
@@ -2250,6 +2443,346 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
     [RelayCommand]
     private void SelectPipTab() => ActiveDeckTabIndex = 3;
+
+    [RelayCommand]
+    private void SelectCaptionsTab() => ActiveDeckTabIndex = 4;
+
+    [RelayCommand]
+    private async Task ToggleCaptionsEngineAsync()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus(LocalizationService.Instance.Get("SafeLock_CaptionsEngine"), isWarning: true);
+            return;
+        }
+
+        if (IsCaptionsBusy)
+        {
+            return;
+        }
+
+        IsCaptionsBusy = true;
+        NotifyCaptionsComputedProperties();
+        try
+        {
+            if (IsCaptionsEngineActive)
+            {
+                await _captionPipeline.StopAsync();
+                SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_Stopped"));
+            }
+            else
+            {
+                if (!_captionModelManager.IsModelInstalled(_appSettings.Captions.SelectedModelId))
+                {
+                    await _captionPipeline.StartAsync(_appSettings.Captions, _projectCaptionsOverrides);
+                    SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_ModelMissing"), isWarning: true);
+                    return;
+                }
+
+                SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_Starting"));
+                await _captionPipeline.StartAsync(_appSettings.Captions, _projectCaptionsOverrides);
+
+                if (_captionPipeline.CurrentState.Status == CaptionPipelineStatus.Running)
+                {
+                    SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_Started"));
+                }
+                else if (!string.IsNullOrWhiteSpace(_captionPipeline.CurrentState.LastError))
+                {
+                    SetStatus(_captionPipeline.CurrentState.LastError!, isWarning: true);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("Captions", "Errore avvio/arresto pipeline Captions", ex);
+            SetStatus(LocalizationService.Instance.Format("Captions_StatusMsg_Error", ex.Message), isWarning: true);
+        }
+        finally
+        {
+            IsCaptionsBusy = false;
+            NotifyCaptionsComputedProperties();
+        }
+    }
+
+    /// <summary>
+    /// Toggle CAPTIONS ON AIR sul layer GPU — SEMPRE operativo anche in SAFE LOCK.
+    /// </summary>
+    [RelayCommand]
+    private void ToggleCaptionsOnAir()
+    {
+        bool next = !IsCaptionsOnAir;
+        _captionPipeline.SetOnAir(next);
+        SetStatus(next
+            ? LocalizationService.Instance.Get("Captions_StatusMsg_OnAir")
+            : LocalizationService.Instance.Get("Captions_StatusMsg_OffAir"));
+    }
+
+    /// <summary>
+    /// PANIC CLEAR / RESUME — SEMPRE operativo anche in SAFE LOCK: pulisce lo schermo in 1 frame.
+    /// </summary>
+    [RelayCommand]
+    private void ToggleCaptionsPanicClear()
+    {
+        if (IsCaptionsPanicMuted)
+        {
+            _captionPipeline.ResumeFromPanic();
+            SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_Resumed"));
+        }
+        else
+        {
+            _captionPipeline.TriggerPanicClear();
+            SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_PanicCleared"), isWarning: true);
+        }
+    }
+
+    public void NotifyCaptionModelsChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            NotifyCaptionsComputedProperties();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(NotifyCaptionsComputedProperties, DispatcherPriority.Normal);
+        }
+    }
+
+    private void OnCaptionDisplayStateChanged(object? sender, CaptionDisplayState state)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        // Aggiorna immediatamente il layer GPU (lock-free, 1 frame latency per PANIC CLEAR / ON AIR)
+        Volatile.Write(ref _latestCaptionDisplayState, state);
+        _switcherEngine.SetCaptionOverlay(state, _captionPipeline.EffectiveSettings);
+
+        if (Interlocked.CompareExchange(ref _captionUiDispatchPending, 1, 0) == 0)
+        {
+            Dispatcher.UIThread.Post(ApplyLatestCaptionStateOnUiThread, DispatcherPriority.Normal);
+        }
+    }
+
+    private void ApplyLatestCaptionStateOnUiThread()
+    {
+        Volatile.Write(ref _captionUiDispatchPending, 0);
+        if (_disposed)
+        {
+            return;
+        }
+
+        CaptionDisplayState latest = Volatile.Read(ref _latestCaptionDisplayState);
+        CaptionDisplayState = latest;
+        NotifyCaptionsComputedProperties();
+    }
+
+    private void NotifyCaptionsComputedProperties()
+    {
+        OnPropertyChanged(nameof(IsCaptionPipelineRunning));
+        OnPropertyChanged(nameof(CaptionActiveRunningModelId));
+        OnPropertyChanged(nameof(CaptionsStatus));
+        OnPropertyChanged(nameof(IsCaptionsOnAir));
+        OnPropertyChanged(nameof(IsCaptionsPanicMuted));
+        OnPropertyChanged(nameof(IsCaptionsEngineActive));
+        OnPropertyChanged(nameof(IsCaptionsTabTallyOnAir));
+        OnPropertyChanged(nameof(IsCaptionsTabTallyPanic));
+        OnPropertyChanged(nameof(IsCaptionsTabTallyRunning));
+        OnPropertyChanged(nameof(IsCaptionsStatusLive));
+        OnPropertyChanged(nameof(IsCaptionsStatusWarning));
+        OnPropertyChanged(nameof(IsCaptionsStatusError));
+        OnPropertyChanged(nameof(CaptionsStatusBadgeText));
+        OnPropertyChanged(nameof(CaptionsDetectedLanguageBadge));
+        OnPropertyChanged(nameof(HasCaptionsDetectedLanguage));
+        OnPropertyChanged(nameof(IsCaptionsModelMissing));
+        OnPropertyChanged(nameof(CaptionsStartStopButtonLabel));
+        OnPropertyChanged(nameof(CanToggleCaptionsEngine));
+        OnPropertyChanged(nameof(CaptionsOnAirButtonLabel));
+        OnPropertyChanged(nameof(CaptionsPanicButtonLabel));
+        OnPropertyChanged(nameof(HasCaptionsPreviewText));
+        OnPropertyChanged(nameof(CaptionsPreviewLine1));
+        OnPropertyChanged(nameof(CaptionsPreviewLine2));
+        OnPropertyChanged(nameof(CaptionsPreviewLine3));
+        OnPropertyChanged(nameof(HasCaptionsPreviewLine2));
+        OnPropertyChanged(nameof(HasCaptionsPreviewLine3));
+        OnPropertyChanged(nameof(CaptionsPreviewPlaceholderText));
+        OnPropertyChanged(nameof(HasCaptionsLastError));
+        OnPropertyChanged(nameof(CaptionsLastErrorText));
+        OnPropertyChanged(nameof(CaptionsActiveProfileSummary));
+        OnPropertyChanged(nameof(StageShowCaptionsStrip));
+        OnPropertyChanged(nameof(StageCaptionsLine1));
+        OnPropertyChanged(nameof(StageCaptionsLine2));
+        OnPropertyChanged(nameof(StageCaptionsLine3));
+        OnPropertyChanged(nameof(StageCaptionsHasLine2));
+        OnPropertyChanged(nameof(StageCaptionsHasLine3));
+    }
+
+    partial void OnProjectCaptionsGlossaryTextChanged(string value)
+    {
+        if (_suppressCaptionsGlossaryDirty || IsSafeLocked)
+        {
+            return;
+        }
+
+        List<string> terms = ParseGlossaryTerms(value);
+        if (terms.Count == 0)
+        {
+            if (_projectCaptionsOverrides is not null)
+            {
+                _projectCaptionsOverrides.CustomGlossary = null;
+                if (IsProjectCaptionsOverridesEmpty(_projectCaptionsOverrides))
+                {
+                    _projectCaptionsOverrides = null;
+                }
+            }
+        }
+        else
+        {
+            _projectCaptionsOverrides ??= new ProjectCaptionsOverrides();
+            _projectCaptionsOverrides.CustomGlossary = terms;
+            _projectCaptionsOverrides.Normalize();
+        }
+
+        MarkDirty();
+        CaptionsSettings effective = _captionPipeline.UpdateLiveConfiguration(
+            _appSettings.Captions,
+            _projectCaptionsOverrides,
+            out bool restartRequired);
+        _switcherEngine.SetCaptionOverlay(_captionPipeline.CurrentState, effective);
+        NotifyCaptionsComputedProperties();
+        if (restartRequired)
+        {
+            _projectGlossaryRestartPending = true;
+        }
+    }
+
+    public void CommitProjectCaptionsGlossaryChanges()
+    {
+        if (_disposed || IsSafeLocked || !_projectGlossaryRestartPending)
+        {
+            return;
+        }
+
+        _projectGlossaryRestartPending = false;
+        if (_captionPipeline.IsRunning)
+        {
+            TriggerCaptionPipelineRestartInBackground();
+        }
+    }
+
+    private void SyncProjectCaptionsGlossaryTextFromOverrides()
+    {
+        _suppressCaptionsGlossaryDirty = true;
+        try
+        {
+            ProjectCaptionsGlossaryText = _projectCaptionsOverrides?.CustomGlossary is { Count: > 0 } list
+                ? string.Join(", ", list)
+                : string.Empty;
+        }
+        finally
+        {
+            _suppressCaptionsGlossaryDirty = false;
+        }
+    }
+
+    private void ApplyProjectCaptionsOverridesToPipeline(bool allowBackgroundRestart)
+    {
+        CaptionsSettings effective = _captionPipeline.UpdateLiveConfiguration(
+            _appSettings.Captions,
+            _projectCaptionsOverrides,
+            out bool restartRequired);
+
+        _switcherEngine.SetCaptionOverlay(_captionPipeline.CurrentState, effective);
+        NotifyCaptionsComputedProperties();
+
+        if (allowBackgroundRestart && restartRequired)
+        {
+            TriggerCaptionPipelineRestartInBackground();
+        }
+    }
+
+    private void TriggerCaptionPipelineRestartInBackground()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        int generation = Interlocked.Increment(ref _captionRestartGeneration);
+        CaptionsSettings settingsSnapshot = _appSettings.Captions.Clone().Normalize();
+        ProjectCaptionsOverrides? overridesSnapshot = CloneProjectCaptionsOverrides(_projectCaptionsOverrides);
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (_disposed || generation != Volatile.Read(ref _captionRestartGeneration))
+                {
+                    return;
+                }
+
+                await _captionPipeline.StartAsync(settingsSnapshot, overridesSnapshot).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn("Captions", $"Errore riavvio in background pipeline Captions: {ex.Message}");
+            }
+        });
+    }
+
+    private static List<string> ParseGlossaryTerms(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return [];
+        }
+
+        string[] parts = raw.Split([',', ';', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string p in parts)
+        {
+            if (!string.IsNullOrWhiteSpace(p) && seen.Add(p))
+            {
+                result.Add(p);
+                if (result.Count >= 200)
+                {
+                    break;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static ProjectCaptionsOverrides? CloneProjectCaptionsOverrides(ProjectCaptionsOverrides? source)
+    {
+        if (source is null)
+        {
+            return null;
+        }
+
+        var clone = new ProjectCaptionsOverrides
+        {
+            SourceLanguage = source.SourceLanguage,
+            TranslateToEnglish = source.TranslateToEnglish,
+            PositionPreset = source.PositionPreset,
+            CustomGlossary = source.CustomGlossary is { Count: > 0 } ? new List<string>(source.CustomGlossary) : null
+        }.Normalize();
+
+        return IsProjectCaptionsOverridesEmpty(clone) ? null : clone;
+    }
+
+    private static bool IsProjectCaptionsOverridesEmpty(ProjectCaptionsOverrides overrides) =>
+        string.IsNullOrWhiteSpace(overrides.SourceLanguage) &&
+        !overrides.TranslateToEnglish.HasValue &&
+        !overrides.PositionPreset.HasValue &&
+        (overrides.CustomGlossary is null || overrides.CustomGlossary.Count == 0);
 
     // =========================================================================
     // PRESET DSK & IMPORTAZIONE 1-CLIC DA KH TIMER (/api/program)
@@ -3636,6 +4169,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     }
 
     [RelayCommand]
+    private void RequestOpenCaptionsSettings()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus(LocalizationService.Instance.Get("SafeLock_OpenCaptionsSettings"), isWarning: true);
+            return;
+        }
+
+        OpenSettingsRequested?.Invoke(4);
+    }
+
+    [RelayCommand]
     private void RequestRenameProject()
     {
         if (IsSafeLocked)
@@ -4264,6 +4809,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 StageMonitorLiveStateChanged?.Invoke(true, nextStage);
                 _logger.Info("StageMonitor", $"Monitor di Palco spostato su Display {nextStage.Index} ({nextStage.DeviceName} {nextStage.ResolutionText})");
             }
+        }
+
+        // Offline Live Captions: applica subito stabilizer/layer GPU e riavvia in background solo se cambiano parametri worker
+        CaptionsSettings effectiveCaptions = _captionPipeline.UpdateLiveConfiguration(
+            normalized.Captions,
+            _projectCaptionsOverrides,
+            out bool captionsRestartRequired);
+        _switcherEngine.SetCaptionOverlay(_captionPipeline.CurrentState, effectiveCaptions);
+        NotifyCaptionsComputedProperties();
+        if (captionsRestartRequired)
+        {
+            TriggerCaptionPipelineRestartInBackground();
         }
 
         bool canvasRestartRequired = !string.Equals(
@@ -5204,6 +5761,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         NotifyDskPresetsChanged();
         NotifyDeckManagementStates();
+        NotifyCaptionsComputedProperties();
 
         _logger.Info("SafeLock", value ? "Modalità SAFE LOCK ATTIVATA" : "Modalità SAFE LOCK DISATTIVATA");
         SetStatus(
@@ -5219,6 +5777,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         OnPropertyChanged(nameof(IsBgmTabSelected));
         OnPropertyChanged(nameof(IsDskTabSelected));
         OnPropertyChanged(nameof(IsPipTabSelected));
+        OnPropertyChanged(nameof(IsCaptionsTabSelected));
     }
 
     partial void OnIsPipOnAirChanged(bool value)
@@ -7482,6 +8041,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         }
     }
 
+    void ICueBridgeHost.ApplyCueCaptionsAction(CueCaptionsAction action)
+    {
+        _captionPipeline.ApplyCueAction(action);
+    }
+
     IReadOnlyList<string> ICueBridgeHost.GetTargetBgmTrackIds(bool includeFirstTrackWhenNonePlaying)
     {
         var playing = BgmTracks
@@ -7904,6 +8468,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         ApplyKhTimerStateToUi(_khTimerConnector.CurrentState);
         ApplyKhTimerProgramToUi(_khTimerConnector.CurrentProgram);
         UpdateStageCueStripState(remainingSeconds: null);
+        NotifyCaptionsComputedProperties();
         PushWebRemoteSnapshot(force: true);
     }
 
@@ -7954,6 +8519,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         _khTimerConnector.Dispose();
         _updateCheckService.Dispose();
+
+        // Arresto pulito e deterministico della pipeline Captions + terminazione immediata del worker isolato
+        _captionPipeline.DisplayStateChanged -= OnCaptionDisplayStateChanged;
+        try
+        {
+            Task.Run(async () => await _captionPipeline.DisposeAsync().ConfigureAwait(false))
+                .Wait(TimeSpan.FromSeconds(3));
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"Timeout o errore in chiusura pipeline Captions: {ex.Message}");
+        }
+
+        _captionModelManager.Dispose();
 
         _switcherEngine.DetachOutputWindow();
         _switcherEngine.Stop();

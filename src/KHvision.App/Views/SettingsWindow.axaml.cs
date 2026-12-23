@@ -1,28 +1,39 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using KHvision.App.ViewModels;
+using KHvision.Core.Captions;
 using KHvision.Core.Localization;
 using KHvision.Core.Models;
 using KHvision.Core.Updates;
+using KHvision.Engine.Captions;
 
 namespace KHvision.App.Views;
 
 /// <summary>
-/// Finestra centralizzata Impostazioni di Sistema con 5 tab (Video, Audio, KH Timer, Web Remote &amp; Tally, Generale &amp; Scorciatoie).
+/// Finestra centralizzata Impostazioni di Sistema con 6 tab (Video, Audio, KH Timer, Web Remote &amp; Tally, Captions, Generale &amp; Scorciatoie).
 /// Traccia HasUnsavedChanges per rendere trasparente il salvataggio tramite EnqueueSave e applica le preferenze live.
 /// </summary>
 public partial class SettingsWindow : Window
 {
+    public const int CaptionsTabIndex = 4;
+
     private readonly MainWindowViewModel? _viewModel;
     private readonly List<MonitorOption> _monitorOptions = [];
     private readonly List<MonitorOption> _stageMonitorOptions = [];
     private readonly List<AudioDeviceOption> _masterDeviceOptions = [];
     private readonly List<AudioDeviceOption> _cueDeviceOptions = [];
+    private readonly List<AudioDeviceOption> _captionCaptureDeviceOptions = [];
+    private readonly List<CaptionLanguageOption> _captionLanguageOptions = [];
+    private readonly List<CaptionPositionOption> _captionPositionOptions = [];
+    private readonly ObservableCollection<CaptionModelRowViewModel> _captionModelRows = [];
 
     private int _selectedFps = 50;
     private string _selectedCanvasPreset = AppSettings.Canvas1080p;
@@ -30,12 +41,17 @@ public partial class SettingsWindow : Window
     private int _selectedDskFadeMs = 350;
     private int _selectedPipFadeMs = 300;
     private int _selectedPipBorderPx = 2;
+    private string _selectedCaptionModelId = CaptionModelCatalog.DefaultModelId;
+    private CaptionAudioSourceMode _selectedCaptionAudioMode = CaptionAudioSourceMode.DedicatedInputDevice;
+    private string? _pendingCaptionCaptureDeviceId;
 
     private bool _suppressWebRemoteCallbacks;
     private bool _suppressDirtyTracking;
     private bool _hasUnsavedChanges;
     private SettingsFormSnapshot? _savedSnapshot;
     private CancellationTokenSource? _bgRefreshCts;
+    private CancellationTokenSource? _captionModelOpCts;
+    private bool _isCaptionModelOpRunning;
 
     public SettingsWindow()
     {
@@ -53,7 +69,7 @@ public partial class SettingsWindow : Window
         LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
         Opened += OnSettingsWindowOpened;
         Closed += OnSettingsWindowClosed;
-        SelectTab(Math.Clamp(initialTabIndex, 0, 4));
+        SelectTab(Math.Clamp(initialTabIndex, 0, 5));
     }
 
     private void OnSettingsWindowOpened(object? sender, EventArgs e)
@@ -63,11 +79,12 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        // Aggiorna in background i dispositivi audio WASAPI senza bloccare il rendering di Avalonia
+        // Aggiorna in background i dispositivi audio WASAPI (output + capture per Captions) senza bloccare la UI
         _bgRefreshCts?.Cancel();
         _bgRefreshCts?.Dispose();
         _bgRefreshCts = new CancellationTokenSource();
         _ = RefreshAudioDeviceCombosInBackgroundAsync(_bgRefreshCts.Token, announceInFooter: false);
+        _ = RefreshCaptionCaptureDevicesInBackgroundAsync(_bgRefreshCts.Token, announceInFooter: false);
     }
 
     private void OnSettingsWindowClosed(object? sender, EventArgs e)
@@ -82,6 +99,10 @@ public partial class SettingsWindow : Window
         _bgRefreshCts?.Cancel();
         _bgRefreshCts?.Dispose();
         _bgRefreshCts = null;
+
+        _captionModelOpCts?.Cancel();
+        _captionModelOpCts?.Dispose();
+        _captionModelOpCts = null;
     }
 
     private void OnLanguageChanged(object? sender, string languageCode)
@@ -107,12 +128,25 @@ public partial class SettingsWindow : Window
         string? selectedCueId = (DefaultCueDeviceCombo.SelectedItem as AudioDeviceOption)?.DeviceId;
         string? selectedLiveMon = (PreferredMonitorCombo.SelectedItem as MonitorOption)?.DeviceName;
         string? selectedStageMon = (StageMonitorCombo.SelectedItem as MonitorOption)?.DeviceName;
+        string selectedCaptionLang = (CaptionSourceLanguageCombo.SelectedItem as CaptionLanguageOption)?.Code
+            ?? CaptionLanguageHelper.AutoLanguage;
+        CaptionPositionPreset selectedCaptionPos = (CaptionPositionPresetCombo.SelectedItem as CaptionPositionOption)?.Preset
+            ?? CaptionPositionPreset.AutoAvoidLowerThird;
+        string? selectedCaptionCaptureId = (CaptionDedicatedDeviceCombo.SelectedItem as AudioDeviceOption)?.DeviceId
+            ?? _pendingCaptionCaptureDeviceId;
 
         _suppressDirtyTracking = true;
         try
         {
             PopulateMonitorCombos(_viewModel, selectedLiveMon, selectedStageMon);
             PopulateAudioDeviceCombos(_viewModel, selectedMasterId, selectedCueId);
+            PopulateCaptionLanguageCombo(selectedCaptionLang);
+            PopulateCaptionPositionCombo(selectedCaptionPos);
+            RefreshCaptionCaptureComboLabels(selectedCaptionCaptureId);
+            foreach (CaptionModelRowViewModel row in _captionModelRows)
+            {
+                row.RefreshLocalizedTexts();
+            }
         }
         finally
         {
@@ -122,6 +156,11 @@ public partial class SettingsWindow : Window
         if (RefreshAudioDevicesBtn is not null && RefreshAudioDevicesBtn.IsEnabled)
         {
             RefreshAudioDevicesBtn.Content = LocalizationService.Instance.Get("Settings_Audio_RefreshDevices");
+        }
+
+        if (RefreshCaptionCaptureDevicesBtn is not null && RefreshCaptionCaptureDevicesBtn.IsEnabled)
+        {
+            RefreshCaptionCaptureDevicesBtn.Content = LocalizationService.Instance.Get("Settings_Audio_RefreshDevices");
         }
 
         if (CheckUpdatesNowBtn is not null && CheckUpdatesNowBtn.IsEnabled)
@@ -273,6 +312,11 @@ public partial class SettingsWindow : Window
         {
             SyncWebRemoteControlsFromViewModel();
         }
+        else if (e.PropertyName is nameof(MainWindowViewModel.IsCaptionPipelineRunning) or
+                 nameof(MainWindowViewModel.CaptionActiveRunningModelId))
+        {
+            RefreshCaptionModelsState();
+        }
     }
 
     private void LoadFromViewModel(MainWindowViewModel vm)
@@ -319,7 +363,10 @@ public partial class SettingsWindow : Window
             // Tab 4: Web Remote & Tally
             SyncWebRemoteControlsFromViewModel();
 
-            // Tab 5: Generale, Lingua & Aggiornamenti
+            // Tab 5: Captions / Sottotitoli
+            LoadCaptionsSettingsToForm(settings.Captions);
+
+            // Tab 6: Generale, Lingua & Aggiornamenti
             LanguageCombo.ItemsSource = SupportedLanguages.All;
             LanguageCombo.SelectedItem = SupportedLanguages.GetOption(settings.UiLanguage);
             CheckUpdatesOnStartupSwitch.IsChecked = settings.CheckUpdatesOnStartup;
@@ -386,7 +433,21 @@ public partial class SettingsWindow : Window
         DefaultProjectsFolder: (DefaultProjectsFolderTextBox.Text ?? string.Empty).Trim(),
         CheckUpdatesOnStartup: CheckUpdatesOnStartupSwitch.IsChecked == true,
         IncludeBetaUpdates: IncludeBetaUpdatesSwitch.IsChecked == true,
-        UiLanguage: SupportedLanguages.Normalize((LanguageCombo.SelectedItem as LanguageOption)?.Code));
+        UiLanguage: SupportedLanguages.Normalize((LanguageCombo.SelectedItem as LanguageOption)?.Code),
+        CaptionModelId: _selectedCaptionModelId,
+        CaptionAudioMode: _selectedCaptionAudioMode,
+        CaptionDedicatedDeviceId: GetSelectedCaptionCaptureDeviceId(),
+        CaptionSourceLanguage: (CaptionSourceLanguageCombo.SelectedItem as CaptionLanguageOption)?.Code ?? CaptionLanguageHelper.AutoLanguage,
+        CaptionTranslateToEnglish: CaptionTranslateToEnglishCheckBox.IsChecked == true,
+        CaptionCpuThreads: GetCaptionCpuThreadsValue(),
+        CaptionPositionPreset: (CaptionPositionPresetCombo.SelectedItem as CaptionPositionOption)?.Preset ?? CaptionPositionPreset.AutoAvoidLowerThird,
+        CaptionFontScale: Math.Round(CaptionFontScaleSlider.Value, 2),
+        CaptionBgOpacity: Math.Round(CaptionBgOpacitySlider.Value, 2),
+        CaptionMaxLines: GetCaptionMaxLinesValue(),
+        CaptionMaxCharsPerLine: GetCaptionMaxCharsValue(),
+        CaptionAutoClearSec: Math.Round(GetCaptionAutoClearSecValue(), 1),
+        CaptionShowOnStage: CaptionShowOnStageCheckBox.IsChecked == true,
+        CaptionHallucinationPhrasesNormalized: NormalizeHallucinationPhrasesKey(CaptionHallucinationPhrasesTextBox.Text));
 
     private void EvaluateUnsavedChanges()
     {
@@ -444,20 +505,23 @@ public partial class SettingsWindow : Window
         AudioTabPanel.IsVisible = index == 1;
         KhTimerTabPanel.IsVisible = index == 2;
         WebRemoteTabPanel.IsVisible = index == 3;
-        GeneralTabPanel.IsVisible = index == 4;
+        CaptionsTabPanel.IsVisible = index == 4;
+        GeneralTabPanel.IsVisible = index == 5;
 
         TabVideoBtn.Classes.Set("selected", index == 0);
         TabAudioBtn.Classes.Set("selected", index == 1);
         TabKhTimerBtn.Classes.Set("selected", index == 2);
         TabWebRemoteBtn.Classes.Set("selected", index == 3);
-        TabGeneralBtn.Classes.Set("selected", index == 4);
+        TabCaptionsBtn.Classes.Set("selected", index == 4);
+        TabGeneralBtn.Classes.Set("selected", index == 5);
     }
 
     private void OnSelectTabVideo(object? sender, RoutedEventArgs e) => SelectTab(0);
     private void OnSelectTabAudio(object? sender, RoutedEventArgs e) => SelectTab(1);
     private void OnSelectTabKhTimer(object? sender, RoutedEventArgs e) => SelectTab(2);
     private void OnSelectTabWebRemote(object? sender, RoutedEventArgs e) => SelectTab(3);
-    private void OnSelectTabGeneral(object? sender, RoutedEventArgs e) => SelectTab(4);
+    private void OnSelectTabCaptions(object? sender, RoutedEventArgs e) => SelectTab(4);
+    private void OnSelectTabGeneral(object? sender, RoutedEventArgs e) => SelectTab(5);
 
     private void OnSelectFps50(object? sender, RoutedEventArgs e)
     {
@@ -955,6 +1019,7 @@ public partial class SettingsWindow : Window
                 AllowRemoteCommands = WebRemoteAllowCommandsCheckBox.IsChecked == true,
                 IncludePipInTally = WebRemoteIncludePipCheckBox.IsChecked == true
             },
+            Captions = BuildCaptionsSettingsFromForm(),
             CheckUpdatesOnStartup = CheckUpdatesOnStartupSwitch.IsChecked == true,
             IncludeBetaUpdates = IncludeBetaUpdatesSwitch.IsChecked == true,
             UiLanguage = SupportedLanguages.Normalize((LanguageCombo.SelectedItem as LanguageOption)?.Code),
@@ -977,6 +1042,684 @@ public partial class SettingsWindow : Window
     {
         Close();
     }
+
+    // =========================================================================
+    // TAB 5: CAPTIONS / SOTTOTITOLI & MODEL MANAGER (OFFLINE USB + ONLINE)
+    // =========================================================================
+
+    private void LoadCaptionsSettingsToForm(CaptionsSettings captions)
+    {
+        CaptionsSettings normalized = captions.Clone().Normalize();
+        _selectedCaptionModelId = normalized.SelectedModelId;
+        _selectedCaptionAudioMode = normalized.AudioSourceMode;
+        _pendingCaptionCaptureDeviceId = normalized.DedicatedInputDeviceId;
+
+        if (_captionModelRows.Count == 0)
+        {
+            foreach (CaptionModelDescriptor desc in CaptionModelCatalog.All)
+            {
+                _captionModelRows.Add(new CaptionModelRowViewModel(desc));
+            }
+
+            CaptionModelsList.ItemsSource = _captionModelRows;
+        }
+
+        RefreshCaptionModelsState();
+        UpdateCaptionAudioSourceStyles();
+
+        // Placeholder iniziale dispositivo cattura (aggiornato subito in background su Opened)
+        _captionCaptureDeviceOptions.Clear();
+        _captionCaptureDeviceOptions.Add(new AudioDeviceOption(null, LocalizationService.Instance.Get("Settings_Captions_DefaultCaptureDevice")));
+        if (!string.IsNullOrWhiteSpace(_pendingCaptionCaptureDeviceId))
+        {
+            _captionCaptureDeviceOptions.Add(new AudioDeviceOption(_pendingCaptionCaptureDeviceId, _pendingCaptionCaptureDeviceId));
+        }
+
+        CaptionDedicatedDeviceCombo.ItemsSource = null;
+        CaptionDedicatedDeviceCombo.ItemsSource = _captionCaptureDeviceOptions;
+        CaptionDedicatedDeviceCombo.SelectedItem = _captionCaptureDeviceOptions.FirstOrDefault(o =>
+            string.Equals(o.DeviceId, _pendingCaptionCaptureDeviceId, StringComparison.OrdinalIgnoreCase))
+            ?? _captionCaptureDeviceOptions[0];
+
+        PopulateCaptionLanguageCombo(normalized.SourceLanguage);
+        PopulateCaptionPositionCombo(normalized.PositionPreset);
+
+        CaptionTranslateToEnglishCheckBox.IsChecked = normalized.TranslateToEnglish;
+        CaptionCpuThreadsNum.Value = normalized.CpuThreads;
+        CaptionFontScaleSlider.Value = normalized.FontScale;
+        CaptionBgOpacitySlider.Value = normalized.BackgroundOpacity;
+        UpdateCaptionSliderReadouts();
+
+        CaptionMaxLinesNum.Value = normalized.MaxLines;
+        CaptionMaxCharsNum.Value = normalized.MaxCharsPerLine;
+        CaptionAutoClearSecNum.Value = (decimal)Math.Round(normalized.AutoClearSilenceSec, 1);
+        CaptionShowOnStageCheckBox.IsChecked = normalized.ShowOnStageMonitor;
+        CaptionHallucinationPhrasesTextBox.Text = string.Join(Environment.NewLine, normalized.CustomHallucinationPhrases);
+    }
+
+    private void RefreshCaptionModelsState()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        CaptionModelManager manager = _viewModel.CaptionModelManager;
+        IReadOnlyList<InstalledCaptionModel> installed = manager.ListInstalledModels();
+        var sizeMap = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (InstalledCaptionModel item in installed)
+        {
+            sizeMap[item.ModelId] = item.FileSizeBytes;
+        }
+
+        string runningModelId = _viewModel.CaptionActiveRunningModelId;
+        foreach (CaptionModelRowViewModel row in _captionModelRows)
+        {
+            bool isInstalled = sizeMap.TryGetValue(row.ModelId, out long bytes) || manager.IsModelInstalled(row.Descriptor);
+            row.IsInstalled = isInstalled;
+            row.InstalledSizeBytes = bytes;
+            row.IsSelected = string.Equals(row.ModelId, _selectedCaptionModelId, StringComparison.OrdinalIgnoreCase);
+            row.IsActiveRunningModel = !string.IsNullOrWhiteSpace(runningModelId) &&
+                                       string.Equals(row.ModelId, runningModelId, StringComparison.OrdinalIgnoreCase);
+            row.IsAnotherOperationBusy = _isCaptionModelOpRunning && !row.IsBusy;
+        }
+    }
+
+    private void SetCaptionModelFeedback(string? message, bool isError = false, bool isWarning = false)
+    {
+        if (CaptionModelFeedbackBanner is null || CaptionModelFeedbackText is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            CaptionModelFeedbackBanner.IsVisible = false;
+            return;
+        }
+
+        CaptionModelFeedbackBanner.IsVisible = true;
+        CaptionModelFeedbackText.Text = message;
+
+        if (isError)
+        {
+            CaptionModelFeedbackBanner.Background = new SolidColorBrush(Color.Parse("#2D1618"));
+            CaptionModelFeedbackBanner.BorderBrush = new SolidColorBrush(Color.Parse("#EF4444"));
+            CaptionModelFeedbackText.Foreground = new SolidColorBrush(Color.Parse("#FCA5A5"));
+        }
+        else if (isWarning)
+        {
+            CaptionModelFeedbackBanner.Background = new SolidColorBrush(Color.Parse("#2B2110"));
+            CaptionModelFeedbackBanner.BorderBrush = new SolidColorBrush(Color.Parse("#F59E0B"));
+            CaptionModelFeedbackText.Foreground = new SolidColorBrush(Color.Parse("#FCD34D"));
+        }
+        else
+        {
+            CaptionModelFeedbackBanner.Background = new SolidColorBrush(Color.Parse("#13281C"));
+            CaptionModelFeedbackBanner.BorderBrush = new SolidColorBrush(Color.Parse("#22C55E"));
+            CaptionModelFeedbackText.Foreground = new SolidColorBrush(Color.Parse("#86EFAC"));
+        }
+    }
+
+    private void OnOpenCaptionModelsFolderClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is not null)
+        {
+            OpenFolderInExplorer(_viewModel.CaptionModelManager.ModelsDirectory);
+        }
+    }
+
+    private void OnSelectCaptionModelClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string modelId } && !string.IsNullOrWhiteSpace(modelId))
+        {
+            _selectedCaptionModelId = modelId;
+            RefreshCaptionModelsState();
+            EvaluateUnsavedChanges();
+        }
+    }
+
+    private async void OnDownloadCaptionModelClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null || _viewModel.IsSafeLocked || _isCaptionModelOpRunning)
+        {
+            return;
+        }
+
+        if (sender is not Button { Tag: string modelId })
+        {
+            return;
+        }
+
+        CaptionModelRowViewModel? row = _captionModelRows.FirstOrDefault(r =>
+            string.Equals(r.ModelId, modelId, StringComparison.OrdinalIgnoreCase));
+        if (row is null)
+        {
+            return;
+        }
+
+        _isCaptionModelOpRunning = true;
+        row.IsDownloading = true;
+        row.IsProgressIndeterminate = true;
+        row.DownloadProgressPercent = 0;
+        row.DownloadStatusText = LocalizationService.Instance.Get("Settings_Captions_DownloadConnecting");
+        RefreshCaptionModelsState();
+        SetCaptionModelFeedback(null);
+
+        _captionModelOpCts?.Cancel();
+        _captionModelOpCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _captionModelOpCts = cts;
+
+        var progress = new Progress<CaptionModelDownloadProgress>(p =>
+        {
+            if (cts.IsCancellationRequested || !IsVisible)
+            {
+                return;
+            }
+
+            if (string.Equals(p.Phase, "Verifying", StringComparison.OrdinalIgnoreCase))
+            {
+                row.IsProgressIndeterminate = true;
+                row.DownloadProgressPercent = 100;
+                row.DownloadStatusText = LocalizationService.Instance.Get("Settings_Captions_DownloadVerifying");
+            }
+            else if (p.ProgressRatio.HasValue && p.TotalBytes is > 0)
+            {
+                double pct = p.ProgressRatio.Value * 100.0;
+                double dlMb = p.BytesDownloaded / (1024.0 * 1024.0);
+                double totMb = p.TotalBytes.Value / (1024.0 * 1024.0);
+                row.IsProgressIndeterminate = false;
+                row.DownloadProgressPercent = pct;
+                row.DownloadStatusText = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0:0.0}% ({1:0.1} / {2:0.1} MB)",
+                    pct,
+                    dlMb,
+                    totMb);
+            }
+            else
+            {
+                double dlMb = p.BytesDownloaded / (1024.0 * 1024.0);
+                row.IsProgressIndeterminate = true;
+                row.DownloadStatusText = string.Format(CultureInfo.InvariantCulture, "{0:0.1} MB...", dlMb);
+            }
+        });
+
+        try
+        {
+            await _viewModel.CaptionModelManager.DownloadModelAsync(row.Descriptor, progress, cts.Token);
+            if (!IsVisible)
+            {
+                return;
+            }
+
+            SetCaptionModelFeedback(
+                LocalizationService.Instance.Format("Settings_Captions_DownloadCompleted", row.DisplayName));
+            SetFooterFeedback(
+                LocalizationService.Instance.Format("Settings_Captions_DownloadCompleted", row.DisplayName),
+                isAccent: true);
+            _viewModel.NotifyCaptionModelsChanged();
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsVisible)
+            {
+                SetCaptionModelFeedback(
+                    LocalizationService.Instance.Format("Settings_Captions_DownloadCanceled", row.DisplayName),
+                    isWarning: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (IsVisible)
+            {
+                SetCaptionModelFeedback(
+                    LocalizationService.Instance.Format("Settings_Captions_DownloadFailed", row.DisplayName, ex.Message),
+                    isError: true);
+            }
+        }
+        finally
+        {
+            row.IsDownloading = false;
+            row.IsProgressIndeterminate = false;
+            row.DownloadProgressPercent = 0;
+            row.DownloadStatusText = string.Empty;
+            _isCaptionModelOpRunning = false;
+            RefreshCaptionModelsState();
+        }
+    }
+
+    private void OnCancelCaptionModelDownloadClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _captionModelOpCts?.Cancel();
+        }
+        catch
+        {
+            // Ignora
+        }
+    }
+
+    private async void OnImportCaptionModelClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null || _viewModel.IsSafeLocked || _isCaptionModelOpRunning || StorageProvider is null)
+        {
+            return;
+        }
+
+        if (sender is not Button { Tag: string modelId })
+        {
+            return;
+        }
+
+        CaptionModelRowViewModel? row = _captionModelRows.FirstOrDefault(r =>
+            string.Equals(r.ModelId, modelId, StringComparison.OrdinalIgnoreCase));
+        if (row is null)
+        {
+            return;
+        }
+
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = LocalizationService.Instance.Get("Settings_Captions_ImportPickerTitle"),
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType(LocalizationService.Instance.Get("Settings_Captions_ImportPickerFilter"))
+                {
+                    Patterns = ["*.bin"]
+                }
+            ]
+        });
+
+        string? sourcePath = files.FirstOrDefault()?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(sourcePath))
+        {
+            return;
+        }
+
+        _isCaptionModelOpRunning = true;
+        row.IsImporting = true;
+        row.IsProgressIndeterminate = true;
+        row.DownloadStatusText = LocalizationService.Instance.Get("Settings_Captions_Importing");
+        RefreshCaptionModelsState();
+        SetCaptionModelFeedback(null);
+
+        try
+        {
+            CaptionModelImportResult result = await _viewModel.CaptionModelManager
+                .ImportModelFileAsync(sourcePath, row.Descriptor);
+
+            if (!IsVisible)
+            {
+                return;
+            }
+
+            if (result.Succeeded)
+            {
+                if (!string.IsNullOrWhiteSpace(result.WarningMessage))
+                {
+                    SetCaptionModelFeedback(
+                        LocalizationService.Instance.Format("Settings_Captions_ImportSuccessWarning", row.DisplayName, result.WarningMessage),
+                        isWarning: true);
+                }
+                else
+                {
+                    SetCaptionModelFeedback(
+                        LocalizationService.Instance.Format("Settings_Captions_ImportSuccess", row.DisplayName));
+                }
+
+                _viewModel.NotifyCaptionModelsChanged();
+            }
+            else
+            {
+                SetCaptionModelFeedback(
+                    LocalizationService.Instance.Format("Settings_Captions_ImportFailed", result.ErrorMessage ?? string.Empty),
+                    isError: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (IsVisible)
+            {
+                SetCaptionModelFeedback(
+                    LocalizationService.Instance.Format("Settings_Captions_ImportFailed", ex.Message),
+                    isError: true);
+            }
+        }
+        finally
+        {
+            row.IsImporting = false;
+            row.IsProgressIndeterminate = false;
+            row.DownloadStatusText = string.Empty;
+            _isCaptionModelOpRunning = false;
+            RefreshCaptionModelsState();
+        }
+    }
+
+    private void OnDeleteCaptionModelClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null || _viewModel.IsSafeLocked || _isCaptionModelOpRunning)
+        {
+            return;
+        }
+
+        if (sender is not Button { Tag: string modelId })
+        {
+            return;
+        }
+
+        CaptionModelRowViewModel? row = _captionModelRows.FirstOrDefault(r =>
+            string.Equals(r.ModelId, modelId, StringComparison.OrdinalIgnoreCase));
+        if (row is null || !row.CanDelete)
+        {
+            return;
+        }
+
+        bool deleted = _viewModel.CaptionModelManager.DeleteModel(row.ModelId);
+        RefreshCaptionModelsState();
+        _viewModel.NotifyCaptionModelsChanged();
+
+        if (deleted)
+        {
+            SetCaptionModelFeedback(
+                LocalizationService.Instance.Format("Settings_Captions_ModelDeleted", row.DisplayName),
+                isWarning: false);
+        }
+        else
+        {
+            SetCaptionModelFeedback(
+                LocalizationService.Instance.Format("Settings_Captions_ModelDeleteFailed", row.DisplayName),
+                isError: true);
+        }
+    }
+
+    private void OnSelectCaptionAudioPreBgm(object? sender, RoutedEventArgs e)
+    {
+        _selectedCaptionAudioMode = CaptionAudioSourceMode.ProgramPreBgm;
+        UpdateCaptionAudioSourceStyles();
+        EvaluateUnsavedChanges();
+    }
+
+    private void OnSelectCaptionAudioDedicated(object? sender, RoutedEventArgs e)
+    {
+        _selectedCaptionAudioMode = CaptionAudioSourceMode.DedicatedInputDevice;
+        UpdateCaptionAudioSourceStyles();
+        EvaluateUnsavedChanges();
+    }
+
+    private void UpdateCaptionAudioSourceStyles()
+    {
+        bool isPreBgm = _selectedCaptionAudioMode == CaptionAudioSourceMode.ProgramPreBgm;
+        CaptionAudioPreBgmBtn.Classes.Set("selected", isPreBgm);
+        CaptionAudioDedicatedBtn.Classes.Set("selected", !isPreBgm);
+        CaptionDedicatedDeviceRow.IsVisible = !isPreBgm;
+        CaptionDedicatedDeviceRow.IsEnabled = !isPreBgm;
+    }
+
+    private void OnRefreshCaptionCaptureDevicesClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        RefreshCaptionCaptureDevicesBtn.IsEnabled = false;
+        RefreshCaptionCaptureDevicesBtn.Content = LocalizationService.Instance.Get("Settings_Audio_RefreshingDevices");
+        _ = RefreshCaptionCaptureDevicesInBackgroundAsync(_bgRefreshCts?.Token ?? CancellationToken.None, announceInFooter: true);
+    }
+
+    private async Task RefreshCaptionCaptureDevicesInBackgroundAsync(CancellationToken ct, bool announceInFooter)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<AudioCaptureDeviceInfo> devices = await Task.Run(
+                () => _viewModel.GetAudioCaptureDevicesAsync(ct),
+                ct);
+            if (ct.IsCancellationRequested || !IsVisible)
+            {
+                return;
+            }
+
+            string? currentId = GetSelectedCaptionCaptureDeviceId();
+            _suppressDirtyTracking = true;
+            try
+            {
+                PopulateCaptionCaptureDeviceCombo(devices, currentId);
+            }
+            finally
+            {
+                _suppressDirtyTracking = false;
+            }
+
+            if (announceInFooter)
+            {
+                int realCount = Math.Max(0, _captionCaptureDeviceOptions.Count - 1);
+                SetFooterFeedback(
+                    LocalizationService.Instance.Format("Settings_Captions_CaptureDevicesRefreshed", realCount),
+                    isAccent: false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Finestra chiusa
+        }
+        catch
+        {
+            // Non bloccare la UI in caso di errore enumerazione WASAPI
+        }
+        finally
+        {
+            if (RefreshCaptionCaptureDevicesBtn is not null)
+            {
+                RefreshCaptionCaptureDevicesBtn.IsEnabled = true;
+                RefreshCaptionCaptureDevicesBtn.Content = LocalizationService.Instance.Get("Settings_Audio_RefreshDevices");
+            }
+        }
+    }
+
+    private void PopulateCaptionCaptureDeviceCombo(IReadOnlyList<AudioCaptureDeviceInfo> devices, string? selectedId)
+    {
+        _captionCaptureDeviceOptions.Clear();
+        _captionCaptureDeviceOptions.Add(new AudioDeviceOption(
+            null,
+            LocalizationService.Instance.Get("Settings_Captions_DefaultCaptureDevice")));
+
+        foreach (AudioCaptureDeviceInfo d in devices)
+        {
+            if (d.IsNone || string.IsNullOrWhiteSpace(d.Id))
+            {
+                continue;
+            }
+
+            _captionCaptureDeviceOptions.Add(new AudioDeviceOption(d.Id, d.DisplayLabel));
+        }
+
+        if (!string.IsNullOrWhiteSpace(selectedId) &&
+            !_captionCaptureDeviceOptions.Any(o => string.Equals(o.DeviceId, selectedId, StringComparison.OrdinalIgnoreCase)))
+        {
+            _captionCaptureDeviceOptions.Add(new AudioDeviceOption(
+                selectedId,
+                LocalizationService.Instance.Format("Settings_Captions_CaptureDeviceOffline", selectedId)));
+        }
+
+        CaptionDedicatedDeviceCombo.ItemsSource = null;
+        CaptionDedicatedDeviceCombo.ItemsSource = _captionCaptureDeviceOptions;
+        CaptionDedicatedDeviceCombo.SelectedItem = _captionCaptureDeviceOptions.FirstOrDefault(o =>
+            string.Equals(o.DeviceId, selectedId, StringComparison.OrdinalIgnoreCase))
+            ?? _captionCaptureDeviceOptions[0];
+    }
+
+    private void RefreshCaptionCaptureComboLabels(string? selectedId)
+    {
+        if (_captionCaptureDeviceOptions.Count == 0)
+        {
+            return;
+        }
+
+        _captionCaptureDeviceOptions[0] = new AudioDeviceOption(
+            null,
+            LocalizationService.Instance.Get("Settings_Captions_DefaultCaptureDevice"));
+        CaptionDedicatedDeviceCombo.ItemsSource = null;
+        CaptionDedicatedDeviceCombo.ItemsSource = _captionCaptureDeviceOptions;
+        CaptionDedicatedDeviceCombo.SelectedItem = _captionCaptureDeviceOptions.FirstOrDefault(o =>
+            string.Equals(o.DeviceId, selectedId, StringComparison.OrdinalIgnoreCase))
+            ?? _captionCaptureDeviceOptions[0];
+    }
+
+    private void PopulateCaptionLanguageCombo(string selectedCode)
+    {
+        string normalized = CaptionLanguageHelper.NormalizeSourceLanguage(selectedCode);
+        var loc = LocalizationService.Instance;
+
+        _captionLanguageOptions.Clear();
+        _captionLanguageOptions.Add(new CaptionLanguageOption("auto", loc.Get("Settings_Captions_Lang_Auto")));
+        _captionLanguageOptions.Add(new CaptionLanguageOption("en", "English (en)"));
+        _captionLanguageOptions.Add(new CaptionLanguageOption("it", "Italiano (it)"));
+        _captionLanguageOptions.Add(new CaptionLanguageOption("es", "Español (es)"));
+        _captionLanguageOptions.Add(new CaptionLanguageOption("fr", "Français (fr)"));
+        _captionLanguageOptions.Add(new CaptionLanguageOption("de", "Deutsch (de)"));
+        _captionLanguageOptions.Add(new CaptionLanguageOption("pt", "Português (pt)"));
+        _captionLanguageOptions.Add(new CaptionLanguageOption("ro", "Română (ro)"));
+        _captionLanguageOptions.Add(new CaptionLanguageOption("pl", "Polski (pl)"));
+        _captionLanguageOptions.Add(new CaptionLanguageOption("uk", "Українська (uk)"));
+        _captionLanguageOptions.Add(new CaptionLanguageOption("ar", "العربية (ar)"));
+        _captionLanguageOptions.Add(new CaptionLanguageOption("zh", "中文 (zh)"));
+
+        if (!_captionLanguageOptions.Any(o => string.Equals(o.Code, normalized, StringComparison.OrdinalIgnoreCase)))
+        {
+            _captionLanguageOptions.Add(new CaptionLanguageOption(normalized, normalized.ToUpperInvariant()));
+        }
+
+        CaptionSourceLanguageCombo.ItemsSource = null;
+        CaptionSourceLanguageCombo.ItemsSource = _captionLanguageOptions;
+        CaptionSourceLanguageCombo.SelectedItem = _captionLanguageOptions.FirstOrDefault(o =>
+            string.Equals(o.Code, normalized, StringComparison.OrdinalIgnoreCase))
+            ?? _captionLanguageOptions[0];
+    }
+
+    private void PopulateCaptionPositionCombo(CaptionPositionPreset selectedPreset)
+    {
+        var loc = LocalizationService.Instance;
+        _captionPositionOptions.Clear();
+        _captionPositionOptions.Add(new CaptionPositionOption(
+            CaptionPositionPreset.AutoAvoidLowerThird,
+            loc.Get("Settings_Captions_Pos_AutoAvoidLowerThird")));
+        _captionPositionOptions.Add(new CaptionPositionOption(
+            CaptionPositionPreset.BottomSafeArea,
+            loc.Get("Settings_Captions_Pos_BottomSafeArea")));
+        _captionPositionOptions.Add(new CaptionPositionOption(
+            CaptionPositionPreset.TopSafeArea,
+            loc.Get("Settings_Captions_Pos_TopSafeArea")));
+
+        CaptionPositionPresetCombo.ItemsSource = null;
+        CaptionPositionPresetCombo.ItemsSource = _captionPositionOptions;
+        CaptionPositionPresetCombo.SelectedItem = _captionPositionOptions.FirstOrDefault(o => o.Preset == selectedPreset)
+            ?? _captionPositionOptions[0];
+    }
+
+    private void OnCaptionSliderChanged(object? sender, RangeBaseValueChangedEventArgs e)
+    {
+        UpdateCaptionSliderReadouts();
+        EvaluateUnsavedChanges();
+    }
+
+    private void OnCaptionNumericChanged(object? sender, NumericUpDownValueChangedEventArgs e)
+    {
+        EvaluateUnsavedChanges();
+    }
+
+    private void UpdateCaptionSliderReadouts()
+    {
+        if (CaptionFontScaleValueText is not null)
+        {
+            CaptionFontScaleValueText.Text = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0:0.00}x",
+                CaptionFontScaleSlider.Value);
+        }
+
+        if (CaptionBgOpacityValueText is not null)
+        {
+            CaptionBgOpacityValueText.Text = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0:0}%",
+                Math.Round(CaptionBgOpacitySlider.Value * 100.0));
+        }
+    }
+
+    private string? GetSelectedCaptionCaptureDeviceId() =>
+        (CaptionDedicatedDeviceCombo.SelectedItem as AudioDeviceOption)?.DeviceId;
+
+    private int GetCaptionCpuThreadsValue() =>
+        CaptionCpuThreadsNum.Value.HasValue
+            ? Math.Clamp((int)Math.Round(CaptionCpuThreadsNum.Value.Value), CaptionsSettings.MinCpuThreads, CaptionsSettings.MaxCpuThreads)
+            : 0;
+
+    private int GetCaptionMaxLinesValue() =>
+        CaptionMaxLinesNum.Value.HasValue
+            ? Math.Clamp((int)Math.Round(CaptionMaxLinesNum.Value.Value), CaptionsSettings.MinMaxLines, CaptionsSettings.MaxMaxLines)
+            : CaptionsSettings.DefaultMaxLines;
+
+    private int GetCaptionMaxCharsValue() =>
+        CaptionMaxCharsNum.Value.HasValue
+            ? Math.Clamp((int)Math.Round(CaptionMaxCharsNum.Value.Value), CaptionsSettings.MinMaxCharsPerLine, CaptionsSettings.MaxMaxCharsPerLine)
+            : CaptionsSettings.DefaultMaxCharsPerLine;
+
+    private double GetCaptionAutoClearSecValue() =>
+        CaptionAutoClearSecNum.Value.HasValue
+            ? Math.Clamp((double)CaptionAutoClearSecNum.Value.Value, CaptionsSettings.MinAutoClearSilenceSec, CaptionsSettings.MaxAutoClearSilenceSec)
+            : CaptionsSettings.DefaultAutoClearSilenceSec;
+
+    private static List<string> ParseHallucinationPhrases(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return [];
+        }
+
+        string[] lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string line in lines)
+        {
+            if (!string.IsNullOrWhiteSpace(line) && seen.Add(line))
+            {
+                result.Add(line);
+            }
+        }
+
+        return result;
+    }
+
+    private static string NormalizeHallucinationPhrasesKey(string? text) =>
+        string.Join('\n', ParseHallucinationPhrases(text));
+
+    private CaptionsSettings BuildCaptionsSettingsFromForm() => new CaptionsSettings
+    {
+        SelectedModelId = _selectedCaptionModelId,
+        SourceLanguage = (CaptionSourceLanguageCombo.SelectedItem as CaptionLanguageOption)?.Code ?? CaptionLanguageHelper.AutoLanguage,
+        TranslateToEnglish = CaptionTranslateToEnglishCheckBox.IsChecked == true,
+        AudioSourceMode = _selectedCaptionAudioMode,
+        DedicatedInputDeviceId = GetSelectedCaptionCaptureDeviceId(),
+        InferenceMode = _viewModel?.GetCurrentAppSettings().Captions.InferenceMode ?? CaptionInferenceMode.CpuOnly,
+        CpuThreads = GetCaptionCpuThreadsValue(),
+        AutoClearSilenceSec = GetCaptionAutoClearSecValue(),
+        MaxCharsPerLine = GetCaptionMaxCharsValue(),
+        MaxLines = GetCaptionMaxLinesValue(),
+        PositionPreset = (CaptionPositionPresetCombo.SelectedItem as CaptionPositionOption)?.Preset ?? CaptionPositionPreset.AutoAvoidLowerThird,
+        FontScale = Math.Round(CaptionFontScaleSlider.Value, 2),
+        BackgroundOpacity = Math.Round(CaptionBgOpacitySlider.Value, 2),
+        ShowOnStageMonitor = CaptionShowOnStageCheckBox.IsChecked == true,
+        CustomHallucinationPhrases = ParseHallucinationPhrases(CaptionHallucinationPhrasesTextBox.Text)
+    }.Normalize();
 
     private static string StripPairingTokenForStorage(string rawUrl)
     {
@@ -1030,6 +1773,16 @@ public partial class SettingsWindow : Window
         public override string ToString() => Label;
     }
 
+    private sealed record CaptionLanguageOption(string Code, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private sealed record CaptionPositionOption(CaptionPositionPreset Preset, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
     private sealed record SettingsFormSnapshot(
         int Fps,
         string CanvasPreset,
@@ -1054,5 +1807,19 @@ public partial class SettingsWindow : Window
         string DefaultProjectsFolder,
         bool CheckUpdatesOnStartup,
         bool IncludeBetaUpdates,
-        string UiLanguage);
+        string UiLanguage,
+        string CaptionModelId,
+        CaptionAudioSourceMode CaptionAudioMode,
+        string? CaptionDedicatedDeviceId,
+        string CaptionSourceLanguage,
+        bool CaptionTranslateToEnglish,
+        int CaptionCpuThreads,
+        CaptionPositionPreset CaptionPositionPreset,
+        double CaptionFontScale,
+        double CaptionBgOpacity,
+        int CaptionMaxLines,
+        int CaptionMaxCharsPerLine,
+        double CaptionAutoClearSec,
+        bool CaptionShowOnStage,
+        string CaptionHallucinationPhrasesNormalized);
 }

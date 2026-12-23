@@ -960,4 +960,109 @@ Save the editor or import from KH Timer.</value></data>
   <data name="SafeLock_OutputLive" xml:space="preserve"><value>SAFE LOCK active — unlock (Ctrl+L) to change OUTPUT LIVE</value></data>
   <data name="SafeLock_StageMonitor" xml:space="preserve"><value>SAFE LOCK active — unlock (Ctrl+L) to change Stage Monitor</value></data>
   <data name="SafeLock_TestTone" xml:space="preserve"><value>SAFE LOCK active — 1kHz tone is locked during live events</value></data>
+  <data name="SafeLock_CaptionsEngine" xml:space="preserve"><value>SAFE LOCK active — starting or stopping the Captions engine is locked</value></data>
+  <data name="SafeLock_OpenCaptionsSettings" xml:space="preserve"><value>SAFE LOCK active — unlock console (Ctrl+L) to open Captions Settings</value></data>
+  <data name="Main_Deck_TabCaptions" xml:space="preserve"><value>CAPTIONS</value></data>
+  <data name="Main_Deck_CaptionsTallyTooltip" xml:space="preserve"><value>Live Captions status (Red: ON AIR, Green: Engine Running, Amber: Panic Muted)</value></data>
+  <data name="Captions_Panel_EngineTitle" xml:space="preserve"><value>CAPTIONS ENGINE</value></data>
+  <data name="Captions_Status_Off" xml:space="preserve"><value>OFF</value></data>
+  <data name="Captions_Status_ModelMissing" xml:space="preserve"><value>MODEL MISSING</value></data>
+  <data name="Captions_Status_Starting" xml:space="preserve"><value>STARTING</value></data>
+  <data name="Captions_Status_Live" xml:space="preserve"><value>LIVE</value></data>
+  <data name="Captions_Status_Paused" xml:space="preserve"><value>PAUSED</value></data>
+  <data name="Captions_Status_Restarting" xml:space="preserve"><value>RESTARTING</value></data>
+  <data name="Captions_Status_PanicMuted" xml:space="preserve"><value>PANIC MUTED</value></data>
+  <data name="Captions_Status_Faulted" xml:space="preserve"><value>FAULTED</value></data>
+  <data name="Captions_Btn_Start" xml:space="preserve"><value>START ENGINE</value></data>
+  <data name="Captions_Btn_Stop" xml:space="preserve"><value>STOP ENGINE</value></data>
+  <data name="Captions_Btn_Working" xml:space="preserve"><value>WORKING...</value></data>
+  <data name="Captions_Btn_StartStopTooltip" xml:space="preserve"><value>Start or stop the offline speech transcription worker (locked in SAFE LOCK)</value></data>
+  <data name="Captions_Panel_ModelMissingHint" xml:space="preserve"><value>Selected speech model is not installed. Open Settings → Captions to download or import a .bin model.</value></data>
+  <data name="Captions_Btn_OpenSettings" xml:space="preserve"><value>CAPTIONS SETTINGS</value></data>
+  <data name="Captions_Btn_OpenSettingsTooltip" xml:space="preserve"><value>Configure models, audio input, language, and caption styling</value></data>
+  <data name="Captions_Panel_LivePreviewTitle" xml:space="preserve"><value>LIVE TRANSCRIPTION MONITOR</value></data>
+  <data name="Captions_Panel_OffAirMonitorTag" xml:space="preserve"><value>OFF AIR PREVIEW</value></data>
+  <data name="Captions_Preview_PanicMuted" xml:space="preserve"><value>Captions muted (PANIC CLEAR active) — click RESUME to restore output</value></data>
+  <data name="Captions_Preview_ModelMissing" xml:space="preserve"><value>No speech model installed — download or import one in Settings → Captions</value></data>
+  <data name="Captions_Preview_Starting" xml:space="preserve"><value>Loading offline speech model...</value></data>
+  <data name="Captions_Preview_Restarting" xml:space="preserve"><value>Restarting captions worker cleanly...</value></data>
+  <data name="Captions_Preview_Listening" xml:space="preserve"><value>Listening for speech...</value></data>
+  <data name="Captions_Preview_EngineOff" xml:space="preserve"><value>Captions engine is off — click START ENGINE to begin offline transcription</value></data>
+  <data name="Captions_AudioShort_PreBgm" xml:space="preserve"><value>PGM Pre-BGM</value></data>
+  <data name="Captions_AudioShort_Dedicated" xml:space="preserve"><value>Dedicated Input</value></data>
+  <data name="Captions_Panel_ProjectGlossaryLabel" xml:space="preserve"><value>PROJECT GLOSSARY</value></data>
+  <data name="Captions_Panel_ProjectGlossaryWatermark" xml:space="preserve"><value>Speaker names, technical terms (comma-separated)</value></data>
+  <data name="Captions_Panel_ProjectGlossaryTooltip" xml:space="preserve"><value>Optional speaker names or domain terms saved with this project to improve recognition accuracy</value></data>
+  <data name="Captions_Panel_SafetyTitle" xml:space="preserve"><value>LIVE OUTPUT &amp; SAFETY</value></data>
+  <data name="Captions_Btn_PanicClear" xml:space="preserve"><value>PANIC CLEAR</value></data>
+  <data name="Captions_Btn_Resume" xml:space="preserve"><value>RESUME</value></data>
+  <data name="Captions_Btn_PanicTooltip" xml:space="preserve"><value>Instantly clear captions from output and mute until RESUME (always active in SAFE LOCK)</value></data>
+  <data name="Captions_Panel_SafeLockNote" xml:space="preserve"><value>CAPTIONS ON AIR and PANIC CLEAR remain active in SAFE LOCK.</value></data>
+  <data name="Captions_Btn_OnAir" xml:space="preserve"><value>CAPTIONS ON AIR</value></data>
+  <data name="Captions_Btn_OffAir" xml:space="preserve"><value>CAPTIONS OFF</value></data>
+  <data name="Captions_Btn_OnAirTooltip" xml:space="preserve"><value>Toggle Live Captions overlay on Program output (always active in SAFE LOCK)</value></data>
+  <data name="Captions_StatusMsg_Stopped" xml:space="preserve"><value>Captions engine stopped</value></data>
+  <data name="Captions_StatusMsg_ModelMissing" xml:space="preserve"><value>Caption model not installed — open Settings → Captions to download or import</value></data>
+  <data name="Captions_StatusMsg_Starting" xml:space="preserve"><value>Starting offline captions engine...</value></data>
+  <data name="Captions_StatusMsg_Started" xml:space="preserve"><value>Offline captions engine active</value></data>
+  <data name="Captions_StatusMsg_Error" xml:space="preserve"><value>Captions engine error: {0}</value></data>
+  <data name="Captions_StatusMsg_OnAir" xml:space="preserve"><value>CAPTIONS ON AIR</value></data>
+  <data name="Captions_StatusMsg_OffAir" xml:space="preserve"><value>Captions taken OFF AIR</value></data>
+  <data name="Captions_StatusMsg_Resumed" xml:space="preserve"><value>Captions resumed from PANIC CLEAR</value></data>
+  <data name="Captions_StatusMsg_PanicCleared" xml:space="preserve"><value>PANIC CLEAR active — captions cleared and muted</value></data>
+  <data name="Settings_Tab_Captions" xml:space="preserve"><value>CAPTIONS</value></data>
+  <data name="Settings_Captions_ModelManagerTitle" xml:space="preserve"><value>SPEECH MODELS (100% OFFLINE)</value></data>
+  <data name="Settings_Captions_OpenModelsFolder" xml:space="preserve"><value>Open Models Folder</value></data>
+  <data name="Settings_Captions_ModelManagerHint" xml:space="preserve"><value>Download a local speech model once or import a .bin file from a USB drive for completely offline venues.</value></data>
+  <data name="Settings_Captions_ProfileBase" xml:space="preserve"><value>Lightweight CPU — Fast response on standard laptops</value></data>
+  <data name="Settings_Captions_ProfileSmall" xml:space="preserve"><value>High Accuracy Multilingual — Better punctuation and names</value></data>
+  <data name="Settings_Captions_ModelInstalled" xml:space="preserve"><value>INSTALLED</value></data>
+  <data name="Settings_Captions_ModelNotInstalled" xml:space="preserve"><value>NOT INSTALLED</value></data>
+  <data name="Settings_Captions_ModelActive" xml:space="preserve"><value>ACTIVE</value></data>
+  <data name="Settings_Captions_ModelSelect" xml:space="preserve"><value>SELECT</value></data>
+  <data name="Settings_Captions_BtnDownload" xml:space="preserve"><value>Download</value></data>
+  <data name="Settings_Captions_BtnImportUsb" xml:space="preserve"><value>Import .bin (USB)</value></data>
+  <data name="Settings_Captions_DownloadConnecting" xml:space="preserve"><value>Connecting to model server...</value></data>
+  <data name="Settings_Captions_DownloadVerifying" xml:space="preserve"><value>Verifying integrity (SHA-256)...</value></data>
+  <data name="Settings_Captions_DownloadCompleted" xml:space="preserve"><value>Model '{0}' downloaded and verified.</value></data>
+  <data name="Settings_Captions_DownloadCanceled" xml:space="preserve"><value>Download canceled for '{0}'.</value></data>
+  <data name="Settings_Captions_DownloadFailed" xml:space="preserve"><value>Download failed for '{0}': {1}</value></data>
+  <data name="Settings_Captions_ImportPickerTitle" xml:space="preserve"><value>Select Whisper GGML model file (.bin)</value></data>
+  <data name="Settings_Captions_ImportPickerFilter" xml:space="preserve"><value>GGML Speech Model (*.bin)</value></data>
+  <data name="Settings_Captions_Importing" xml:space="preserve"><value>Validating and copying offline model...</value></data>
+  <data name="Settings_Captions_ImportSuccess" xml:space="preserve"><value>Model '{0}' imported and verified offline.</value></data>
+  <data name="Settings_Captions_ImportSuccessWarning" xml:space="preserve"><value>Model '{0}' imported with warning: {1}</value></data>
+  <data name="Settings_Captions_ImportFailed" xml:space="preserve"><value>Offline import failed: {0}</value></data>
+  <data name="Settings_Captions_ModelDeleted" xml:space="preserve"><value>Model '{0}' deleted from local storage.</value></data>
+  <data name="Settings_Captions_ModelDeleteFailed" xml:space="preserve"><value>Unable to delete model '{0}'.</value></data>
+  <data name="Settings_Captions_AudioEngineTitle" xml:space="preserve"><value>AUDIO SOURCE &amp; TRANSCRIPTION ENGINE</value></data>
+  <data name="Settings_Captions_AudioPreBgm" xml:space="preserve"><value>PGM Pre-BGM (Voice without BGM)</value></data>
+  <data name="Settings_Captions_AudioDedicated" xml:space="preserve"><value>Dedicated Audio Input</value></data>
+  <data name="Settings_Captions_DedicatedDeviceLabel" xml:space="preserve"><value>AUDIO CAPTURE INPUT</value></data>
+  <data name="Settings_Captions_DefaultCaptureDevice" xml:space="preserve"><value>Windows Default Microphone / Line-In</value></data>
+  <data name="Settings_Captions_CaptureDevicesRefreshed" xml:space="preserve"><value>Audio capture devices refreshed ({0} available)</value></data>
+  <data name="Settings_Captions_CaptureDeviceOffline" xml:space="preserve"><value>{0} (Disconnected)</value></data>
+  <data name="Settings_Captions_SourceLanguage" xml:space="preserve"><value>SPOKEN LANGUAGE</value></data>
+  <data name="Settings_Captions_Lang_Auto" xml:space="preserve"><value>Auto-detect (auto)</value></data>
+  <data name="Settings_Captions_CpuThreads" xml:space="preserve"><value>CPU THREADS</value></data>
+  <data name="Settings_Captions_CpuThreadsHint" xml:space="preserve"><value>0 = Auto (balanced CPU load)</value></data>
+  <data name="Settings_Captions_TranslateToEnglish" xml:space="preserve"><value>Translate captions to English</value></data>
+  <data name="Settings_Captions_AppearanceTitle" xml:space="preserve"><value>APPEARANCE &amp; BEHAVIOR</value></data>
+  <data name="Settings_Captions_PositionPreset" xml:space="preserve"><value>OVERLAY POSITION</value></data>
+  <data name="Settings_Captions_Pos_AutoAvoidLowerThird" xml:space="preserve"><value>Auto — Avoid Lower Third (Recommended)</value></data>
+  <data name="Settings_Captions_Pos_BottomSafeArea" xml:space="preserve"><value>Bottom Broadcast Safe Area</value></data>
+  <data name="Settings_Captions_Pos_TopSafeArea" xml:space="preserve"><value>Top Broadcast Safe Area</value></data>
+  <data name="Settings_Captions_FontScale" xml:space="preserve"><value>TEXT SCALE</value></data>
+  <data name="Settings_Captions_BackgroundOpacity" xml:space="preserve"><value>BACKGROUND OPACITY</value></data>
+  <data name="Settings_Captions_MaxLines" xml:space="preserve"><value>MAX LINES (1–3)</value></data>
+  <data name="Settings_Captions_MaxCharsPerLine" xml:space="preserve"><value>MAX CHARS / LINE</value></data>
+  <data name="Settings_Captions_AutoClearSec" xml:space="preserve"><value>AUTO-CLEAR SILENCE (s)</value></data>
+  <data name="Settings_Captions_ShowOnStageMonitor" xml:space="preserve"><value>Show live captions on Stage Monitor</value></data>
+  <data name="Settings_Captions_HallucinationFilterLabel" xml:space="preserve"><value>CUSTOM HALLUCINATION FILTER (ONE PHRASE PER LINE)</value></data>
+  <data name="Settings_Captions_HallucinationFilterWatermark" xml:space="preserve"><value>Thanks for watching&#10;Subscribe to the channel</value></data>
+  <data name="Cue_Inspector_CaptionsSection" xml:space="preserve"><value>CAPTIONS</value></data>
+  <data name="Cue_Inspector_CaptionsMode" xml:space="preserve"><value>Live Captions</value></data>
+  <data name="Cue_Opt_CaptionsOnAir" xml:space="preserve"><value>Captions ON AIR</value></data>
+  <data name="Cue_Opt_CaptionsOffAir" xml:space="preserve"><value>Captions OFF AIR</value></data>
+  <data name="Cue_Opt_CaptionsPanicClear" xml:space="preserve"><value>Panic Clear (Mute)</value></data>
 </root>
