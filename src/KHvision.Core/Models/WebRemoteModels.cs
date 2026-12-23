@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using KHvision.Core.Localization;
 
 namespace KHvision.Core.Models;
 
@@ -83,7 +84,8 @@ public sealed record WebRemoteStateSnapshot(
     [property: JsonPropertyName("hasCueSheet")] bool HasCueSheet = false,
     [property: JsonPropertyName("cueEngineState")] string? CueEngineState = null,
     [property: JsonPropertyName("cuesVersion")] long CuesVersion = 0,
-    [property: JsonIgnore] WebRemoteCuesSnapshot? Cues = null)
+    [property: JsonIgnore] WebRemoteCuesSnapshot? Cues = null,
+    [property: JsonPropertyName("uiLanguage")] string UiLanguage = SupportedLanguages.English)
 {
     public static WebRemoteStateSnapshot Empty { get; } = new(
         Version: 0,
@@ -106,7 +108,8 @@ public sealed record WebRemoteStateSnapshot(
         HasCueSheet: false,
         CueEngineState: "Idle",
         CuesVersion: 0,
-        Cues: WebRemoteCuesSnapshot.Empty);
+        Cues: WebRemoteCuesSnapshot.Empty,
+        UiLanguage: SupportedLanguages.English);
 }
 
 public sealed record WebRemoteSourceItem(

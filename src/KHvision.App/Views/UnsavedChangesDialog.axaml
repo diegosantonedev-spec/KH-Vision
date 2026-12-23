@@ -1,8 +1,9 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="using:KHvision.App"
+        xmlns:loc="using:KHvision.App.Localization"
         x:Class="KHvision.App.Views.UnsavedChangesDialog"
-        Title="KHvision — Modifiche non salvate"
+        Title="{loc:T Unsaved_WindowTitle}"
         Icon="{x:Static app:BrandAssetCache.AppWindowIcon}"
         Width="450"
         Height="182"
@@ -24,7 +25,7 @@
                VerticalAlignment="Center" />
         <Border Width="1" Height="14" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
         <Border Width="7" Height="7" CornerRadius="1" Background="{StaticResource WarningAmberBrush}" VerticalAlignment="Center" />
-        <TextBlock Text="MODIFICHE NON SALVATE"
+        <TextBlock Text="{loc:T Unsaved_HeaderTitle}"
                    FontSize="11.5"
                    FontWeight="Bold"
                    LetterSpacing="0.7"
@@ -40,7 +41,7 @@
                  FontWeight="SemiBold"
                  Foreground="{StaticResource TextPrimaryBrush}"
                  TextWrapping="Wrap" />
-      <TextBlock Text="Salvare il file progetto .khv prima di procedere?"
+      <TextBlock Text="{loc:T Unsaved_PromptQuestion}"
                  FontSize="11.5"
                  Foreground="{StaticResource TextSecondaryBrush}"
                  TextWrapping="Wrap" />
@@ -58,7 +59,7 @@
                 Height="28"
                 MinWidth="84"
                 FontSize="11"
-                Content="Scarta"
+                Content="{loc:T Common_Discard}"
                 Click="OnDiscardClick" />
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -66,14 +67,14 @@
                   Height="28"
                   MinWidth="84"
                   FontSize="11"
-                  Content="Annulla"
+                  Content="{loc:T Common_Cancel}"
                   IsCancel="True"
                   Click="OnCancelClick" />
           <Button Classes="bc-btn-confirm"
                   Height="28"
                   MinWidth="96"
                   FontSize="11"
-                  Content="Salva"
+                  Content="{loc:T Common_Save}"
                   IsDefault="True"
                   Click="OnSaveClick" />
         </StackPanel>

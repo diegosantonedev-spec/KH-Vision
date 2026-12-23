@@ -1,5 +1,7 @@
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using KHvision.Core.Enums;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.App.ViewModels;
@@ -7,11 +9,14 @@ namespace KHvision.App.ViewModels;
 /// <summary>
 /// ViewModel di un singolo preset nella scaletta Downstream Keyer (DSK).
 /// </summary>
-public sealed partial class DskPresetViewModel : ObservableObject
+public sealed partial class DskPresetViewModel : ObservableObject, IDisposable
 {
+    private bool _disposed;
+
     public DskPresetViewModel(DskPresetItem item)
     {
         Item = item;
+        LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
     }
 
     public DskPresetItem Item { get; private set; }
@@ -20,7 +25,7 @@ public sealed partial class DskPresetViewModel : ObservableObject
 
     public string KindTag => Item.Kind switch
     {
-        DskOverlayKind.NoticeBanner => "AVV",
+        DskOverlayKind.NoticeBanner => LocalizationService.Instance.Get("Main_Dsk_TagNotice"),
         DskOverlayKind.EventLogo => "LOG",
         _ => "L3"
     };
@@ -42,10 +47,12 @@ public sealed partial class DskPresetViewModel : ObservableObject
             return Item.Kind switch
             {
                 DskOverlayKind.EventLogo => Item.LogoUseOfficialBrand
-                    ? "Logo KHvision"
-                    : (!string.IsNullOrWhiteSpace(Item.LogoPath) ? Path.GetFileName(Item.LogoPath) : "Logo Evento"),
-                DskOverlayKind.NoticeBanner => "Avviso Sala",
-                _ => "Lower Third"
+                    ? LocalizationService.Instance.Get("Main_Dsk_OfficialBrandShort")
+                    : (!string.IsNullOrWhiteSpace(Item.LogoPath)
+                        ? Path.GetFileName(Item.LogoPath)
+                        : LocalizationService.Instance.Get("Main_Dsk_EventLogo")),
+                DskOverlayKind.NoticeBanner => LocalizationService.Instance.Get("Main_Dsk_NoticeBanner"),
+                _ => LocalizationService.Instance.Get("Main_Dsk_LowerThird")
             };
         }
     }
@@ -57,7 +64,7 @@ public sealed partial class DskPresetViewModel : ObservableObject
             if (Item.Kind == DskOverlayKind.EventLogo)
             {
                 return Item.LogoUseOfficialBrand
-                    ? "Logo ufficiale"
+                    ? LocalizationService.Instance.Get("Main_Dsk_OfficialBrandSubtitle")
                     : (!string.IsNullOrWhiteSpace(Item.LogoPath) ? Path.GetFileName(Item.LogoPath) : string.Empty);
             }
 
@@ -72,10 +79,48 @@ public sealed partial class DskPresetViewModel : ObservableObject
     {
         Item = updated;
         OnPropertyChanged(nameof(Item));
+        RefreshLocalizedProperties();
+        OnPropertyChanged(nameof(IsImportedFromKhTimer));
+    }
+
+    private void OnLanguageChanged(object? sender, string languageCode)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            RefreshLocalizedProperties();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(RefreshLocalizedProperties, DispatcherPriority.Normal);
+        }
+    }
+
+    private void RefreshLocalizedProperties()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
         OnPropertyChanged(nameof(KindTag));
         OnPropertyChanged(nameof(DisplayTitle));
         OnPropertyChanged(nameof(DisplaySubtitle));
         OnPropertyChanged(nameof(HasSubtitle));
-        OnPropertyChanged(nameof(IsImportedFromKhTimer));
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
     }
 }

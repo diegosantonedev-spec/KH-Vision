@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using KHvision.Core.Interfaces;
+using KHvision.Core.Localization;
 using KHvision.Core.Updates;
 
 namespace KHvision.Engine.Updates;
@@ -68,27 +69,27 @@ public sealed class NpointUpdateCheckService : IUpdateCheckService
 
         if (_disposed)
         {
-            return FailureResult(normalizedCurrent, nowUtc, "Servizio controllo aggiornamenti chiuso.");
+            return FailureResult(normalizedCurrent, nowUtc, LocalizationService.Instance.Get("Update_Err_ServiceClosed"));
         }
 
         if (!SemVersion.TryParse(currentVersion, out SemVersion? currentSemVer) || currentSemVer is null)
         {
             _logger.Warn("Updates", $"Versione locale non valida per il controllo aggiornamenti: '{currentVersion}'.");
-            return FailureResult(normalizedCurrent, nowUtc, "Versione locale non riconosciuta.");
+            return FailureResult(normalizedCurrent, nowUtc, LocalizationService.Instance.Get("Update_Err_InvalidLocalVersion"));
         }
 
         if (string.IsNullOrWhiteSpace(_manifestUrl) ||
             _manifestUrl.Contains(PlaceholderMarker, StringComparison.OrdinalIgnoreCase))
         {
             _logger.Warn("Updates", "Endpoint manifest aggiornamenti non configurato — controllo saltato.");
-            return FailureResult(currentSemVer.ToString(), nowUtc, "Servizio aggiornamenti non configurato.");
+            return FailureResult(currentSemVer.ToString(), nowUtc, LocalizationService.Instance.Get("Update_Err_NotConfigured"));
         }
 
         string? validatedManifestUrl = ValidateHttpsUrl(_manifestUrl);
         if (validatedManifestUrl is null)
         {
             _logger.Warn("Updates", $"Endpoint manifest aggiornamenti scartato (richiesto https://): '{_manifestUrl}'.");
-            return FailureResult(currentSemVer.ToString(), nowUtc, "Indirizzo manifest aggiornamenti non valido.");
+            return FailureResult(currentSemVer.ToString(), nowUtc, LocalizationService.Instance.Get("Update_Err_InvalidManifestUrl"));
         }
 
         try
@@ -111,7 +112,7 @@ public sealed class NpointUpdateCheckService : IUpdateCheckService
                 return FailureResult(
                     currentSemVer.ToString(),
                     DateTimeOffset.UtcNow,
-                    $"Servizio aggiornamenti non disponibile (HTTP {(int)response.StatusCode}).");
+                    LocalizationService.Instance.Format("Update_Err_ServiceUnavailable", (int)response.StatusCode));
             }
 
             string? json = await ReadResponseStringWithLimitAsync(response.Content, MaxPayloadBytes, timeoutCts.Token)
@@ -120,13 +121,13 @@ public sealed class NpointUpdateCheckService : IUpdateCheckService
             if (string.IsNullOrWhiteSpace(json))
             {
                 _logger.Warn("Updates", "Manifest aggiornamenti vuoto o superiore al limite consentito.");
-                return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, "Manifest aggiornamenti non valido.");
+                return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, LocalizationService.Instance.Get("Update_Err_InvalidManifest"));
             }
 
             if (!TryParseManifest(json, out RemoteUpdateManifest? manifest) || manifest is null)
             {
                 _logger.Warn("Updates", "Manifest aggiornamenti JSON malformato o non interpretabile.");
-                return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, "Manifest aggiornamenti non leggibile.");
+                return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, LocalizationService.Instance.Get("Update_Err_UnreadableManifest"));
             }
 
             UpdateCheckResult evaluated = EvaluateManifest(
@@ -145,27 +146,27 @@ public sealed class NpointUpdateCheckService : IUpdateCheckService
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             _logger.Warn("Updates", "Controllo aggiornamenti annullato.");
-            return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, "Controllo aggiornamenti annullato.");
+            return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, LocalizationService.Instance.Get("Update_Summary_Canceled"));
         }
         catch (OperationCanceledException)
         {
             _logger.Warn("Updates", "Controllo aggiornamenti scaduto per timeout (4s) — proseguo normalmente offline.");
-            return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, "Controllo non riuscito (timeout rete).");
+            return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, LocalizationService.Instance.Get("Update_Err_Timeout"));
         }
         catch (HttpRequestException ex)
         {
             _logger.Warn("Updates", $"Controllo aggiornamenti non riuscito (rete offline o server irraggiungibile): {ex.Message}");
-            return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, "Controllo non riuscito (PC offline o server non raggiungibile).");
+            return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, LocalizationService.Instance.Get("Update_Err_Offline"));
         }
         catch (JsonException ex)
         {
             _logger.Warn("Updates", $"Manifest aggiornamenti JSON non valido: {ex.Message}");
-            return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, "Manifest aggiornamenti non valido.");
+            return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, LocalizationService.Instance.Get("Update_Err_InvalidManifest"));
         }
         catch (Exception ex)
         {
             _logger.Warn("Updates", $"Errore imprevisto durante il controllo aggiornamenti: {ex.Message}");
-            return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, "Impossibile verificare gli aggiornamenti in questo momento.");
+            return FailureResult(currentSemVer.ToString(), DateTimeOffset.UtcNow, LocalizationService.Instance.Get("Update_Err_Generic"));
         }
     }
 
@@ -203,7 +204,7 @@ public sealed class NpointUpdateCheckService : IUpdateCheckService
             isAvailable = true;
             targetChannel = "mandatory";
             mandatoryReason = string.IsNullOrWhiteSpace(manifest.MinVersionReason)
-                ? $"È richiesta almeno la versione v{minSemVer} di KHvision per garantire stabilità durante gli eventi live."
+                ? LocalizationService.Instance.Format("Update_MandatoryVersionReason", minSemVer)
                 : manifest.MinVersionReason.Trim();
 
             (SemVersion Version, RemoteReleaseChannel Channel)? bestMandatory = SelectHighestQualifyingChannel(
@@ -445,9 +446,9 @@ public sealed class NpointUpdateCheckService : IUpdateCheckService
             string title = string.IsNullOrWhiteSpace(raw.Title)
                 ? normalizedSeverity switch
                 {
-                    "critical" => "Avviso critico",
-                    "warning" => "Avviso operativo",
-                    _ => "Comunicazione KHvision"
+                    "critical" => LocalizationService.Instance.Get("Notices_DefaultTitle_Critical"),
+                    "warning" => LocalizationService.Instance.Get("Notices_DefaultTitle_Warning"),
+                    _ => LocalizationService.Instance.Get("Notices_DefaultTitle_Info")
                 }
                 : raw.Title.Trim();
 

@@ -1,9 +1,10 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="using:KHvision.App"
+        xmlns:loc="using:KHvision.App.Localization"
         xmlns:models="using:KHvision.Core.Models"
         x:Class="KHvision.App.Views.CameraPickerDialog"
-        Title="KHvision — Aggiungi Telecamera / HDMI"
+        Title="{loc:T Camera_WindowTitle}"
         Icon="{x:Static app:BrandAssetCache.AppWindowIcon}"
         Width="620"
         Height="500"
@@ -28,7 +29,7 @@
                  VerticalAlignment="Center" />
           <Border Width="1" Height="14" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
           <Border Width="7" Height="7" CornerRadius="1" Background="#10B981" VerticalAlignment="Center" />
-          <TextBlock Text="TELECAMERA USB / CAPTURE CARD HDMI"
+          <TextBlock Text="{loc:T Camera_HeaderTitle}"
                      FontSize="12"
                      FontWeight="Bold"
                      LetterSpacing="0.7"
@@ -56,7 +57,7 @@
           ColumnDefinitions="Auto,*,Auto"
           Margin="12,10,12,6">
       <TextBlock Grid.Column="0"
-                 Text="DISPOSITIVI VIDEO RILEVATI"
+                 Text="{loc:T Camera_DetectedDevices}"
                  FontSize="10"
                  FontWeight="Bold"
                  LetterSpacing="0.8"
@@ -65,7 +66,7 @@
 
       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
         <TextBlock x:Name="DeviceCountText"
-                   Text="Ricerca..."
+                   Text="{loc:T Camera_Searching}"
                    FontFamily="{StaticResource MonoFont}"
                    FontSize="10.5"
                    Foreground="{StaticResource TextSecondaryBrush}"
@@ -75,7 +76,7 @@
                 Height="26"
                 Padding="10,0"
                 FontSize="11"
-                Content="Aggiorna"
+                Content="{loc:T Common_Refresh}"
                 Click="OnRefreshClick" />
       </StackPanel>
     </Grid>
@@ -124,7 +125,7 @@
       </ListBox>
 
       <TextBlock x:Name="EmptyStateText"
-                 Text="Nessuna telecamera USB o capture card HDMI rilevata. Collega il dispositivo e premi Aggiorna."
+                 Text="{loc:T Camera_EmptyState}"
                  FontSize="11.5"
                  Foreground="{StaticResource TextSecondaryBrush}"
                  HorizontalAlignment="Center"
@@ -142,7 +143,7 @@
             Padding="12,10">
       <Grid RowDefinitions="Auto,8,Auto,10,Auto" ColumnDefinitions="170,*">
         <TextBlock Grid.Row="0" Grid.Column="0"
-                   Text="RISOLUZIONE / FPS"
+                   Text="{loc:T Camera_ResolutionFps}"
                    FontSize="10"
                    FontWeight="Bold"
                    LetterSpacing="0.6"
@@ -162,7 +163,7 @@
         </ComboBox>
 
         <TextBlock Grid.Row="2" Grid.Column="0"
-                   Text="AUDIO ASSOCIATO (OPZ.)"
+                   Text="{loc:T Camera_LinkedAudio}"
                    FontSize="10"
                    FontWeight="Bold"
                    LetterSpacing="0.6"
@@ -184,7 +185,7 @@
         <CheckBox x:Name="FlipHorizontalCheckBox"
                   Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="2"
                   Classes="bc-check"
-                  Content="Specchia orizzontalmente (Flip H)"
+                  Content="{loc:T Camera_FlipHorizontal}"
                   IsChecked="False" />
       </Grid>
     </Border>
@@ -196,7 +197,7 @@
             BorderThickness="0,1,0,0"
             Padding="12,0">
       <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Text="Se il dispositivo è già in uso, verrà aperto in modalità condivisa."
+        <TextBlock Text="{loc:T Camera_SharedModeHint}"
                    FontSize="10.5"
                    Foreground="{StaticResource TextSecondaryBrush}"
                    VerticalAlignment="Center" />
@@ -206,7 +207,7 @@
                   Height="28"
                   MinWidth="84"
                   FontSize="11.5"
-                  Content="Annulla"
+                  Content="{loc:T Common_Cancel}"
                   IsCancel="True"
                   Click="OnCancelClick" />
           <Button x:Name="ConfirmButton"
@@ -214,7 +215,7 @@
                   Height="28"
                   MinWidth="136"
                   FontSize="11.5"
-                  Content="Aggiungi Sorgente"
+                  Content="{loc:T Camera_AddSource}"
                   IsEnabled="False"
                   IsDefault="True"
                   Click="OnConfirmClick" />

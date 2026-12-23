@@ -1,3 +1,5 @@
+using KHvision.Core.Localization;
+
 namespace KHvision.App.ViewModels;
 
 /// <summary>
@@ -5,7 +7,7 @@ namespace KHvision.App.ViewModels;
 /// </summary>
 public sealed record PipSourceOption(string? SourceId, string DisplayLabel)
 {
-    public static PipSourceOption None { get; } = new(null, "— Nessuna sorgente —");
+    public static PipSourceOption None => new(null, LocalizationService.Instance.Get("Main_Pip_NoSource"));
 
     public override string ToString() => DisplayLabel;
 }

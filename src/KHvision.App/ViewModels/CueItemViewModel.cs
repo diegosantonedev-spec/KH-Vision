@@ -1,6 +1,7 @@
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using KHvision.Core.Cues;
+using KHvision.Core.Localization;
 
 namespace KHvision.App.ViewModels;
 
@@ -9,7 +10,8 @@ namespace KHvision.App.ViewModels;
 /// </summary>
 public sealed record CueSourceOption(string? SourceId, string DisplayName)
 {
-    public static CueSourceOption NoChange { get; } = new(null, "(Nessun cambio)");
+    public static CueSourceOption CreateNoChange() =>
+        new(null, LocalizationService.Instance.Get("Cue_Opt_SourceNoChange"));
 
     public override string ToString() => DisplayName;
 }
@@ -19,7 +21,8 @@ public sealed record CueSourceOption(string? SourceId, string DisplayName)
 /// </summary>
 public sealed record CueDskPresetOption(string? PresetId, string DisplayName)
 {
-    public static CueDskPresetOption Current { get; } = new(null, "(DSK corrente)");
+    public static CueDskPresetOption CreateCurrent() =>
+        new(null, LocalizationService.Instance.Get("Cue_Opt_DskCurrent"));
 
     public override string ToString() => DisplayName;
 }
@@ -128,7 +131,11 @@ public sealed partial class CueItemViewModel : ObservableObject
     public bool HasTargetSourceName => !string.IsNullOrWhiteSpace(TargetSourceDisplayName);
 
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title)
-        ? (IsSectionHeader ? "SEZIONE" : (IsNoteOnly ? "Nota operatore" : "Cue senza titolo"))
+        ? (IsSectionHeader
+            ? LocalizationService.Instance.Get("Cue_Fallback_Section")
+            : (IsNoteOnly
+                ? LocalizationService.Instance.Get("Cue_Fallback_Note")
+                : LocalizationService.Instance.Get("Cue_Fallback_Untitled")))
         : Title.Trim();
 
     public string DisplayNumber => string.IsNullOrWhiteSpace(Number) ? "—" : Number.Trim();
@@ -232,8 +239,8 @@ public sealed partial class CueItemViewModel : ObservableObject
         TargetSourceMissingTooltip = available
             ? string.Empty
             : (!string.IsNullOrWhiteSpace(resolvedName)
-                ? $"Sorgente '{resolvedName}' offline o non disponibile (Pre-Flight bloccato)"
-                : $"Sorgente '{sourceId}' non presente nel deck (Pre-Flight bloccato)");
+                ? LocalizationService.Instance.Format("Cue_Source_MissingOfflineTooltip", resolvedName)
+                : LocalizationService.Instance.Format("Cue_Source_MissingDeckTooltip", sourceId));
 
         OnPropertyChanged(nameof(HasTargetSourceName));
     }
@@ -302,6 +309,14 @@ public sealed partial class CueItemViewModel : ObservableObject
     partial void OnDskBadgeTextChanged(string value) => OnPropertyChanged(nameof(HasDskBadge));
     partial void OnPipBadgeTextChanged(string value) => OnPropertyChanged(nameof(HasPipBadge));
     partial void OnBgmBadgeTextChanged(string value) => OnPropertyChanged(nameof(HasBgmBadge));
+
+    public void RefreshLocalizedTexts(
+        Func<string, string?>? resolveSourceName,
+        Func<string, bool>? isSourceAvailable)
+    {
+        UpdateSourceAvailability(resolveSourceName, isSourceAvailable);
+        OnPropertyChanged(nameof(DisplayTitle));
+    }
 
     private void NotifyStatusProperties()
     {

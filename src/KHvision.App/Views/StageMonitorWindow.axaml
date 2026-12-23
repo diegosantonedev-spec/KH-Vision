@@ -1,11 +1,12 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="using:KHvision.App"
+        xmlns:loc="using:KHvision.App.Localization"
         xmlns:vm="using:KHvision.App.ViewModels"
         xmlns:controls="using:KHvision.App.Controls"
         x:Class="KHvision.App.Views.StageMonitorWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="KHvision Monitor di Palco"
+        Title="{loc:T Stage_WindowTitle}"
         Icon="{x:Static app:BrandAssetCache.AppWindowIcon}"
         Background="#090A0C"
         SystemDecorations="None"
@@ -35,7 +36,7 @@
                     Spacing="14"
                     IsVisible="{Binding StageShowTopClock}"
                     VerticalAlignment="Center">
-          <TextBlock Text="ORA"
+          <TextBlock Text="{loc:T Stage_TimeLabel}"
                      FontSize="16"
                      FontWeight="Bold"
                      LetterSpacing="1.6"
@@ -139,7 +140,7 @@
               VerticalAlignment="Center"
               HorizontalAlignment="Stretch">
           <StackPanel Spacing="12" HorizontalAlignment="Stretch" VerticalAlignment="Center">
-            <TextBlock Text="OROLOGIO DI PALCO"
+            <TextBlock Text="{loc:T Stage_ClockHeader}"
                        FontSize="18"
                        FontWeight="Bold"
                        LetterSpacing="2.2"
@@ -287,7 +288,7 @@
                 Classes="bc-stage-cue-note">
           <Grid ColumnDefinitions="Auto,*">
             <TextBlock Grid.Column="0"
-                       Text="STAGE NOTE"
+                       Text="{loc:T Stage_NoteLabel}"
                        FontFamily="{StaticResource MonoFont}"
                        FontSize="14"
                        FontWeight="Bold"

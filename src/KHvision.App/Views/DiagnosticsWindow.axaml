@@ -1,8 +1,9 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="using:KHvision.App"
+        xmlns:loc="using:KHvision.App.Localization"
         x:Class="KHvision.App.Views.DiagnosticsWindow"
-        Title="KHvision — Diagnostica &amp; Log"
+        Title="{loc:T Diag_WindowTitle}"
         Icon="{x:Static app:BrandAssetCache.AppWindowIcon}"
         Width="560"
         Height="416"
@@ -25,7 +26,7 @@
                  VerticalAlignment="Center" />
           <Border Width="1" Height="14" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
           <Border Width="7" Height="7" CornerRadius="1" Background="{StaticResource PreviewGreenBrush}" VerticalAlignment="Center" />
-          <TextBlock Text="DIAGNOSTICA OPERATIVA &amp; LOG"
+          <TextBlock Text="{loc:T Diag_HeaderTitle}"
                      FontSize="11.5"
                      FontWeight="Bold"
                      LetterSpacing="0.7"
@@ -57,7 +58,7 @@
               CornerRadius="2"
               Padding="12,9">
         <StackPanel Spacing="4">
-          <TextBlock Text="MOTORE VIDEO &amp; AUDIO"
+          <TextBlock Text="{loc:T Diag_EngineSection}"
                      FontSize="9.5"
                      FontWeight="SemiBold"
                      LetterSpacing="0.7"
@@ -79,37 +80,37 @@
         <Grid ColumnDefinitions="*,14,*" RowDefinitions="Auto,8,Auto,8,Auto">
           <!-- Uptime -->
           <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2">
-            <TextBlock Text="UPTIME SESSIONE" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBlock Text="{loc:T Diag_SessionUptime}" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
             <TextBlock x:Name="UptimeText" Text="00:00:00" FontFamily="{StaticResource MonoFont}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
           </StackPanel>
 
           <!-- Frame Drops -->
           <StackPanel Grid.Row="0" Grid.Column="2" Spacing="2">
-            <TextBlock Text="FRAME DROPS" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBlock Text="{loc:T Diag_FrameDrops}" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
             <TextBlock x:Name="DropsText" Text="0" FontFamily="{StaticResource MonoFont}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
           </StackPanel>
 
           <!-- Working Set -->
           <StackPanel Grid.Row="2" Grid.Column="0" Spacing="2">
-            <TextBlock Text="RAM WORKING SET" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBlock Text="{loc:T Diag_WorkingSetRam}" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
             <TextBlock x:Name="WorkingSetText" Text="0.0 MB" FontFamily="{StaticResource MonoFont}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
           </StackPanel>
 
           <!-- Managed GC -->
           <StackPanel Grid.Row="2" Grid.Column="2" Spacing="2">
-            <TextBlock Text="RAM MANAGED (GC)" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBlock Text="{loc:T Diag_ManagedRam}" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
             <TextBlock x:Name="ManagedMemText" Text="0.0 MB" FontFamily="{StaticResource MonoFont}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
           </StackPanel>
 
           <!-- OS Handles -->
           <StackPanel Grid.Row="4" Grid.Column="0" Spacing="2">
-            <TextBlock Text="HANDLE OS PROCESSO" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBlock Text="{loc:T Diag_OsHandles}" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
             <TextBlock x:Name="HandlesText" Text="0" FontFamily="{StaticResource MonoFont}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
           </StackPanel>
 
           <!-- Active D3D11 Textures -->
           <StackPanel Grid.Row="4" Grid.Column="2" Spacing="2">
-            <TextBlock Text="TEXTURE D3D11 ATTIVE" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBlock Text="{loc:T Diag_ActiveTextures}" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondaryBrush}" />
             <TextBlock x:Name="TexturesText" Text="0" FontFamily="{StaticResource MonoFont}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
           </StackPanel>
         </Grid>
@@ -117,7 +118,7 @@
 
       <!-- Percorso File Log -->
       <StackPanel Spacing="4">
-        <TextBlock Text="FILE LOG DIAGNOSTICO ATTIVO"
+        <TextBlock Text="{loc:T Diag_ActiveLogFile}"
                    FontSize="9.5"
                    FontWeight="SemiBold"
                    LetterSpacing="0.7"
@@ -142,7 +143,7 @@
                 Height="28"
                 Padding="12,0"
                 FontSize="11"
-                Content="Apri cartella logs"
+                Content="{loc:T Settings_General_OpenLogsFolder}"
                 Click="OnOpenLogsFolderClick" />
 
         <Button Grid.Column="2"
@@ -150,7 +151,7 @@
                 Height="28"
                 MinWidth="84"
                 FontSize="11"
-                Content="Chiudi"
+                Content="{loc:T Common_Close}"
                 IsCancel="True"
                 Click="OnCloseClick" />
       </Grid>

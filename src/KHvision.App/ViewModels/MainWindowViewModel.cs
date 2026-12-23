@@ -12,6 +12,7 @@ using KHvision.App.Services;
 using KHvision.Core.Cues;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 using KHvision.Core.Updates;
 
@@ -188,7 +189,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private string _khTimerWidgetSubText = string.Empty;
 
     [ObservableProperty]
-    private string _khTimerTooltipText = "KH Timer disconnesso — Click per connettere tramite PIN o link QR";
+    private string _khTimerTooltipText = LocalizationService.Instance.Get("KhTimer_TooltipDisconnected");
 
     [ObservableProperty]
     private string _khTimerTimeText = "--:--";
@@ -197,16 +198,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private string _khTimerPartTitle = string.Empty;
 
     [ObservableProperty]
-    private string _khTimerStatusLabel = "DISCONNESSO";
+    private string _khTimerStatusLabel = LocalizationService.Instance.Get("KhTimer_Status_Disconnected");
 
     [ObservableProperty]
-    private string _khTimerStatusDetail = "Disconnesso";
+    private string _khTimerStatusDetail = LocalizationService.Instance.Get("KhTimer_Status_DisconnectedDetail");
 
     [ObservableProperty]
     private string _khTimerScheduleSummary = string.Empty;
 
     [ObservableProperty]
-    private string _khTimerProgramSummary = "Nessun programma sincronizzato";
+    private string _khTimerProgramSummary = LocalizationService.Instance.Get("KhTimer_NoProgramSynced");
 
     [ObservableProperty]
     private string _khTimerActivePartSummary = string.Empty;
@@ -442,7 +443,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private bool _hasActiveMediaTransport;
 
     [ObservableProperty]
-    private string _transportSourceName = "NESSUN VIDEO ATTIVO";
+    private string _transportSourceName = LocalizationService.Instance.Get("Main_Transport_NoActiveVideo");
 
     [ObservableProperty]
     private string _transportBusTag = "—";
@@ -534,7 +535,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private string _statusLoadText = "GPU 0% · CPU 0%";
 
     [ObservableProperty]
-    private string _statusMessage = "Pronto · Compositor D3D11 + Audio WASAPI attivi";
+    private string _statusMessage = LocalizationService.Instance.Get("Main_Status_ReadyInit");
 
     [ObservableProperty]
     private string _clockText = DateTime.Now.ToString("HH:mm:ss");
@@ -553,7 +554,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private string _updateTargetVersion = string.Empty;
 
     [ObservableProperty]
-    private string _updateLastCheckSummary = "Nessun controllo eseguito in questa sessione";
+    private string _updateLastCheckSummary = LocalizationService.Instance.Get("Update_Summary_NeverChecked");
 
     [ObservableProperty]
     private bool _hasActiveNotices;
@@ -720,6 +721,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         CueDock.SyncSourcesAndPresets(Sources, DskPresets);
         _cueEngine.StateChanged += OnCueEngineStateChanged;
         CueDock.SheetContentChanged += OnCueSheetContentChanged;
+        LocalizationService.Instance.LanguageChanged += OnUiLanguageChanged;
         _webRemoteServer.CueGoHandler = HandleWebRemoteCueGoAsync;
         _webRemoteServer.CueToggleHoldAutoHandler = HandleWebRemoteCueToggleHoldAutoAsync;
         UpdateStageCueStripState(remainingSeconds: null);
@@ -732,7 +734,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             _ = StartWebRemoteOnStartupAsync();
         }
         UpdateTelemetryText();
-        StatusMessage = $"Pronto · Compositor D3D11 ({_switcherEngine.TargetFps} Hz) + Audio WASAPI attivi";
+        StatusMessage = LocalizationService.Instance.Format("Main_Status_ReadyFps", _switcherEngine.TargetFps);
 
         // Loop UI ~30Hz per telemetria, VU meter e transport (priorità Background per non bloccare mai input o render)
         _uiRefreshTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -772,18 +774,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     public IReadOnlyList<RemoteNotice> ActiveNotices => _activeNotices;
 
     public string UpdateBadgeLabel => IsMandatoryUpdate
-        ? "AGGIORNAMENTO OBBLIGATORIO"
+        ? LocalizationService.Instance.Get("Main_UpdateBadge_Mandatory")
         : string.IsNullOrWhiteSpace(UpdateTargetVersion)
-            ? "AGGIORNAMENTO"
-            : $"AGGIORNAMENTO v{UpdateTargetVersion}";
+            ? LocalizationService.Instance.Get("Main_UpdateBadge_Generic")
+            : LocalizationService.Instance.Format("Main_UpdateBadge_Version", UpdateTargetVersion);
 
     public string UpdateBadgeTooltip => IsMandatoryUpdate
-        ? $"Aggiornamento obbligatorio richiesto (v{UpdateTargetVersion}) — clicca per i dettagli"
-        : $"Nuova versione disponibile (v{UpdateTargetVersion}) — clicca per scaricare o vedere le novità";
+        ? LocalizationService.Instance.Format("Main_UpdateBadge_TooltipMandatory", UpdateTargetVersion)
+        : LocalizationService.Instance.Format("Main_UpdateBadge_TooltipOptional", UpdateTargetVersion);
 
     public string ActiveNoticesBadgeLabel => ActiveNoticesCount == 1
-        ? "AVVISO"
-        : $"AVVISI ({ActiveNoticesCount})";
+        ? LocalizationService.Instance.Get("Main_NoticesBadge_Single")
+        : LocalizationService.Instance.Format("Main_NoticesBadge_Multiple", ActiveNoticesCount);
 
     public bool IsNotSafeLocked => !IsSafeLocked;
     public string SafeLockLabel => IsSafeLocked ? "LOCKED" : "SAFE LOCK";
@@ -827,27 +829,31 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         Math.Abs(PipCropBottomPercent) < 0.5;
     public string PipCornerDisplayLabel => PipCornerPreset switch
     {
-        PipCornerPreset.TopLeft => "Alto SX",
-        PipCornerPreset.TopRight => "Alto DX",
-        PipCornerPreset.BottomLeft => "Basso SX",
-        _ => "Basso DX"
+        PipCornerPreset.TopLeft => LocalizationService.Instance.Get("Main_Pip_CornerTopLeft"),
+        PipCornerPreset.TopRight => LocalizationService.Instance.Get("Main_Pip_CornerTopRight"),
+        PipCornerPreset.BottomLeft => LocalizationService.Instance.Get("Main_Pip_CornerBottomLeft"),
+        _ => LocalizationService.Instance.Get("Main_Pip_CornerBottomRight")
     };
-    public string PipBorderDisplayLabel => PipBorderThicknessPx > 0 ? $"{PipBorderThicknessPx} px" : "Nessuno";
+    public string PipBorderDisplayLabel => PipBorderThicknessPx > 0
+        ? $"{PipBorderThicknessPx} px"
+        : LocalizationService.Instance.Get("Common_None");
     public string PipFadeDisplayLabel => $"{PipFadeDurationMs} ms";
 
     // Stato & Layout Monitor di Palco (Confidence Monitor)
     public string StageMonitorButtonLabel => IsStageMonitorWaitingReconnect
-        ? "PALCO ATTESA..."
-        : (IsStageMonitorLive ? "PALCO: ON" : "PALCO: OFF");
+        ? LocalizationService.Instance.Get("Main_StageButton_Wait")
+        : (IsStageMonitorLive
+            ? LocalizationService.Instance.Get("Main_StageButton_On")
+            : LocalizationService.Instance.Get("Main_StageButton_Off"));
 
     public string StageMonitorTooltipText
     {
         get
         {
             string target = string.IsNullOrWhiteSpace(_appSettings.StageMonitor.PreferredMonitorName)
-                ? "Automatico (monitor libero)"
+                ? LocalizationService.Instance.Get("Settings_Option_AutoFreeMonitor")
                 : _appSettings.StageMonitor.PreferredMonitorName;
-            return $"Monitor di Palco / Confidence Monitor ({target}) — Configurabile in Impostazioni > Video (bloccato in SAFE LOCK)";
+            return LocalizationService.Instance.Format("Main_StageMonitor_Tooltip", target);
         }
     }
 
@@ -863,7 +869,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     public bool StageShowPartTitle => StageShowTimerHero && StageMonitorShowPartTitle && !string.IsNullOrWhiteSpace(KhTimerPartTitle);
     public bool StageHasScheduleBadge => StageShowTimerHero && !string.IsNullOrWhiteSpace(KhTimerScheduleSummary);
     public bool StageShowTopStrip => StageShowTopClock || StageHasScheduleBadge;
-    public string StageProgramBadgeText => IsFadeToBlack ? "IN ONDA · FTB" : "IN ONDA";
+    public string StageProgramBadgeText => IsFadeToBlack
+        ? LocalizationService.Instance.Get("Stage_OnAirFtb")
+        : LocalizationService.Instance.Get("Stage_OnAir");
 
     public bool HasBgmTracks => BgmTracks.Count > 0;
     public bool HasNoBgmTracks => BgmTracks.Count == 0;
@@ -908,21 +916,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     public bool IsDskPosCenterSelected => DskPosition == DskLowerThirdPosition.BottomCenter;
     public bool IsDskPosRightSelected => DskPosition == DskLowerThirdPosition.BottomRight;
     public string DskTitleFieldLabel => DskActiveKind == DskOverlayKind.NoticeBanner
-        ? "ETICHETTA AVVISO (OPZ.)"
-        : "TITOLO (ORATORE / TEMA)";
+        ? LocalizationService.Instance.Get("Main_Dsk_TitleLabel_Notice")
+        : LocalizationService.Instance.Get("Main_Dsk_TitleLabel_LowerThird");
     public string DskSubtitleFieldLabel => DskActiveKind == DskOverlayKind.NoticeBanner
-        ? "TESTO AVVISO SALA"
-        : "SOTTOTITOLO (CONGREGAZIONE / SCRITTURA)";
+        ? LocalizationService.Instance.Get("Main_Dsk_SubtitleLabel_Notice")
+        : LocalizationService.Instance.Get("Main_Dsk_SubtitleLabel_LowerThird");
     public string DskTitleWatermark => DskActiveKind == DskOverlayKind.NoticeBanner
-        ? "Es. AVVISO, ATTENZIONE, SERVIZIO..."
-        : "Es. Nome Oratore o Titolo Discorso...";
+        ? LocalizationService.Instance.Get("Main_Dsk_TitleWatermark_Notice")
+        : LocalizationService.Instance.Get("Main_Dsk_TitleWatermark_LowerThird");
     public string DskSubtitleWatermark => DskActiveKind == DskOverlayKind.NoticeBanner
-        ? "Es. Spostare l'auto targata AB 123 CD o avviso di sala..."
-        : "Es. Congregazione, Ruolo o Scrittura biblica...";
+        ? LocalizationService.Instance.Get("Main_Dsk_SubtitleWatermark_Notice")
+        : LocalizationService.Instance.Get("Main_Dsk_SubtitleWatermark_LowerThird");
     public bool HasDskLogoPreview => DskLogoPreviewBitmap is not null;
-    public string DskPosLeftLabel => DskActiveKind == DskOverlayKind.NoticeBanner ? "Basso Sx" : "Basso Sx";
-    public string DskPosCenterLabel => DskActiveKind == DskOverlayKind.NoticeBanner ? "Basso Centro" : "Basso Centro";
-    public string DskPosRightLabel => DskActiveKind == DskOverlayKind.NoticeBanner ? "Alto" : "Basso Dx";
+    public string DskPosLeftLabel => LocalizationService.Instance.Get("Common_Pos_BottomLeftShort");
+    public string DskPosCenterLabel => LocalizationService.Instance.Get("Common_Pos_BottomCenterShort");
+    public string DskPosRightLabel => DskActiveKind == DskOverlayKind.NoticeBanner
+        ? LocalizationService.Instance.Get("Common_Pos_TopShort")
+        : LocalizationService.Instance.Get("Common_Pos_BottomRightShort");
     public bool IsDskAccentWhiteSelected => string.Equals(DskAccentColorHex, "#E6E8EC", StringComparison.OrdinalIgnoreCase);
     public bool IsDskAccentBlueSelected => string.Equals(DskAccentColorHex, "#3B82F6", StringComparison.OrdinalIgnoreCase);
     public bool IsDskAccentGreenSelected => string.Equals(DskAccentColorHex, "#22C55E", StringComparison.OrdinalIgnoreCase);
@@ -932,8 +942,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     public bool IsDskCornerBottomRightSelected => DskLogoCorner == DskLogoCorner.BottomRight;
     public bool IsDskCornerBottomLeftSelected => DskLogoCorner == DskLogoCorner.BottomLeft;
     public string DskLogoDisplayName => DskLogoUseOfficialBrand
-        ? "Logo Ufficiale KH Vision (bianco)"
-        : (!string.IsNullOrWhiteSpace(DskLogoImagePath) ? Path.GetFileName(DskLogoImagePath) : "Nessun file PNG selezionato");
+        ? LocalizationService.Instance.Get("Main_Dsk_OfficialLogoName")
+        : (!string.IsNullOrWhiteSpace(DskLogoImagePath)
+            ? Path.GetFileName(DskLogoImagePath)
+            : LocalizationService.Instance.Get("Main_Dsk_NoLogoSelected"));
     public string DskLogoScaleLabel => $"{Math.Round(DskLogoScalePercent):0}%";
     public string DskLogoOpacityLabel => $"{Math.Round(DskLogoOpacityPercent):0}%";
 
@@ -955,16 +967,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         ? (WebRemoteActiveClientsCount > 0 ? $"REMOTE · ON ({WebRemoteActiveClientsCount})" : "REMOTE · ON")
         : "REMOTE · OFF";
 
-    public string WebRemoteStatusBadgeLabel => IsWebRemoteRunning ? "ATTIVO" : "SPENTO";
+    public string WebRemoteStatusBadgeLabel => IsWebRemoteRunning
+        ? LocalizationService.Instance.Get("Main_WebRemote_StatusRunning")
+        : LocalizationService.Instance.Get("Main_WebRemote_StatusStopped");
     public string WebRemoteModeLabel => WebRemoteAllowCommands
-        ? "TALLY + COMANDI REGIA"
-        : "SOLO TALLY (SOLA LETTURA)";
+        ? LocalizationService.Instance.Get("Main_WebRemote_ModeControl")
+        : LocalizationService.Instance.Get("Main_WebRemote_ModeReadOnly");
     public string WebRemoteClientsLabel => WebRemoteActiveClientsCount == 1
-        ? "1 client connesso"
-        : $"{WebRemoteActiveClientsCount} client connessi";
+        ? LocalizationService.Instance.Get("Main_WebRemote_ClientsSingle")
+        : LocalizationService.Instance.Format("Main_WebRemote_ClientsMultiple", WebRemoteActiveClientsCount);
     public string WebRemoteTooltipText => IsWebRemoteRunning
-        ? $"Web-Remote & Tally ATTIVO su {WebRemoteListenUrl} · {WebRemoteModeLabel} · {WebRemoteClientsLabel}"
-        : "Web-Remote & Tally Light SPENTO — Click per configurare e generare QR Code + PIN";
+        ? LocalizationService.Instance.Format("Main_WebRemote_TooltipOn", WebRemoteListenUrl, WebRemoteModeLabel, WebRemoteClientsLabel)
+        : LocalizationService.Instance.Get("Main_WebRemote_TooltipOff");
     public bool CanEditWebRemotePort => IsNotSafeLocked && !IsWebRemoteRunning && !IsWebRemoteBusy;
     public bool CanControlWebRemote => IsNotSafeLocked && !IsWebRemoteBusy;
     public bool CanRegenerateWebRemotePin => IsNotSafeLocked && IsWebRemoteRunning && !IsWebRemoteBusy;
@@ -984,7 +998,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             }
 
             return string.IsNullOrWhiteSpace(CurrentProjectPath)
-                ? "Senza titolo"
+                ? LocalizationService.Instance.Get("Common_Untitled")
                 : Path.GetFileName(CurrentProjectPath);
         }
     }
@@ -1008,16 +1022,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     public CueDockViewModel CueDock { get; }
 
     public string OutputLiveLabel => IsOutputWaitingReconnect
-        ? "HDMI ATTESA..."
-        : (IsOutputLive ? "OUTPUT LIVE: ON" : "OUTPUT LIVE: OFF");
+        ? LocalizationService.Instance.Get("Main_OutputLive_Wait")
+        : (IsOutputLive
+            ? LocalizationService.Instance.Get("Main_OutputLive_On")
+            : LocalizationService.Instance.Get("Main_OutputLive_Off"));
 
     public string OutputLiveTooltipText => SelectedMonitor is not null
-        ? $"Output Live · Display {SelectedMonitor.Index} ({SelectedMonitor.ResolutionText}) — {SelectedMonitor.DeviceName}"
-        : "Output Live · Nessun monitor output rilevato (configura in Impostazioni > Video)";
+        ? LocalizationService.Instance.Format("Main_OutputLive_Tooltip", SelectedMonitor.Index, SelectedMonitor.ResolutionText, SelectedMonitor.DeviceName)
+        : LocalizationService.Instance.Get("Main_OutputLive_TooltipNone");
 
     public string TargetOutputResolution => SelectedMonitor is not null
-        ? $"Target Output: {SelectedMonitor.ResolutionText} (Display {SelectedMonitor.Index})"
-        : "Target Output: Nessun monitor";
+        ? LocalizationService.Instance.Format("Monitor_TargetOutput", SelectedMonitor.ResolutionText, SelectedMonitor.Index)
+        : LocalizationService.Instance.Get("Monitor_TargetOutputNone");
 
     public string PreviewHeaderName => PreviewSource?.Name ?? "—";
     public string ProgramHeaderName => ProgramSource?.Name ?? "—";
@@ -1035,14 +1051,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     public bool ShowMediaTransportBar => HasActiveMediaTransport;
     public bool HasAnyContextualBar =>
         HasActiveMediaTransport || HasActiveWindowCaptureBar || HasActiveCameraBar || HasActiveImageBar;
-    public string WindowCaptureStatusText => IsWindowCaptureSignalLost ? "FINESTRA CHIUSA / OFFLINE" : "LIVE · WGC 60FPS";
-    public string WindowCaptureCursorLabel => WindowCaptureCursorEnabled ? "CURSORE ON" : "CURSORE OFF";
+    public string WindowCaptureStatusText => IsWindowCaptureSignalLost
+        ? LocalizationService.Instance.Get("Main_Wgc_StatusOffline")
+        : "LIVE · WGC 60FPS";
+    public string WindowCaptureCursorLabel => WindowCaptureCursorEnabled
+        ? LocalizationService.Instance.Get("Main_Wgc_CursorOn")
+        : LocalizationService.Instance.Get("Main_Wgc_CursorOff");
     public bool CanToggleWindowCaptureCursor => !IsWindowCaptureSignalLost;
-    public string WindowCaptureReconnectLabel => IsWindowCaptureReconnecting ? "CONN..." : "RICONNETTI";
+    public string WindowCaptureReconnectLabel => IsWindowCaptureReconnecting
+        ? "CONN..."
+        : LocalizationService.Instance.Get("Main_Reconnect");
     public bool CanReconnectWindowCapture => !IsWindowCaptureReconnecting;
 
-    public string CameraBarStatusText => IsCameraBarSignalLost ? "SEGNALE PERSO" : "LIVE";
-    public string CameraReconnectLabel => IsCameraReconnecting ? "CONN..." : "RICONNETTI";
+    public string CameraBarStatusText => IsCameraBarSignalLost
+        ? LocalizationService.Instance.Get("Main_Camera_SignalLost")
+        : "LIVE";
+    public string CameraReconnectLabel => IsCameraReconnecting
+        ? "CONN..."
+        : LocalizationService.Instance.Get("Main_Reconnect");
     public bool CanReconnectCamera => !IsCameraReconnecting;
 
     public DiagnosticsSnapshot GetDiagnosticsSnapshot() => _switcherEngine.GetDiagnosticsSnapshot();
@@ -1069,7 +1095,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         if (!result.Success || result.Source is null)
         {
-            StatusMessage = result.ErrorMessage ?? "Errore durante il caricamento dell'immagine.";
+            StatusMessage = result.ErrorMessage ?? LocalizationService.Instance.Get("Main_Status_ImageLoadError");
             return;
         }
 
@@ -1083,7 +1109,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         NotifyDeckManagementStates();
         RebuildPipSourceOptions();
         MarkDirty();
-        SetStatus($"Immagine aggiunta in PREVIEW: {result.Source.Name} ({result.Source.SourceWidth}x{result.Source.SourceHeight})");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_ImageAdded", result.Source.Name, result.Source.SourceWidth, result.Source.SourceHeight));
     }
 
     public void ImportVideoFromFile(string filePath)
@@ -1093,7 +1119,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         if (!result.Success || result.Source is null)
         {
-            SetStatus(result.ErrorMessage ?? "Errore durante il caricamento del video.", isWarning: true);
+            SetStatus(result.ErrorMessage ?? LocalizationService.Instance.Get("Main_Status_VideoLoadError"), isWarning: true);
             return;
         }
 
@@ -1107,7 +1133,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         NotifyDeckManagementStates();
         RebuildPipSourceOptions();
         MarkDirty();
-        SetStatus($"Video caricato in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_VideoAdded", result.Source.Name, result.Source.TechnicalSpec));
     }
 
     public IReadOnlyList<WindowCaptureTarget> GetCapturableWindows() =>
@@ -1120,7 +1146,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         if (!result.Success || result.Source is null)
         {
-            SetStatus(result.ErrorMessage ?? "Errore durante l'avvio della cattura finestra WGC.", isWarning: true);
+            SetStatus(result.ErrorMessage ?? LocalizationService.Instance.Get("Main_Status_WgcStartError"), isWarning: true);
             return;
         }
 
@@ -1135,7 +1161,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         NotifyDeckManagementStates();
         RebuildPipSourceOptions();
         MarkDirty();
-        SetStatus($"Finestra aggiunta in PREVIEW (WGC 60fps): {target.ProcessName} — {target.Title}");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_WgcAdded", target.ProcessName, target.Title));
     }
 
     public Task<IReadOnlyList<CameraDeviceInfo>> GetCameraDevicesAsync(CancellationToken ct = default) =>
@@ -1153,7 +1179,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         string? audioCaptureDeviceId,
         bool flipHorizontal)
     {
-        SetStatus($"Avvio telecamera '{device.DisplayName}'...");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_CameraStarting", device.DisplayName));
         int nextSlot = Sources.Count > 0 ? Sources.Max(s => s.Source.SlotNumber) + 1 : 1;
         var result = await _switcherEngine.AddCameraSourceAsync(
             device,
@@ -1164,7 +1190,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         if (!result.Success || result.Source is null)
         {
-            SetStatus(result.ErrorMessage ?? "Errore durante l'apertura della telecamera.", isWarning: true);
+            SetStatus(result.ErrorMessage ?? LocalizationService.Instance.Get("Main_Status_CameraOpenError"), isWarning: true);
             return;
         }
 
@@ -1179,7 +1205,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         NotifyDeckManagementStates();
         RebuildPipSourceOptions();
         MarkDirty();
-        SetStatus($"Telecamera aggiunta in PREVIEW: {result.Source.Name} ({result.Source.TechnicalSpec})");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_CameraAdded", result.Source.Name, result.Source.TechnicalSpec));
     }
 
     public void ImportAudioFiles(IReadOnlyList<string> filePaths)
@@ -1208,7 +1234,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             }
             else
             {
-                lastError = error ?? $"Impossibile caricare '{Path.GetFileName(path)}'";
+                lastError = error ?? LocalizationService.Instance.Format("Main_Status_AudioLoadError", Path.GetFileName(path));
             }
         }
 
@@ -1218,12 +1244,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             MarkDirty();
             NotifyBgmCollectionChanged();
             SetStatus(added == 1
-                ? $"Traccia audio aggiunta in AUDIO / BGM: {lastAddedName}"
-                : $"Aggiunte {added} tracce audio in AUDIO / BGM");
+                ? LocalizationService.Instance.Format("Main_Status_BgmAddedSingle", lastAddedName ?? string.Empty)
+                : LocalizationService.Instance.Format("Main_Status_BgmAddedMultiple", added));
         }
         else if (!string.IsNullOrWhiteSpace(lastError))
         {
-            SetStatus($"Audio BGM: {lastError}", isWarning: true);
+            SetStatus(LocalizationService.Instance.Format("Main_Status_BgmError", lastError), isWarning: true);
         }
     }
 
@@ -1238,7 +1264,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — rimozione tracce audio bloccata (Ctrl+L per sbloccare)", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_BgmRemove"), isWarning: true);
             return;
         }
 
@@ -1246,9 +1272,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         {
             trackVm.UserModified -= MarkDirty;
             BgmTracks.Remove(trackVm);
+            trackVm.Dispose();
             NotifyBgmCollectionChanged();
             MarkDirty();
-            SetStatus($"Traccia audio '{trackVm.Name}' rimossa da AUDIO / BGM");
+            SetStatus(LocalizationService.Instance.Format("Main_Status_BgmRemoved", trackVm.Name));
         }
     }
 
@@ -1257,11 +1284,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         foreach (var vm in BgmTracks)
         {
             vm.UserModified -= MarkDirty;
+            vm.Dispose();
         }
 
         BgmTracks.Clear();
         IsAnyBgmPlaying = false;
         NotifyBgmCollectionChanged();
+    }
+
+    private void ClearDskPresetsUi()
+    {
+        foreach (var preset in DskPresets)
+        {
+            preset.Dispose();
+        }
+
+        DskPresets.Clear();
+        SelectedDskPreset = null;
+        NotifyDskPresetsChanged();
     }
 
     private void NotifyBgmCollectionChanged()
@@ -1296,9 +1336,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 _suppressBgmCallbacks = false;
             }
 
-            DskPresets.Clear();
-            SelectedDskPreset = null;
-            NotifyDskPresetsChanged();
+            ClearDskPresetsUi();
 
             var safeSlate = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.SafeSlate)?.Source;
             var testBars = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.TestBars)?.Source;
@@ -1328,7 +1366,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             UpdateMediaTransportState();
             NotifyDeckManagementStates();
             _logger.Info("Project", "Nuovo progetto pulito inizializzato");
-            SetStatus("Nuovo progetto pronto — sorgenti utente azzerate in sicurezza su SAFE SLATE");
+            SetStatus(LocalizationService.Instance.Get("Main_Status_NewProjectReady"));
         }
         finally
         {
@@ -1363,7 +1401,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             SchemaVersion = 1,
             ProjectName = !string.IsNullOrWhiteSpace(CustomProjectName)
                 ? CustomProjectName
-                : (string.IsNullOrWhiteSpace(projName) ? "Progetto KHvision" : projName),
+                : (string.IsNullOrWhiteSpace(projName) ? LocalizationService.Instance.Get("Common_DefaultProjectName") : projName),
             SavedAtUtc = DateTime.UtcNow,
             OutputPreferences = new ProjectOutputPreferences
             {
@@ -1511,13 +1549,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             await _projectService.SaveAsync(filePath, doc);
             CurrentProjectPath = Path.GetFullPath(filePath);
             IsDirty = false;
-            SetStatus($"Progetto salvato: {ProjectDisplayName} ({doc.Sources.Count} sorgenti utente)");
+            SetStatus(LocalizationService.Instance.Format("Main_Status_ProjectSaved", ProjectDisplayName, doc.Sources.Count));
             return true;
         }
         catch (Exception ex)
         {
             _logger.Error("Project", $"Salvataggio fallito su '{filePath}'", ex);
-            SetStatus($"Errore salvataggio progetto: {ex.Message}", isWarning: true);
+            SetStatus(LocalizationService.Instance.Format("Main_Status_ProjectSaveError", ex.Message), isWarning: true);
             return false;
         }
     }
@@ -1587,16 +1625,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         _suppressDirtyTracking = true;
         try
         {
-            SetStatus($"Caricamento progetto '{Path.GetFileName(filePath)}'...");
+            SetStatus(LocalizationService.Instance.Format("Main_Status_ProjectLoading", Path.GetFileName(filePath)));
 
             // 1. Pulizia deterministica di tutte le sorgenti utente esistenti (zero leak D3D11/FFmpeg/WGC/Camera/BGM)
             _switcherEngine.ClearUserSources();
             RemoveAllUserTiles();
             _audioEngine.ClearBgmTracks();
             ClearBgmTracksUi();
-            DskPresets.Clear();
-            SelectedDskPreset = null;
-            NotifyDskPresetsChanged();
+            ClearDskPresetsUi();
 
             // 2. Preferenze Output (Fade duration + monitor preferito)
             int duration = doc.OutputPreferences.TransitionDurationMs;
@@ -1631,7 +1667,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
                 if (skippedSourceIds is not null && skippedSourceIds.Contains(entryId))
                 {
-                    warnings.Add($"File mancante saltato: '{entry.Name}'");
+                    warnings.Add(LocalizationService.Instance.Format("Main_Warn_MissingSkipped", entry.Name));
                     continue;
                 }
 
@@ -1653,7 +1689,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                         {
                             string orig = entry.AbsolutePath ?? entry.RelativePath ?? entry.Name;
                             missingFinal.Add(new MissingMediaItem(entryId, entry.Name, ProjectSourceKind.Image, orig, entry.RelativePath));
-                            warnings.Add($"Immagine non trovata: '{entry.Name}'");
+                            warnings.Add(LocalizationService.Instance.Format("Main_Warn_ImageNotFound", entry.Name));
                             continue;
                         }
 
@@ -1674,7 +1710,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                         }
                         else
                         {
-                            warnings.Add($"Immagine '{entry.Name}': {res.ErrorMessage}");
+                            warnings.Add(LocalizationService.Instance.Format("Main_Warn_ImageError", entry.Name, res.ErrorMessage ?? string.Empty));
                         }
 
                         break;
@@ -1696,7 +1732,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                         {
                             string orig = entry.AbsolutePath ?? entry.RelativePath ?? entry.Name;
                             missingFinal.Add(new MissingMediaItem(entryId, entry.Name, ProjectSourceKind.Video, orig, entry.RelativePath));
-                            warnings.Add($"Video non trovato: '{entry.Name}'");
+                            warnings.Add(LocalizationService.Instance.Format("Main_Warn_VideoNotFound", entry.Name));
                             continue;
                         }
 
@@ -1724,7 +1760,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                         }
                         else
                         {
-                            warnings.Add($"Video '{entry.Name}': {res.ErrorMessage}");
+                            warnings.Add(LocalizationService.Instance.Format("Main_Warn_VideoError", entry.Name, res.ErrorMessage ?? string.Empty));
                         }
 
                         break;
@@ -1739,7 +1775,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                             res = _switcherEngine.AddWindowCaptureSource(winMatch, nextSlot, entry.CaptureCursor, entry.Name, entryId);
                             if (!res.Success)
                             {
-                                warnings.Add($"Finestra '{entry.Name}' non catturabile: caricata come OFFLINE");
+                                warnings.Add(LocalizationService.Instance.Format("Main_Warn_WindowUncapturable", entry.Name));
                                 res = _switcherEngine.AddOfflineWindowCapturePlaceholder(
                                     entry.WindowProcessName ?? string.Empty,
                                     entry.WindowTitle ?? entry.Name,
@@ -1751,7 +1787,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                         }
                         else
                         {
-                            warnings.Add($"Finestra non ancora aperta ('{entry.Name}'): slot pronto in stato OFFLINE");
+                            warnings.Add(LocalizationService.Instance.Format("Main_Warn_WindowNotOpen", entry.Name));
                             res = _switcherEngine.AddOfflineWindowCapturePlaceholder(
                                 entry.WindowProcessName ?? string.Empty,
                                 entry.WindowTitle ?? entry.Name,
@@ -1795,7 +1831,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                                 audioCaptures is not null &&
                                 !audioCaptures.Any(a => string.Equals(a.Id, audioId, StringComparison.OrdinalIgnoreCase)))
                             {
-                                warnings.Add($"Audio ingresso camera '{entry.Name}' non trovato: disabilitato");
+                                warnings.Add(LocalizationService.Instance.Format("Main_Warn_CameraAudioNotFound", entry.Name));
                                 audioId = null;
                             }
 
@@ -1810,7 +1846,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
                             if (!res.Success)
                             {
-                                warnings.Add($"Telecamera '{entry.Name}' occupata o non avviabile: caricata come OFFLINE");
+                                warnings.Add(LocalizationService.Instance.Format("Main_Warn_CameraBusy", entry.Name));
                                 res = _switcherEngine.AddOfflineCameraPlaceholder(
                                     entry.CameraDeviceId ?? camMatch.DeviceId,
                                     entry.CameraDisplayName ?? camMatch.DisplayName,
@@ -1824,7 +1860,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                         }
                         else
                         {
-                            warnings.Add($"Telecamera non collegata ('{entry.CameraDisplayName ?? entry.Name}'): slot pronto in stato OFFLINE");
+                            warnings.Add(LocalizationService.Instance.Format("Main_Warn_CameraNotConnected", entry.CameraDisplayName ?? entry.Name));
                             res = _switcherEngine.AddOfflineCameraPlaceholder(
                                 entry.CameraDeviceId ?? string.Empty,
                                 entry.CameraDisplayName ?? entry.Name,
@@ -1863,7 +1899,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 string bgmId = string.IsNullOrWhiteSpace(bgm.Id) ? Guid.NewGuid().ToString("N") : bgm.Id;
                 if (skippedSourceIds is not null && skippedSourceIds.Contains(bgmId))
                 {
-                    warnings.Add($"Audio mancante saltato: '{bgm.Name}'");
+                    warnings.Add(LocalizationService.Instance.Format("Main_Warn_AudioSkipped", bgm.Name));
                     continue;
                 }
 
@@ -1875,7 +1911,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 {
                     string orig = bgm.AbsolutePath ?? bgm.RelativePath ?? bgm.Name;
                     missingFinal.Add(new MissingMediaItem(bgmId, bgm.Name, ProjectSourceKind.Audio, orig, bgm.RelativePath));
-                    warnings.Add($"File audio non trovato: '{bgm.Name}'");
+                    warnings.Add(LocalizationService.Instance.Format("Main_Warn_AudioNotFound", bgm.Name));
                     continue;
                 }
 
@@ -1892,7 +1928,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 }
                 else
                 {
-                    warnings.Add($"Audio '{bgm.Name}': {bgmErr ?? "errore apertura"}");
+                    warnings.Add(LocalizationService.Instance.Format(
+                        "Main_Warn_AudioOpenError",
+                        bgm.Name,
+                        bgmErr ?? LocalizationService.Instance.Get("Main_Warn_OpenErrorShort")));
                 }
             }
 
@@ -1950,6 +1989,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             CustomProjectName = !string.IsNullOrWhiteSpace(doc.ProjectName) &&
                                 !string.Equals(doc.ProjectName, "Nuovo Progetto", StringComparison.OrdinalIgnoreCase) &&
                                 !string.Equals(doc.ProjectName, "Progetto KHvision", StringComparison.OrdinalIgnoreCase) &&
+                                !string.Equals(doc.ProjectName, "Progetto KH-Vision", StringComparison.OrdinalIgnoreCase) &&
+                                !string.Equals(doc.ProjectName, "KH-Vision Project", StringComparison.OrdinalIgnoreCase) &&
                                 !string.Equals(doc.ProjectName, loadedStem, StringComparison.OrdinalIgnoreCase)
                 ? doc.ProjectName.Trim()
                 : null;
@@ -1964,8 +2005,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             }
 
             string loadedSummary = warnings.Count > 0
-                ? $"Progetto '{ProjectDisplayName}' caricato ({warnings.Count} avvisi: {warnings[0]})"
-                : $"Progetto '{ProjectDisplayName}' caricato ({doc.Sources.Count} sorgenti utente)";
+                ? LocalizationService.Instance.Format("Main_Status_ProjectLoadedWarnings", ProjectDisplayName, warnings.Count, warnings[0])
+                : LocalizationService.Instance.Format("Main_Status_ProjectLoaded", ProjectDisplayName, doc.Sources.Count);
             SetStatus(loadedSummary, isWarning: warnings.Count > 0);
         }
         finally
@@ -2034,7 +2075,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             MonitorInfo? stillPresent = FindMatchingMonitor(AvailableMonitors, _activeLiveMonitor);
             if (stillPresent is null)
             {
-                HandleLiveMonitorDisconnected(_activeLiveMonitor, "Monitor HDMI scollegato — in attesa di riconnessione...");
+                HandleLiveMonitorDisconnected(_activeLiveMonitor, LocalizationService.Instance.Get("Main_Status_HdmiDisconnected"));
                 watchdogHandledStatus = true;
             }
             else
@@ -2053,7 +2094,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 if (IsStageMonitorLive && _activeStageMonitor is not null && AreSamePhysicalMonitor(reconnected, _activeStageMonitor))
                 {
                     _logger.Warn("Watchdog", $"Monitor HDMI riconnesso ({reconnected.DeviceName}) ma occupato da PALCO — ripristino manuale richiesto");
-                    SetStatus($"Monitor HDMI riconnesso su Display {reconnected.Index}, ma è in uso da PALCO", isWarning: true);
+                    SetStatus(LocalizationService.Instance.Format("Main_Status_HdmiReconnectedConflict", reconnected.Index), isWarning: true);
                     watchdogHandledStatus = true;
                 }
                 else
@@ -2077,7 +2118,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                     SetOutputLiveWithoutEvent(true);
                     OutputLiveStateChanged?.Invoke(true, reconnected);
                     _logger.Info("Watchdog", $"Monitor HDMI riconnesso ({reconnected.DeviceName} {reconnected.ResolutionText}) — Output LIVE ripristinato automaticamente");
-                    SetStatus($"Monitor HDMI riconnesso — Output LIVE ripristinato su Display {reconnected.Index} ({reconnected.ResolutionText})");
+                    SetStatus(LocalizationService.Instance.Format("Main_Status_HdmiReconnected", reconnected.Index, reconnected.ResolutionText));
                     watchdogHandledStatus = true;
                 }
             }
@@ -2089,7 +2130,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             MonitorInfo? stageStillPresent = FindMatchingMonitor(AvailableMonitors, _activeStageMonitor);
             if (stageStillPresent is null)
             {
-                HandleStageMonitorDisconnected(_activeStageMonitor, "Monitor PALCO scollegato — in attesa di riconnessione...");
+                HandleStageMonitorDisconnected(_activeStageMonitor, LocalizationService.Instance.Get("Main_Status_StageDisconnected"));
                 watchdogHandledStatus = true;
             }
             else
@@ -2115,7 +2156,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 if (IsOutputLive && _activeLiveMonitor is not null && AreSamePhysicalMonitor(stageReconnected, _activeLiveMonitor))
                 {
                     _logger.Warn("Watchdog", $"Monitor PALCO riconnesso ({stageReconnected.DeviceName}) ma occupato da OUTPUT LIVE");
-                    SetStatus($"Monitor PALCO riconnesso su Display {stageReconnected.Index}, ma occupato da OUTPUT LIVE", isWarning: true);
+                    SetStatus(LocalizationService.Instance.Format("Main_Status_StageReconnectedConflict", stageReconnected.Index), isWarning: true);
                     watchdogHandledStatus = true;
                 }
                 else
@@ -2128,7 +2169,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                     _logger.Info("Watchdog", $"Monitor PALCO riconnesso ({stageReconnected.DeviceName} {stageReconnected.ResolutionText}) — ripristinato automaticamente");
                     if (!watchdogHandledStatus)
                     {
-                        SetStatus($"Monitor PALCO riconnesso — ripristinato su Display {stageReconnected.Index} ({stageReconnected.ResolutionText})");
+                        SetStatus(LocalizationService.Instance.Format("Main_Status_StageReconnected", stageReconnected.Index, stageReconnected.ResolutionText));
                         watchdogHandledStatus = true;
                     }
                 }
@@ -2142,7 +2183,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         if (announceStatus)
         {
-            SetStatus($"Monitor aggiornati: {AvailableMonitors.Count} display rilevati");
+            SetStatus(LocalizationService.Instance.Format("Main_Status_MonitorsRefreshed", AvailableMonitors.Count));
         }
     }
 
@@ -2153,7 +2194,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         IsOutputWaitingReconnect = false;
         SetOutputLiveWithoutEvent(false);
         _logger.Info("Output", "Output LIVE interrotto tramite Shift+ESC");
-        SetStatus("Output LIVE interrotto tramite Shift+ESC");
+        SetStatus(LocalizationService.Instance.Get("Main_Status_OutputStoppedEsc"));
     }
 
     public void NotifyOutputClosedExternally()
@@ -2164,7 +2205,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             SetOutputLiveWithoutEvent(false);
             if (!IsOutputWaitingReconnect)
             {
-                SetStatus("Output LIVE disattivato");
+                SetStatus(LocalizationService.Instance.Get("Main_Status_OutputStopped"));
             }
         }
     }
@@ -2176,7 +2217,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         IsStageMonitorWaitingReconnect = false;
         SetStageMonitorLiveWithoutEvent(false);
         _logger.Info("StageMonitor", "Monitor di Palco chiuso tramite Shift+ESC");
-        SetStatus("Monitor di Palco disattivato tramite Shift+ESC");
+        SetStatus(LocalizationService.Instance.Get("Main_Status_StageStoppedEsc"));
     }
 
     public void NotifyStageMonitorClosedExternally()
@@ -2187,7 +2228,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             SetStageMonitorLiveWithoutEvent(false);
             if (!IsStageMonitorWaitingReconnect)
             {
-                SetStatus("Monitor di Palco disattivato");
+                SetStatus(LocalizationService.Instance.Get("Main_Status_StageStopped"));
             }
         }
     }
@@ -2219,7 +2260,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — salvataggio preset DSK bloccato", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_DskPresetSave"), isWarning: true);
             return;
         }
 
@@ -2239,7 +2280,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         NotifyDskPresetsChanged();
         MarkDirty();
-        SetStatus($"Preset DSK salvato: '{vm.DisplayTitle}'");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_DskPresetSaved", vm.DisplayTitle));
     }
 
     [RelayCommand]
@@ -2247,7 +2288,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — aggiornamento preset DSK bloccato", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_DskPresetUpdate"), isWarning: true);
             return;
         }
 
@@ -2261,7 +2302,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             isImported: SelectedDskPreset.IsImportedFromKhTimer);
         SelectedDskPreset.UpdateFrom(updated);
         MarkDirty();
-        SetStatus($"Preset DSK aggiornato: '{SelectedDskPreset.DisplayTitle}'");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_DskPresetUpdated", SelectedDskPreset.DisplayTitle));
     }
 
     [RelayCommand]
@@ -2269,7 +2310,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — eliminazione preset DSK bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_DskPresetDelete"), isWarning: true);
             return;
         }
 
@@ -2278,9 +2319,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             return;
         }
 
-        string title = SelectedDskPreset.DisplayTitle;
-        int idx = DskPresets.IndexOf(SelectedDskPreset);
-        DskPresets.Remove(SelectedDskPreset);
+        DskPresetViewModel removed = SelectedDskPreset;
+        string title = removed.DisplayTitle;
+        int idx = DskPresets.IndexOf(removed);
+        DskPresets.Remove(removed);
+        removed.Dispose();
 
         _suppressDskPresetSelection = true;
         try
@@ -2296,7 +2339,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         NotifyDskPresetsChanged();
         MarkDirty();
-        SetStatus($"Preset DSK eliminato: '{title}'");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_DskPresetDeleted", title));
     }
 
     [RelayCommand]
@@ -2304,21 +2347,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — importazione da KH Timer bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_KhTimerImport"), isWarning: true);
             return;
         }
 
         KhTimerProgramSnapshot program = _khTimerConnector.CurrentProgram;
         if (program.Parts.Count == 0)
         {
-            SetStatus("Nessun programma KH Timer caricato (/api/program)", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("Main_Status_KhTimerNoProgram"), isWarning: true);
             return;
         }
 
         List<DskPresetItem> candidates = BuildDskPresetsFromKhTimerProgram(program);
         if (candidates.Count == 0)
         {
-            SetStatus("Il programma KH Timer non contiene parti valide da importare come preset DSK", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("Main_Status_KhTimerNoValidParts"), isWarning: true);
             return;
         }
 
@@ -2390,19 +2433,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         if (replaceExisting)
         {
-            SetStatus($"KH Timer -> DSK: {added} nuovi aggiunti, {updated} preset aggiornati");
+            SetStatus(LocalizationService.Instance.Format("Main_Status_KhTimerImportAddedUpdated", added, updated));
         }
         else if (added > 0 && skipped > 0)
         {
-            SetStatus($"KH Timer -> DSK: importati {added} nuovi preset ({skipped} già presenti saltati)");
+            SetStatus(LocalizationService.Instance.Format("Main_Status_KhTimerImportAddedSkipped", added, skipped));
         }
         else if (added > 0)
         {
-            SetStatus($"KH Timer -> DSK: importati {added} preset dalla scaletta del programma");
+            SetStatus(LocalizationService.Instance.Format("Main_Status_KhTimerImportAdded", added));
         }
         else
         {
-            SetStatus($"KH Timer -> DSK: nessuna nuova voce ({skipped} preset già presenti)");
+            SetStatus(LocalizationService.Instance.Format("Main_Status_KhTimerImportNone", skipped));
         }
     }
 
@@ -2413,14 +2456,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         string label = DskActiveKind switch
         {
             DskOverlayKind.EventLogo => DskLogoUseOfficialBrand
-                ? "Logo KHvision"
-                : (!string.IsNullOrWhiteSpace(DskLogoImagePath) ? Path.GetFileNameWithoutExtension(DskLogoImagePath) : "Logo Evento"),
+                ? LocalizationService.Instance.Get("Main_Dsk_OfficialBrandShort")
+                : (!string.IsNullOrWhiteSpace(DskLogoImagePath)
+                    ? Path.GetFileNameWithoutExtension(DskLogoImagePath)
+                    : LocalizationService.Instance.Get("Main_Dsk_EventLogo")),
             DskOverlayKind.NoticeBanner => !string.IsNullOrWhiteSpace(title)
                 ? title
-                : (!string.IsNullOrWhiteSpace(subtitle) ? TruncateLabel(subtitle, 36) : "Avviso Sala"),
+                : (!string.IsNullOrWhiteSpace(subtitle)
+                    ? TruncateLabel(subtitle, 36)
+                    : LocalizationService.Instance.Get("Main_Dsk_NoticeBanner")),
             _ => !string.IsNullOrWhiteSpace(title)
                 ? title
-                : (!string.IsNullOrWhiteSpace(subtitle) ? TruncateLabel(subtitle, 36) : $"Preset DSK {DskPresets.Count + 1}")
+                : (!string.IsNullOrWhiteSpace(subtitle)
+                    ? TruncateLabel(subtitle, 36)
+                    : LocalizationService.Instance.Format("Main_Dsk_PresetFallbackName", DskPresets.Count + 1))
         };
 
         return new DskPresetItem
@@ -2489,8 +2538,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             NotifyManualConsoleOverride();
         }
         SetStatus(IsDskOnAir
-            ? $"Preset DSK applicato LIVE: '{preset.Label}'"
-            : $"Preset DSK caricato: '{preset.Label}' (pronto per DSK ON AIR)");
+            ? LocalizationService.Instance.Format("Main_Status_DskPresetAppliedLive", preset.Label)
+            : LocalizationService.Instance.Format("Main_Status_DskPresetLoaded", preset.Label));
     }
 
     private DskPresetViewModel? FindMatchingDskPreset(DskPresetItem candidate)
@@ -2525,7 +2574,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             if (part.IsSong && !string.IsNullOrWhiteSpace(part.SongNumber))
             {
                 string songNum = part.SongNumber.Trim();
-                title = $"Cantico {songNum}";
+                title = LocalizationService.Instance.Format("KhTimer_Mode_SongTitle", songNum);
 
                 if (!string.IsNullOrWhiteSpace(cleanedName) &&
                     !string.Equals(cleanedName, title, StringComparison.OrdinalIgnoreCase))
@@ -2608,7 +2657,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — rinomina sorgenti bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_SourceRename"), isWarning: true);
             return;
         }
 
@@ -2625,7 +2674,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — rinomina sorgenti bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_SourceRename"), isWarning: true);
             return;
         }
 
@@ -2672,7 +2721,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         UpdateMediaTransportState();
         MarkDirty();
         RebuildPipSourceOptions();
-        SetStatus($"Sorgente rinominata in '{trimmed}'");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_SourceRenamed", trimmed));
     }
 
     [RelayCommand]
@@ -2680,7 +2729,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — riordino sorgenti bloccato", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_SourceReorder"), isWarning: true);
             return;
         }
 
@@ -2696,7 +2745,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         NotifyDeckManagementStates();
         RebuildPipSourceOptions();
         MarkDirty();
-        SetStatus($"Sorgente '{Sources[idx - 1].Name}' spostata allo slot {Sources[idx - 1].SlotIndexLabel}");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_SourceMoved", Sources[idx - 1].Name, Sources[idx - 1].SlotIndexLabel));
     }
 
     [RelayCommand]
@@ -2704,7 +2753,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — riordino sorgenti bloccato", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_SourceReorder"), isWarning: true);
             return;
         }
 
@@ -2719,7 +2768,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         NotifyDeckManagementStates();
         RebuildPipSourceOptions();
         MarkDirty();
-        SetStatus($"Sorgente '{Sources[idx + 1].Name}' spostata allo slot {Sources[idx + 1].SlotIndexLabel}");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_SourceMoved", Sources[idx + 1].Name, Sources[idx + 1].SlotIndexLabel));
     }
 
     [RelayCommand]
@@ -2788,7 +2837,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — rigenerazione PIN Web-Remote bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_WebRemotePin"), isWarning: true);
             return;
         }
 
@@ -2798,14 +2847,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         }
 
         _webRemoteServer.RegeneratePin();
-        SetStatus("PIN e QR Code Web-Remote rigenerati (sessioni precedenti revocate)");
+        SetStatus(LocalizationService.Instance.Get("Main_Status_WebRemotePinRegenerated"));
     }
 
     public async Task SetWebRemoteEnabledAsync(bool enabled)
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — accensione/spegnimento Web-Remote bloccati", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_WebRemotePower"), isWarning: true);
             return;
         }
 
@@ -2833,18 +2882,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                     WebRemoteEnabled = false;
                     SaveAppSettingsSilently("WebRemote.StartFailed");
                     SetStatus(
-                        $"Web-Remote non avviato: {_webRemoteServer.Status.ErrorMessage ?? "errore di rete"}",
+                        LocalizationService.Instance.Format(
+                            "Main_Status_WebRemoteStartFailed",
+                            _webRemoteServer.Status.ErrorMessage ?? LocalizationService.Instance.Get("Main_Status_NetworkError")),
                         isWarning: true);
                 }
                 else
                 {
-                    SetStatus($"Web-Remote & Tally ATTIVO su {_webRemoteServer.Status.ListenUrl}");
+                    SetStatus(LocalizationService.Instance.Format("Main_Status_WebRemoteStarted", _webRemoteServer.Status.ListenUrl));
                 }
             }
             else
             {
                 await _webRemoteServer.StopAsync();
-                SetStatus("Web-Remote & Tally arrestato");
+                SetStatus(LocalizationService.Instance.Get("Main_Status_WebRemoteStopped"));
             }
         }
         finally
@@ -2858,13 +2909,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — modifica porta Web-Remote bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_WebRemotePort"), isWarning: true);
             return;
         }
 
         if (IsWebRemoteRunning)
         {
-            SetStatus("Disattiva prima il server Web-Remote per cambiare porta", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("Main_Status_WebRemoteStopToChangePort"), isWarning: true);
             return;
         }
 
@@ -2882,7 +2933,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — modifica permessi comandi remoti bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_WebRemoteCommands"), isWarning: true);
             return;
         }
 
@@ -2892,15 +2943,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         PushWebRemoteSnapshot();
         NotifyWebRemoteComputedProperties();
         SetStatus(allow
-            ? "Web-Remote: Comandi Regia ABILITATI"
-            : "Web-Remote: Modalità Solo Tally Light (sola lettura)");
+            ? LocalizationService.Instance.Get("Main_Status_WebRemoteCommandsOn")
+            : LocalizationService.Instance.Get("Main_Status_WebRemoteCommandsOff"));
     }
 
     public void SetWebRemoteIncludePipInTally(bool include)
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — modifica impostazioni Tally bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_WebRemoteTally"), isWarning: true);
             return;
         }
 
@@ -3080,7 +3131,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
             case "pgm_mute":
                 ProgramAudioStrip.IsMuted = !ProgramAudioStrip.IsMuted;
-                SetStatus(ProgramAudioStrip.IsMuted ? "PGM Audio MUTO (Web-Remote)" : "PGM Audio ATTIVO (Web-Remote)");
+                SetStatus(ProgramAudioStrip.IsMuted
+                    ? LocalizationService.Instance.Get("Main_Status_WebRemotePgmMuted")
+                    : LocalizationService.Instance.Get("Main_Status_WebRemotePgmUnmuted"));
                 _logger.Info("WebRemote", $"Comando remoto: PGM MUTE -> {(ProgramAudioStrip.IsMuted ? "ON" : "OFF")}");
                 break;
         }
@@ -3161,7 +3214,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             HasCueSheet: cuesSnapshot.HasSheet,
             CueEngineState: cuesSnapshot.EngineState,
             CuesVersion: _webRemoteCuesVersion,
-            Cues: cuesSnapshot);
+            Cues: cuesSnapshot,
+            UiLanguage: LocalizationService.Instance.CurrentLanguage);
 
         if (!force && _lastWebRemoteSnapshot is not null && AreSnapshotsSemanticallyEqual(_lastWebRemoteSnapshot, candidate))
         {
@@ -3253,12 +3307,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (_disposed)
         {
-            return new WebRemoteCueActionResult(Ok: false, Executed: false, Message: "Applicazione in chiusura.");
+            return new WebRemoteCueActionResult(Ok: false, Executed: false, Message: LocalizationService.Instance.Get("WebRemote_Err_AppClosing"));
         }
 
         if (!_appSettings.WebRemote.AllowRemoteCommands)
         {
-            return new WebRemoteCueActionResult(Ok: false, Executed: false, BlockReason: "ReadOnly", Message: "Modalità sola lettura.");
+            return new WebRemoteCueActionResult(Ok: false, Executed: false, BlockReason: "ReadOnly", Message: LocalizationService.Instance.Get("WebRemote_Err_ReadOnly"));
         }
 
         CueGoResult result = await CueDock.ExecuteRemoteGoAsync(ct).ConfigureAwait(false);
@@ -3296,12 +3350,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (_disposed)
         {
-            return Task.FromResult(new WebRemoteCueActionResult(Ok: false, Executed: false, Message: "Applicazione in chiusura."));
+            return Task.FromResult(new WebRemoteCueActionResult(Ok: false, Executed: false, Message: LocalizationService.Instance.Get("WebRemote_Err_AppClosing")));
         }
 
         if (!_appSettings.WebRemote.AllowRemoteCommands)
         {
-            return Task.FromResult(new WebRemoteCueActionResult(Ok: false, Executed: false, BlockReason: "ReadOnly", Message: "Modalità sola lettura."));
+            return Task.FromResult(new WebRemoteCueActionResult(Ok: false, Executed: false, BlockReason: "ReadOnly", Message: LocalizationService.Instance.Get("WebRemote_Err_ReadOnly")));
         }
 
         CueRuntimeSnapshot snap = CueDock.ExecuteRemoteToggleAutoFollowHold();
@@ -3312,8 +3366,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             if (_disposed) return;
             SetStatus(
                 snap.IsAutoFollowHeld
-                    ? "Auto-Follow in HOLD (Web-Remote)"
-                    : "Auto-Follow ripreso (Web-Remote)",
+                    ? LocalizationService.Instance.Get("Main_Status_WebRemoteAutoFollowHeld")
+                    : LocalizationService.Instance.Get("Main_Status_WebRemoteAutoFollowResumed"),
                 isWarning: snap.IsAutoFollowHeld);
             PushWebRemoteSnapshot(force: true);
         }, DispatcherPriority.Normal);
@@ -3322,7 +3376,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             Ok: true,
             Executed: true,
             IsAutoFollowHeld: snap.IsAutoFollowHeld,
-            Message: snap.IsAutoFollowHeld ? "Auto-Follow in HOLD" : "Auto-Follow attivo"));
+            Message: snap.IsAutoFollowHeld
+                ? LocalizationService.Instance.Get("WebRemote_Cue_AutoFollowHeld")
+                : LocalizationService.Instance.Get("WebRemote_Cue_AutoFollowActive")));
     }
 
     private static bool AreSnapshotsSemanticallyEqual(WebRemoteStateSnapshot a, WebRemoteStateSnapshot b)
@@ -3334,6 +3390,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             a.IncludePipInTally != b.IncludePipInTally ||
             a.IsDskOnAir != b.IsDskOnAir ||
             a.IsFtbActive != b.IsFtbActive ||
+            !string.Equals(a.UiLanguage, b.UiLanguage, StringComparison.Ordinal) ||
             a.IsSafeLockActive != b.IsSafeLockActive ||
             a.AllowRemoteCommands != b.AllowRemoteCommands ||
             a.PgmMuted != b.PgmMuted ||
@@ -3365,7 +3422,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — sblocca la regia (Ctrl+L) per aprire IMPOSTAZIONI", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_OpenSettings"), isWarning: true);
             return;
         }
 
@@ -3403,7 +3460,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         IsCheckingUpdates = true;
         if (isManual)
         {
-            UpdateLastCheckSummary = "Verifica aggiornamenti in corso...";
+            UpdateLastCheckSummary = LocalizationService.Instance.Get("Update_Summary_Checking");
         }
 
         try
@@ -3428,7 +3485,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         {
             if (isManual && !_disposed)
             {
-                UpdateLastCheckSummary = "Verifica aggiornamenti annullata.";
+                UpdateLastCheckSummary = LocalizationService.Instance.Get("Update_Summary_Canceled");
             }
             return null;
         }
@@ -3437,7 +3494,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             _logger.Warn("Updates", $"Errore durante il controllo aggiornamenti: {ex.Message}");
             if (isManual && !_disposed)
             {
-                UpdateLastCheckSummary = $"Ultimo controllo ({DateTime.Now:HH:mm}): controllo non riuscito.";
+                UpdateLastCheckSummary = LocalizationService.Instance.Format("Update_Summary_FailedAt", DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture));
             }
             return null;
         }
@@ -3505,9 +3562,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         if (!result.Succeeded)
         {
             string reason = string.IsNullOrWhiteSpace(result.ErrorMessage)
-                ? "controllo non riuscito (offline o timeout)"
+                ? LocalizationService.Instance.Get("Update_Summary_OfflineOrTimeout")
                 : result.ErrorMessage;
-            UpdateLastCheckSummary = $"Ultimo controllo: {timeStamp} · {reason}";
+            UpdateLastCheckSummary = LocalizationService.Instance.Format("Update_Summary_FailedDetail", timeStamp, reason);
             return;
         }
 
@@ -3523,21 +3580,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         if (result.IsMandatoryUpdate)
         {
-            UpdateLastCheckSummary = $"Ultimo controllo: {timeStamp} · Aggiornamento obbligatorio richiesto (v{result.TargetVersion})";
+            UpdateLastCheckSummary = LocalizationService.Instance.Format("Update_Summary_Mandatory", timeStamp, result.TargetVersion ?? string.Empty);
         }
         else if (result.IsUpdateAvailable)
         {
             string channelLabel = string.Equals(result.TargetChannel, "beta", StringComparison.OrdinalIgnoreCase)
-                ? "Beta"
-                : "Stabile";
-            UpdateLastCheckSummary = $"Ultimo controllo: {timeStamp} · Nuova versione {channelLabel} disponibile (v{result.TargetVersion})";
+                ? LocalizationService.Instance.Get("Update_Summary_ChannelBeta")
+                : LocalizationService.Instance.Get("Update_Summary_ChannelStable");
+            UpdateLastCheckSummary = LocalizationService.Instance.Format("Update_Summary_NewAvailable", timeStamp, channelLabel, result.TargetVersion ?? string.Empty);
         }
         else
         {
-            UpdateLastCheckSummary = $"Ultimo controllo: {timeStamp} · KHvision è aggiornato ({AppVersionBadge})";
+            UpdateLastCheckSummary = LocalizationService.Instance.Format("Update_Summary_UpToDate", timeStamp, AppVersionBadge);
             if (isManual)
             {
-                SetStatus($"KHvision è già aggiornato ({AppVersionBadge})");
+                SetStatus(LocalizationService.Instance.Format("Main_Status_UpToDate", AppVersionBadge));
             }
         }
     }
@@ -3559,7 +3616,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — sblocca la regia (Ctrl+L) per aprire Impostazioni Audio", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_OpenAudioSettings"), isWarning: true);
             return;
         }
 
@@ -3571,7 +3628,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — sblocca la regia (Ctrl+L) per aprire Impostazioni Video", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_OpenVideoSettings"), isWarning: true);
             return;
         }
 
@@ -3583,7 +3640,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — rinomina progetto bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_ProjectRename"), isWarning: true);
             return;
         }
 
@@ -3600,7 +3657,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         CustomProjectName = trimmed;
         MarkDirty();
-        SetStatus($"Progetto rinominato: {trimmed}");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_ProjectRenamed", trimmed));
     }
 
     [RelayCommand]
@@ -3654,8 +3711,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         NotifyManualConsoleOverride();
         _logger.Info("DSK", $"DSK {(IsDskOnAir ? "ON AIR" : "OFF")} (Kind={DskActiveKind}, Fade={DskFadeDurationMs}ms)");
         SetStatus(IsDskOnAir
-            ? $"DSK ON AIR ({DskActiveKind}, fade {DskFadeDurationMs}ms) — indipendente da CUT/FADE"
-            : "DSK disattivato (fade out)");
+            ? LocalizationService.Instance.Format("Main_Status_DskOnAir", DskActiveKind, DskFadeDurationMs)
+            : LocalizationService.Instance.Get("Main_Status_DskOff"));
     }
 
     // =========================================================================
@@ -3676,11 +3733,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         if (IsPipOnAir != wasOnAir)
         {
             NotifyManualConsoleOverride();
-            string srcLabel = SelectedPipSourceOption?.DisplayLabel ?? "Sorgente";
+            string srcLabel = SelectedPipSourceOption?.DisplayLabel ?? LocalizationService.Instance.Get("Common_Source");
             _logger.Info("PiP", $"PiP {(IsPipOnAir ? "ON AIR" : "OFF")} ({srcLabel}, Scale={Math.Round(PipScalePercent):0}%, Fade={PipFadeDurationMs}ms)");
             SetStatus(IsPipOnAir
-                ? $"PiP / LIS ON AIR ({srcLabel}, fade {PipFadeDurationMs}ms) — stabile sotto CUT/FADE"
-                : "PiP / LIS disattivato (fade out)");
+                ? LocalizationService.Instance.Format("Main_Status_PipOnAir", srcLabel, PipFadeDurationMs)
+                : LocalizationService.Instance.Get("Main_Status_PipOff"));
         }
     }
 
@@ -3689,7 +3746,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — modifica posizione PiP bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_PipPosition"), isWarning: true);
             return;
         }
 
@@ -3714,7 +3771,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — modifica ritaglio PiP bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_PipCrop"), isWarning: true);
             return;
         }
 
@@ -3739,7 +3796,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 }
 
                 PushPipConfigToEngine(markDirty: true);
-                SetStatus("Ritaglio PiP 1:1 (Quadrato) applicato");
+                SetStatus(LocalizationService.Instance.Get("Main_Status_PipCropSquare"));
                 return;
 
             default:
@@ -3753,14 +3810,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — modifica preset PiP/LIS bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_PipPreset"), isWarning: true);
             return;
         }
 
         PipConfig lis = PipConfig.CreateLisVerticalPreset(SelectedPipSourceOption?.SourceId);
         ApplyPipConfigToUi(lis);
         PushPipConfigToEngine(markDirty: true);
-        SetStatus("Preset LIS Verticale applicato (Crop SX/DX 25%, Basso DX, Scala 26%, Bordo 2px)");
+        SetStatus(LocalizationService.Instance.Get("Main_Status_PipLisPreset"));
     }
 
     [RelayCommand]
@@ -3768,7 +3825,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — modifica crop PiP bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_PipCrop"), isWarning: true);
             return;
         }
 
@@ -3786,7 +3843,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         }
 
         PushPipConfigToEngine(markDirty: true);
-        SetStatus("Crop PiP azzerato (0%)");
+        SetStatus(LocalizationService.Instance.Get("Main_Status_PipCropReset"));
     }
 
     [RelayCommand]
@@ -3794,7 +3851,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — modifica bordo PiP bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_PipBorder"), isWarning: true);
             return;
         }
 
@@ -3814,7 +3871,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — modifica durata fade PiP bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_PipFade"), isWarning: true);
             return;
         }
 
@@ -3975,7 +4032,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 MarkDirty();
             }
 
-            SetStatus($"Durata dissolvenza DSK impostata a {ms}ms");
+            SetStatus(LocalizationService.Instance.Format("Main_Status_DskFadeSet", ms));
         }
     }
 
@@ -4034,7 +4091,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         DskLogoImagePath = null;
         _switcherEngine.SetDskLogoImage(null, out _);
         PushDskStateToEngine(markDirty: true);
-        SetStatus("DSK Logo Evento impostato sul logo ufficiale KH Vision");
+        SetStatus(LocalizationService.Instance.Get("Main_Status_DskOfficialLogoSet"));
     }
 
     [RelayCommand]
@@ -4044,21 +4101,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         DskLogoImagePath = null;
         _switcherEngine.SetDskLogoImage(null, out _);
         PushDskStateToEngine(markDirty: true);
-        SetStatus("Logo Evento DSK rimosso");
+        SetStatus(LocalizationService.Instance.Get("Main_Status_DskLogoRemoved"));
     }
 
     public void SetDskLogoFromFile(string filePath)
     {
         if (!_switcherEngine.SetDskLogoImage(filePath, out string? error))
         {
-            SetStatus(error ?? "Impossibile caricare il logo DSK selezionato", isWarning: true);
+            SetStatus(error ?? LocalizationService.Instance.Get("Main_Status_DskLogoLoadError"), isWarning: true);
             return;
         }
 
         DskLogoUseOfficialBrand = false;
         DskLogoImagePath = filePath;
         PushDskStateToEngine(markDirty: true);
-        SetStatus($"Logo Evento DSK caricato: {Path.GetFileName(filePath)}");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_DskLogoLoaded", Path.GetFileName(filePath)));
     }
 
     public void ApplyGraphicsSettings(int dskFadeDurationMs, int pipFadeDurationMs, int pipBorderThicknessPx)
@@ -4104,7 +4161,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per modificare le impostazioni", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_EditSettings"), isWarning: true);
             return false;
         }
 
@@ -4117,6 +4174,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         }
         _appSettings = normalized;
         _settingsService.EnqueueSave(normalized);
+        LocalizationService.Instance.SetLanguage(normalized.UiLanguage);
         OnPropertyChanged(nameof(CheckUpdatesOnStartup));
         OnPropertyChanged(nameof(IncludeBetaUpdates));
 
@@ -4197,7 +4255,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             else if (IsOutputLive && _activeLiveMonitor is not null && AreSamePhysicalMonitor(nextStage, _activeLiveMonitor))
             {
                 SetStatus(
-                    $"Conflitto monitor: OUTPUT LIVE è attivo su Display {nextStage.Index} — Monitor PALCO mantenuto sul display corrente",
+                    LocalizationService.Instance.Format("Main_Status_StageConflictKept", nextStage.Index),
                     isWarning: true);
             }
             else if (_activeStageMonitor is null || !AreSamePhysicalMonitor(nextStage, _activeStageMonitor))
@@ -4214,10 +4272,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             StringComparison.OrdinalIgnoreCase);
 
         UpdateTelemetryText();
+        string limText = normalized.Audio.LimiterCeilingDb.ToString("0.0", CultureInfo.InvariantCulture);
         SetStatus(
             canvasRestartRequired
-                ? $"Impostazioni salvate ({normalized.Video.TargetFps} Hz, Limiter {normalized.Audio.LimiterCeilingDb:0.0} dBFS) — risoluzione canvas {normalized.Video.CanvasPreset} applicata al riavvio"
-                : $"Impostazioni salvate ({normalized.Video.TargetFps} Hz, Limiter {normalized.Audio.LimiterCeilingDb:0.0} dBFS)");
+                ? LocalizationService.Instance.Format("Main_Status_SettingsSavedRestart", normalized.Video.TargetFps, limText, normalized.Video.CanvasPreset)
+                : LocalizationService.Instance.Format("Main_Status_SettingsSaved", normalized.Video.TargetFps, limText));
 
         return canvasRestartRequired;
     }
@@ -4229,7 +4288,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            const string lockedMsg = "SAFE LOCK attivo — sblocca (Ctrl+L) per connettere KH Timer";
+            string lockedMsg = LocalizationService.Instance.Get("SafeLock_KhTimerConnect");
             SetStatus(lockedMsg, isWarning: true);
             return new KhTimerConnectResult(false, KhTimerConnectionStatus.Error, lockedMsg, null);
         }
@@ -4255,7 +4314,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
             SetStatus(
                 result.Success
-                    ? $"KH Timer connesso a {result.NormalizedServerUrl}"
+                    ? LocalizationService.Instance.Format("Main_Status_KhTimerConnected", result.NormalizedServerUrl ?? string.Empty)
                     : $"KH Timer: {result.Message}",
                 isWarning: !result.Success);
 
@@ -4273,19 +4332,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per disconnettere KH Timer", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_KhTimerDisconnect"), isWarning: true);
             return;
         }
 
         await _khTimerConnector.DisconnectAsync();
-        SetStatus("KH Timer disconnesso");
+        SetStatus(LocalizationService.Instance.Get("Main_Status_KhTimerDisconnected"));
     }
 
     public void SetShowKhTimerOnProgram(bool enabled)
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per modificare l'overlay KH Timer", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_KhTimerOverlay"), isWarning: true);
             return;
         }
 
@@ -4302,8 +4361,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         }
 
         SetStatus(enabled
-            ? "Overlay KH Timer su Program ATTIVATO (oscurato automaticamente da FTB)"
-            : "Overlay KH Timer su Program DISATTIVATO (visibile solo in regia)");
+            ? LocalizationService.Instance.Get("Main_Status_KhTimerOverlayOn")
+            : LocalizationService.Instance.Get("Main_Status_KhTimerOverlayOff"));
     }
 
     [RelayCommand]
@@ -4311,7 +4370,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — aggiornamento monitor bloccato", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_MonitorRefresh"), isWarning: true);
             return;
         }
 
@@ -4323,7 +4382,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — cambio dispositivi audio bloccato", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_AudioDevices"), isWarning: true);
             return;
         }
 
@@ -4338,7 +4397,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — aggiunta sorgenti bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_SourceAdd"), isWarning: true);
             return;
         }
 
@@ -4350,7 +4409,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — aggiunta sorgenti bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_SourceAdd"), isWarning: true);
             return;
         }
 
@@ -4362,7 +4421,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — aggiunta tracce audio bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_AudioAdd"), isWarning: true);
             return;
         }
 
@@ -4374,7 +4433,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — aggiunta sorgenti bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_SourceAdd"), isWarning: true);
             return;
         }
 
@@ -4386,7 +4445,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — aggiunta sorgenti bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_SourceAdd"), isWarning: true);
             return;
         }
 
@@ -4398,7 +4457,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — comando NUOVO PROGETTO bloccato", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_NewProject"), isWarning: true);
             return;
         }
 
@@ -4410,7 +4469,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — comando APRI PROGETTO bloccato", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_OpenProject"), isWarning: true);
             return;
         }
 
@@ -4436,7 +4495,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         }
 
         IsWindowCaptureReconnecting = true;
-        SetStatus($"Ricerca finestra '{WindowCaptureName}' per riconnessione...");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_WgcReconnecting", WindowCaptureName));
         try
         {
             var result = await _switcherEngine.ReconnectWindowCaptureSourceAsync(sourceId);
@@ -4452,11 +4511,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
                 UpdateMediaTransportState();
                 CueDock.RefreshAllSourceAvailability();
-                SetStatus($"Finestra '{result.Source.Name}' riconnessa (WGC 60fps)");
+                SetStatus(LocalizationService.Instance.Format("Main_Status_WgcReconnected", result.Source.Name));
             }
             else
             {
-                SetStatus(result.ErrorMessage ?? $"Finestra '{WindowCaptureName}' non ancora aperta", isWarning: true);
+                SetStatus(result.ErrorMessage ?? LocalizationService.Instance.Format("Main_Status_WgcNotOpenYet", WindowCaptureName), isWarning: true);
             }
         }
         finally
@@ -4475,7 +4534,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         }
 
         IsCameraReconnecting = true;
-        SetStatus($"Riconnessione telecamera '{CameraBarName}' in corso...");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_CameraReconnecting", CameraBarName));
         try
         {
             var result = await _switcherEngine.ReconnectCameraSourceAsync(sourceId);
@@ -4495,11 +4554,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
                 UpdateMediaTransportState();
                 CueDock.RefreshAllSourceAvailability();
-                SetStatus($"Telecamera '{CameraBarName}' riconnessa ({CameraBarResolutionText})");
+                SetStatus(LocalizationService.Instance.Format("Main_Status_CameraReconnected", CameraBarName, CameraBarResolutionText));
             }
             else
             {
-                SetStatus(result.ErrorMessage ?? $"Riconnessione fallita per '{CameraBarName}'", isWarning: true);
+                SetStatus(result.ErrorMessage ?? LocalizationService.Instance.Format("Main_Status_CameraReconnectFailed", CameraBarName), isWarning: true);
             }
         }
         finally
@@ -4517,8 +4576,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         UpdateMediaTransportState();
         NotifyManualConsoleOverride();
         StatusMessage = wasTransitioning
-            ? $"CUT (FADE completato) -> {ProgramSource?.Name}"
-            : $"CUT -> {ProgramSource?.Name}";
+            ? LocalizationService.Instance.Format("Main_Status_CutCompletedFade", ProgramSource?.Name ?? string.Empty)
+            : LocalizationService.Instance.Format("Main_Status_Cut", ProgramSource?.Name ?? string.Empty);
     }
 
     private bool CanFade() => !IsTransitioning;
@@ -4545,7 +4604,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         if (IsTransitioning)
         {
             NotifyManualConsoleOverride();
-            StatusMessage = $"FADE ({FadeDurationMs}ms) -> {targetName}";
+            StatusMessage = LocalizationService.Instance.Format("Main_Status_Fade", FadeDurationMs, targetName);
         }
     }
 
@@ -4560,7 +4619,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 MarkDirty();
             }
 
-            SetStatus($"Durata transizione FADE impostata a {ms}ms");
+            SetStatus(LocalizationService.Instance.Format("Main_Status_FadeDurationSet", ms));
         }
     }
 
@@ -4573,8 +4632,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         SyncSwitcherState();
         NotifyManualConsoleOverride();
         StatusMessage = IsFadeToBlack
-            ? "FTB ATTIVO — Uscita Program oscurata a nero"
-            : "FTB disattivato — Program ripristinato";
+            ? LocalizationService.Instance.Get("Main_Status_FtbOn")
+            : LocalizationService.Instance.Get("Main_Status_FtbOff");
     }
 
     [RelayCommand]
@@ -4642,14 +4701,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         _switcherEngine.SetPreview(source);
         SyncSwitcherState();
         UpdateMediaTransportState();
-        StatusMessage = $"PREVIEW impostato su {source.Name}";
+        StatusMessage = LocalizationService.Instance.Format("Main_Status_PreviewSet", source.Name);
     }
 
     private void RemoveUserSource(SourceTileViewModel tile)
     {
         if (IsSafeLocked)
         {
-            SetStatus("SAFE LOCK attivo — rimozione sorgenti bloccata (premi Ctrl+L per sbloccare)", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_SourceRemove"), isWarning: true);
             return;
         }
 
@@ -4671,8 +4730,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             MarkDirty();
             SetStatus(
                 wasOnAir
-                    ? $"Sorgente '{tile.Name}' rimossa — Program riportato in sicurezza su SAFE SLATE"
-                    : $"Sorgente '{tile.Name}' rimossa dal deck",
+                    ? LocalizationService.Instance.Format("Main_Status_SourceRemovedSafe", tile.Name)
+                    : LocalizationService.Instance.Format("Main_Status_SourceRemoved", tile.Name),
                 isWarning: wasOnAir);
         }
     }
@@ -4695,7 +4754,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 AreSamePhysicalMonitor(value, _activeStageMonitor))
             {
                 SetStatus(
-                    $"Conflitto monitor: PALCO è già attivo su Display {value.Index} — spegni PALCO o scegli un altro monitor per OUTPUT LIVE",
+                    LocalizationService.Instance.Format("Main_Status_OutputConflictStage", value.Index),
                     isWarning: true);
                 return;
             }
@@ -4705,7 +4764,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             if (value is not null)
             {
                 _logger.Info("Output", $"Output LIVE spostato su Display {value.Index} ({value.DeviceName} {value.ResolutionText})");
-                SetStatus($"Output LIVE spostato su Display {value.Index} ({value.ResolutionText}) — Shift+ESC per chiudere");
+                SetStatus(LocalizationService.Instance.Format("Main_Status_OutputMoved", value.Index, value.ResolutionText));
             }
         }
     }
@@ -4722,7 +4781,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         if (IsSafeLocked)
         {
             SetOutputLiveWithoutEvent(!value);
-            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per modificare OUTPUT LIVE", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_OutputLive"), isWarning: true);
             return;
         }
 
@@ -4736,7 +4795,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         if (value && SelectedMonitor is null)
         {
             SetOutputLiveWithoutEvent(false);
-            SetStatus("Nessun monitor disponibile per Output LIVE", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("Main_Status_OutputNoMonitor"), isWarning: true);
             return;
         }
 
@@ -4748,7 +4807,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         {
             SetOutputLiveWithoutEvent(false);
             SetStatus(
-                $"Conflitto monitor: PALCO è già attivo su Display {SelectedMonitor.Index} — spegni PALCO o scegli un monitor diverso",
+                LocalizationService.Instance.Format("Main_Status_OutputConflictStage", SelectedMonitor.Index),
                 isWarning: true);
             return;
         }
@@ -4759,12 +4818,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         if (value && SelectedMonitor is not null)
         {
             _logger.Info("Output", $"OUTPUT LIVE ATTIVO su Display {SelectedMonitor.Index} ({SelectedMonitor.DeviceName} {SelectedMonitor.ResolutionText})");
-            SetStatus($"OUTPUT LIVE ATTIVO su Display {SelectedMonitor.Index} ({SelectedMonitor.ResolutionText}) — Premi Shift+ESC per uscire");
+            SetStatus(LocalizationService.Instance.Format("Main_Status_OutputActive", SelectedMonitor.Index, SelectedMonitor.ResolutionText));
         }
         else
         {
             _logger.Info("Output", "Output LIVE disattivato dall'operatore");
-            SetStatus("Output LIVE disattivato");
+            SetStatus(LocalizationService.Instance.Get("Main_Status_OutputStopped"));
         }
     }
 
@@ -4785,7 +4844,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         if (IsSafeLocked)
         {
             SetStageMonitorLiveWithoutEvent(!value);
-            SetStatus("SAFE LOCK attivo — sblocca (Ctrl+L) per modificare il Monitor di Palco", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_StageMonitor"), isWarning: true);
             return;
         }
 
@@ -4800,7 +4859,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             _activeStageMonitor = null;
             StageMonitorLiveStateChanged?.Invoke(false, null);
             _logger.Info("StageMonitor", "Monitor di Palco disattivato dall'operatore");
-            SetStatus("Monitor di Palco disattivato");
+            SetStatus(LocalizationService.Instance.Get("Main_Status_StageStopped"));
             return;
         }
 
@@ -4808,7 +4867,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         if (targetMonitor is null)
         {
             SetStageMonitorLiveWithoutEvent(false);
-            SetStatus(errorMessage ?? "Nessun monitor disponibile per il Monitor di Palco", isWarning: true);
+            SetStatus(errorMessage ?? LocalizationService.Instance.Get("Main_Status_StageNoMonitor"), isWarning: true);
             return;
         }
 
@@ -4816,7 +4875,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         {
             SetStageMonitorLiveWithoutEvent(false);
             SetStatus(
-                $"Conflitto monitor: OUTPUT LIVE è già attivo su Display {targetMonitor.Index} — scegli un monitor diverso per PALCO in Impostazioni > Video",
+                LocalizationService.Instance.Format("Main_Status_StageConflictLive", targetMonitor.Index),
                 isWarning: true);
             return;
         }
@@ -4826,7 +4885,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         NotifyStageMonitorComputedProperties();
         StageMonitorLiveStateChanged?.Invoke(true, targetMonitor);
         _logger.Info("StageMonitor", $"MONITOR DI PALCO ATTIVO su Display {targetMonitor.Index} ({targetMonitor.DeviceName} {targetMonitor.ResolutionText})");
-        SetStatus($"MONITOR DI PALCO ATTIVO su Display {targetMonitor.Index} ({targetMonitor.ResolutionText}) — Shift+ESC per chiudere");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_StageActive", targetMonitor.Index, targetMonitor.ResolutionText));
     }
 
     private MonitorInfo? ResolveTargetStageMonitor(out string? errorMessage)
@@ -4834,7 +4893,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         errorMessage = null;
         if (AvailableMonitors.Count == 0)
         {
-            errorMessage = "Nessun monitor fisico rilevato sul sistema.";
+            errorMessage = LocalizationService.Instance.Get("Main_Status_NoPhysicalMonitors");
             return null;
         }
 
@@ -4848,7 +4907,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 return matched;
             }
 
-            errorMessage = $"Monitor Palco configurato ('{preferredName}') non collegato — verifica Impostazioni > Video";
+            errorMessage = LocalizationService.Instance.Format("Main_Status_StagePreferredDisconnected", preferredName);
             return null;
         }
 
@@ -5084,8 +5143,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         MarkDirty();
         SetStatus(target.IsDisabled
-            ? "Audio PGM OUT (Master) disabilitato"
-            : $"Audio PGM OUT (Master): {target.Name} ({target.SampleRate} Hz)");
+            ? LocalizationService.Instance.Get("Main_Status_PgmAudioDisabled")
+            : LocalizationService.Instance.Format("Main_Status_PgmAudioSet", target.Name, target.SampleRate));
     }
 
     private async Task SwitchCueAudioDeviceAsync(AudioDeviceInfo target)
@@ -5103,8 +5162,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         MarkDirty();
         SetStatus(target.IsDisabled
-            ? "Audio CUE OUT (Monitor/Cuffie) disabilitato"
-            : $"Audio CUE OUT (Monitor/Cuffie): {target.Name}");
+            ? LocalizationService.Instance.Get("Main_Status_CueAudioDisabled")
+            : LocalizationService.Instance.Format("Main_Status_CueAudioSet", target.Name));
     }
 
     partial void OnIsTestToneEnabledChanged(bool value)
@@ -5112,14 +5171,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         if (IsSafeLocked && value)
         {
             IsTestToneEnabled = false;
-            SetStatus("SAFE LOCK attivo — tono 1kHz bloccato durante l'evento", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_TestTone"), isWarning: true);
             return;
         }
 
         _audioEngine.IsTestToneEnabled = value;
         StatusMessage = value
-            ? "1kHz TONE (-20 dBFS) ATTIVO su sorgente TEST BARS"
-            : "1kHz TONE disattivato";
+            ? LocalizationService.Instance.Get("Main_Status_ToneOn")
+            : LocalizationService.Instance.Get("Main_Status_ToneOff");
     }
 
     partial void OnIsSafeLockedChanged(bool value)
@@ -5149,8 +5208,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         _logger.Info("SafeLock", value ? "Modalità SAFE LOCK ATTIVATA" : "Modalità SAFE LOCK DISATTIVATA");
         SetStatus(
             value
-                ? "SAFE LOCK ATTIVO — Controlli distruttivi bloccati (CUT/FADE/FTB/DSK/PiP/Fader operativi · Ctrl+L per sbloccare)"
-                : "SAFE LOCK disattivato — Controllo completo ripristinato",
+                ? LocalizationService.Instance.Get("Main_Status_SafeLockOn")
+                : LocalizationService.Instance.Get("Main_Status_SafeLockOff"),
             isWarning: value);
     }
 
@@ -5183,7 +5242,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         if (IsSafeLocked)
         {
             RebuildPipSourceOptions();
-            SetStatus("SAFE LOCK attivo — modifica sorgente PiP bloccata", isWarning: true);
+            SetStatus(LocalizationService.Instance.Get("SafeLock_PipSource"), isWarning: true);
             return;
         }
 
@@ -5290,8 +5349,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         _audioEngine.BgmFollowsFtb = value;
         MarkDirty();
         SetStatus(value
-            ? "Audio BGM: opzione 'Segui FTB' ATTIVA (FTB sfuma anche la musica)"
-            : "Audio BGM: opzione 'Segui FTB' DISATTIVA (musica continua durante FTB)");
+            ? LocalizationService.Instance.Get("Main_Status_BgmFollowFtbOn")
+            : LocalizationService.Instance.Get("Main_Status_BgmFollowFtbOff"));
     }
 
     partial void OnSelectedDskPresetChanged(DskPresetViewModel? value)
@@ -5577,13 +5636,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                     {
                         if (!_switcherEngine.SetDskLogoImage(resolvedLogo, out string? err))
                         {
-                            warnings.Add(err ?? $"Logo DSK non caricabile: '{resolvedLogo}'");
+                            warnings.Add(err ?? LocalizationService.Instance.Format("Main_Warn_DskLogoUnloadable", resolvedLogo));
                             resolvedLogo = null;
                         }
                     }
                     else
                     {
-                        warnings.Add($"Logo DSK non trovato: '{dskPrefs.LogoImageAbsolutePath ?? dskPrefs.LogoImageRelativePath}'");
+                        warnings.Add(LocalizationService.Instance.Format(
+                            "Main_Warn_DskLogoNotFound",
+                            dskPrefs.LogoImageAbsolutePath ?? dskPrefs.LogoImageRelativePath ?? string.Empty));
                     }
                 }
                 else
@@ -5676,8 +5737,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             or KhTimerConnectionStatus.Error;
 
         KhTimerStatusDetail = string.IsNullOrWhiteSpace(state.StatusMessage)
-            ? "Nessun server KH Timer connesso"
-            : state.StatusMessage;
+            ? LocalizationService.Instance.Get("KhTimer_NoServerConnected")
+            : (state.ConnectionStatus == KhTimerConnectionStatus.Disconnected &&
+               (string.Equals(state.StatusMessage, "Disconnesso", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(state.StatusMessage, "Disconnected", StringComparison.OrdinalIgnoreCase)))
+                ? LocalizationService.Instance.Get("KhTimer_Status_DisconnectedDetail")
+                : (state.ConnectionStatus == KhTimerConnectionStatus.Connected &&
+                   (string.Equals(state.StatusMessage, "Connesso", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(state.StatusMessage, "Connected", StringComparison.OrdinalIgnoreCase)))
+                    ? LocalizationService.Instance.Get("KhTimer_Status_ConnectedDetail")
+                    : state.StatusMessage;
         OnPropertyChanged(nameof(ShowKhTimerStatusDetail));
 
         if (!state.IsConnected)
@@ -5689,16 +5758,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
             (KhTimerWidgetMainText, KhTimerStatusLabel) = state.ConnectionStatus switch
             {
-                KhTimerConnectionStatus.Connecting => ("CONN...", "CONNESSIONE"),
-                KhTimerConnectionStatus.AuthExpired => ("SCADUTA", "SESSIONE SCADUTA"),
-                KhTimerConnectionStatus.RateLimited => ("BLOCCATO", "RATE LIMIT"),
-                KhTimerConnectionStatus.Error => ("ERR", "ERRORE"),
-                _ => ("OFF", "DISCONNESSO")
+                KhTimerConnectionStatus.Connecting => ("CONN...", LocalizationService.Instance.Get("KhTimer_Status_Connecting")),
+                KhTimerConnectionStatus.AuthExpired => (LocalizationService.Instance.Get("KhTimer_Status_ExpiredShort"), LocalizationService.Instance.Get("KhTimer_Status_SessionExpired")),
+                KhTimerConnectionStatus.RateLimited => (LocalizationService.Instance.Get("KhTimer_Status_RateLimitShort"), LocalizationService.Instance.Get("KhTimer_Status_RateLimit")),
+                KhTimerConnectionStatus.Error => ("ERR", LocalizationService.Instance.Get("KhTimer_Status_Error")),
+                _ => ("OFF", LocalizationService.Instance.Get("KhTimer_Status_Disconnected"))
             };
 
             KhTimerTooltipText = state.ConnectionStatus == KhTimerConnectionStatus.Disconnected
-                ? "KH Timer disconnesso — Click per connettere tramite PIN o link QR"
-                : $"KH Timer: {KhTimerStatusDetail} — Click per riconnettere";
+                ? LocalizationService.Instance.Get("KhTimer_TooltipDisconnected")
+                : LocalizationService.Instance.Format("KhTimer_TooltipReconnect", KhTimerStatusDetail);
 
             NotifyKhTimerUiComputed();
             NotifyStageMonitorComputedProperties();
@@ -5711,19 +5780,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         string mainDisplay = mode switch
         {
             "CLOCK" => DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
-            "FINE" => "FINE",
-            "SONG" => !string.IsNullOrWhiteSpace(state.SongNumber) ? $"CANTICO {state.SongNumber}" : "CANTICO",
-            "MESSAGE" => "AVVISO",
+            "FINE" => LocalizationService.Instance.Get("KhTimer_Mode_End"),
+            "SONG" => !string.IsNullOrWhiteSpace(state.SongNumber)
+                ? LocalizationService.Instance.Format("KhTimer_Mode_SongNumber", state.SongNumber)
+                : LocalizationService.Instance.Get("KhTimer_Mode_Song"),
+            "MESSAGE" => LocalizationService.Instance.Get("KhTimer_Mode_Message"),
             _ => formattedClock
         };
 
         string subDisplay = mode switch
         {
-            "CLOCK" => "OROLOGIO",
+            "CLOCK" => LocalizationService.Instance.Get("KhTimer_Mode_Clock"),
             "FINE" => string.Empty,
             "SONG" => state.IsRunning ? formattedClock : (state.PartTitle ?? string.Empty),
             "MESSAGE" => state.CustomMessage ?? string.Empty,
-            "INITIAL_COUNTDOWN" => !string.IsNullOrWhiteSpace(state.PartTitle) ? state.PartTitle : "AVVIO",
+            "INITIAL_COUNTDOWN" => !string.IsNullOrWhiteSpace(state.PartTitle)
+                ? state.PartTitle
+                : LocalizationService.Instance.Get("KhTimer_Mode_Start"),
             _ => state.PartTitle ?? string.Empty
         };
 
@@ -5733,12 +5806,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         KhTimerWidgetSubText = TruncateLabel(subDisplay, 24);
 
         KhTimerStatusLabel = state.IsOvertime
-            ? "OVERTIME"
+            ? LocalizationService.Instance.Get("KhTimer_Status_Overtime")
             : (state.IsWarning
-                ? "AVVISO <60s"
+                ? LocalizationService.Instance.Get("KhTimer_Status_Warning60s")
                 : (state.IsPaused
-                    ? "IN PAUSA"
-                    : (state.IsRunning ? "ATTIVO" : "CONNESSO")));
+                    ? LocalizationService.Instance.Get("KhTimer_Status_Paused")
+                    : (state.IsRunning
+                        ? LocalizationService.Instance.Get("KhTimer_Status_Active")
+                        : LocalizationService.Instance.Get("KhTimer_Status_Connected"))));
 
         // Riepilogo stato scaletta (status.text + plannedEndTime)
         var schedParts = new List<string>(2);
@@ -5754,18 +5829,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         if (!string.IsNullOrWhiteSpace(state.PlannedEndTime))
         {
-            schedParts.Add($"Fine prevista: {state.PlannedEndTime}");
+            schedParts.Add(LocalizationService.Instance.Format("KhTimer_PlannedEnd", state.PlannedEndTime));
         }
 
         KhTimerScheduleSummary = string.Join(" · ", schedParts);
 
         var tooltipLines = new List<string>(4)
         {
-            $"KH Timer ({state.ServerUrl}) — {KhTimerStatusLabel}"
+            LocalizationService.Instance.Format("KhTimer_TooltipHeader", state.ServerUrl, KhTimerStatusLabel)
         };
         if (!string.IsNullOrWhiteSpace(subDisplay))
         {
-            tooltipLines.Add($"Parte: {subDisplay}");
+            tooltipLines.Add(LocalizationService.Instance.Format("KhTimer_TooltipPart", subDisplay));
         }
 
         if (!string.IsNullOrWhiteSpace(KhTimerScheduleSummary))
@@ -5785,12 +5860,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         if (program.Parts.Count == 0 && program.Version <= 0)
         {
-            KhTimerProgramSummary = "Nessun programma sincronizzato";
+            KhTimerProgramSummary = LocalizationService.Instance.Get("KhTimer_NoProgramSynced");
             KhTimerActivePartSummary = string.Empty;
             return;
         }
 
-        KhTimerProgramSummary = $"Programma sincronizzato: {program.Parts.Count} parti (v{program.Version})";
+        KhTimerProgramSummary = LocalizationService.Instance.Format("KhTimer_ProgramSynced", program.Parts.Count, program.Version);
         KhTimerState st = _khTimerConnector.CurrentState;
         int activeIdx = st.CurrentPartIndex >= 0 ? st.CurrentPartIndex : program.CurrentPartIndex;
         UpdateActiveProgramPartSummary(program, activeIdx, st.PartTitle);
@@ -5805,15 +5880,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             if (part is not null)
             {
                 string title = part.IsSong && !string.IsNullOrWhiteSpace(part.SongNumber)
-                    ? $"Cantico {part.SongNumber} — {part.Name}".Trim(' ', '—')
+                    ? (!string.IsNullOrWhiteSpace(part.Name)
+                        ? LocalizationService.Instance.Format("KhTimer_Mode_SongWithName", part.SongNumber, part.Name)
+                        : LocalizationService.Instance.Format("KhTimer_Mode_SongTitle", part.SongNumber))
                     : part.Name;
-                KhTimerActivePartSummary = $"Parte attiva: {title}";
+                KhTimerActivePartSummary = LocalizationService.Instance.Format("KhTimer_ActivePart", title);
                 return;
             }
         }
 
         KhTimerActivePartSummary = !string.IsNullOrWhiteSpace(fallbackTitle)
-            ? $"Parte attiva: {fallbackTitle}"
+            ? LocalizationService.Instance.Format("KhTimer_ActivePart", fallbackTitle)
             : string.Empty;
     }
 
@@ -5919,8 +5996,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         _switcherEngine.SetCameraFlipHorizontal(_activeCameraSourceId, value);
         MarkDirty();
         SetStatus(value
-            ? $"Specchiatura orizzontale (Flip H) ATTIVATA su '{CameraBarName}'"
-            : $"Specchiatura orizzontale (Flip H) DISATTIVATA su '{CameraBarName}'");
+            ? LocalizationService.Instance.Format("Main_Status_CameraMirrorOn", CameraBarName)
+            : LocalizationService.Instance.Format("Main_Status_CameraMirrorOff", CameraBarName));
     }
 
     partial void OnIsWindowCaptureSignalLostChanged(bool value)
@@ -5947,8 +6024,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         _switcherEngine.SetWindowCaptureCursor(_activeWindowCaptureSourceId, value);
         MarkDirty();
         SetStatus(value
-            ? $"Cursore mouse ATTIVATO su '{WindowCaptureName}'"
-            : $"Cursore mouse NASCOSTO su '{WindowCaptureName}'");
+            ? LocalizationService.Instance.Format("Main_Status_WgcCursorOn", WindowCaptureName)
+            : LocalizationService.Instance.Format("Main_Status_WgcCursorOff", WindowCaptureName));
     }
 
     partial void OnCurrentProjectPathChanged(string? value)
@@ -6203,13 +6280,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             {
                 HandleLiveMonitorDisconnected(
                     _activeLiveMonitor,
-                    $"Monitor HDMI scollegato / superficie output persa ({reason}) — in attesa di riconnessione...");
+                    LocalizationService.Instance.Format("Main_Status_HdmiSurfaceLost", reason));
             }
             else
             {
                 OutputLiveStateChanged?.Invoke(false, null);
                 SetOutputLiveWithoutEvent(false);
-                SetStatus($"Errore uscita GPU: {reason}", isWarning: true);
+                SetStatus(LocalizationService.Instance.Format("Main_Status_GpuOutputError", reason), isWarning: true);
             }
         });
     }
@@ -6289,7 +6366,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         }
         else if (!string.IsNullOrWhiteSpace(prefs.PreferredMonitorName))
         {
-            warnings.Add($"Monitor preferito '{prefs.PreferredMonitorName}' non collegato: mantenuto display corrente");
+            warnings.Add(LocalizationService.Instance.Format("Main_Warn_MonitorNotConnected", prefs.PreferredMonitorName));
         }
     }
 
@@ -6304,7 +6381,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             if (!string.IsNullOrWhiteSpace(prefs.MasterDeviceName) &&
                 prefs.MasterDeviceId != AudioDeviceInfo.DisabledDeviceId)
             {
-                warnings.Add($"Dispositivo audio PGM '{prefs.MasterDeviceName}' non trovato: usato dispositivo predefinito");
+                warnings.Add(LocalizationService.Instance.Format("Main_Warn_PgmAudioNotFound", prefs.MasterDeviceName));
             }
 
             targetMaster = MasterAudioDevices.FirstOrDefault(d => !d.IsDisabled && d.IsDefault)
@@ -6319,7 +6396,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             if (!string.IsNullOrWhiteSpace(prefs.CueDeviceName) &&
                 prefs.CueDeviceId != AudioDeviceInfo.DisabledDeviceId)
             {
-                warnings.Add($"Dispositivo audio CUE '{prefs.CueDeviceName}' non trovato: CUE impostato su Off");
+                warnings.Add(LocalizationService.Instance.Format("Main_Warn_CueAudioNotFound", prefs.CueDeviceName));
             }
 
             targetCue = AudioDeviceInfo.Disabled;
@@ -6628,7 +6705,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         if (announceStatus)
         {
-            StatusMessage = $"Dispositivi audio WASAPI aggiornati: {devices.Count} output rilevati";
+            StatusMessage = LocalizationService.Instance.Format("Main_Status_AudioDevicesRefreshed", devices.Count);
         }
     }
 
@@ -6958,7 +7035,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             SyncContextualSourceGain(null);
             _activeTransportSourceId = null;
             HasActiveMediaTransport = false;
-            TransportSourceName = "NESSUN VIDEO ATTIVO";
+            TransportSourceName = LocalizationService.Instance.Get("Main_Transport_NoActiveVideo");
             TransportBusTag = "—";
             IsTransportProgramBus = false;
             IsTransportPlaying = false;
@@ -7189,11 +7266,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     // BRIDGE CUE-DRIVEN (ICueBridgeHost + ANTI-FALSO MANUAL OVERRIDE)
     // =========================================================================
 
-    private void NotifyManualConsoleOverride(string reason = "Modifica manuale dalla console")
+    private void NotifyManualConsoleOverride(string? reason = null)
     {
         if (!_cueBridge.IsExecutingCue)
         {
-            _cueEngine.NotifyManualOverride(reason);
+            _cueEngine.NotifyManualOverride(
+                string.IsNullOrWhiteSpace(reason)
+                    ? LocalizationService.Instance.Get("Main_Cue_ManualOverrideReason")
+                    : reason);
         }
     }
 
@@ -7703,12 +7783,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         string nowText = activeItem is not null
             ? FormatStageCueLabel(activeItem)
-            : "IN ATTESA DI AVVIO";
+            : LocalizationService.Instance.Get("Stage_WaitingToStart");
 
         bool isEndOfSheet = standbyItem is null;
         string nextText = standbyItem is not null
-            ? $"PROSSIMO: {FormatStageCueLabel(standbyItem)}"
-            : "FINE SCALETTA";
+            ? LocalizationService.Instance.Format("Stage_NextCue", FormatStageCueLabel(standbyItem))
+            : LocalizationService.Instance.Get("Stage_EndOfCueSheet");
 
         bool hasRem = remainingSeconds.HasValue &&
                       !double.IsNaN(remainingSeconds.Value) &&
@@ -7745,7 +7825,86 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         PushWebRemoteSnapshot();
 
         string numPart = string.IsNullOrWhiteSpace(cue.Number) ? string.Empty : $"[{cue.Number}] ";
-        SetStatus($"Cue {numPart}{cue.Title} eseguito");
+        SetStatus(LocalizationService.Instance.Format("Main_Status_CueExecuted", numPart, cue.Title));
+    }
+
+    private void OnUiLanguageChanged(object? sender, string languageCode)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            NotifyLocalizedUiProperties();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(NotifyLocalizedUiProperties, DispatcherPriority.Normal);
+        }
+    }
+
+    private void NotifyLocalizedUiProperties()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(ProjectDisplayName));
+        OnPropertyChanged(nameof(ProjectTitleBadge));
+        OnPropertyChanged(nameof(WindowTitle));
+        OnPropertyChanged(nameof(UpdateBadgeLabel));
+        OnPropertyChanged(nameof(UpdateBadgeTooltip));
+        OnPropertyChanged(nameof(ActiveNoticesBadgeLabel));
+        OnPropertyChanged(nameof(PipCornerDisplayLabel));
+        OnPropertyChanged(nameof(PipBorderDisplayLabel));
+        OnPropertyChanged(nameof(StageMonitorButtonLabel));
+        OnPropertyChanged(nameof(StageMonitorTooltipText));
+        _cachedStageProgramBadgeText = StageProgramBadgeText;
+        OnPropertyChanged(nameof(StageProgramBadgeText));
+        OnPropertyChanged(nameof(DskTitleFieldLabel));
+        OnPropertyChanged(nameof(DskSubtitleFieldLabel));
+        OnPropertyChanged(nameof(DskTitleWatermark));
+        OnPropertyChanged(nameof(DskSubtitleWatermark));
+        OnPropertyChanged(nameof(DskPosLeftLabel));
+        OnPropertyChanged(nameof(DskPosCenterLabel));
+        OnPropertyChanged(nameof(DskPosRightLabel));
+        OnPropertyChanged(nameof(DskLogoDisplayName));
+        OnPropertyChanged(nameof(WebRemoteStatusBadgeLabel));
+        OnPropertyChanged(nameof(WebRemoteModeLabel));
+        OnPropertyChanged(nameof(WebRemoteClientsLabel));
+        OnPropertyChanged(nameof(WebRemoteTooltipText));
+        OnPropertyChanged(nameof(OutputLiveLabel));
+        OnPropertyChanged(nameof(OutputLiveTooltipText));
+        OnPropertyChanged(nameof(TargetOutputResolution));
+        OnPropertyChanged(nameof(WindowCaptureStatusText));
+        OnPropertyChanged(nameof(WindowCaptureCursorLabel));
+        OnPropertyChanged(nameof(WindowCaptureReconnectLabel));
+        OnPropertyChanged(nameof(CameraBarStatusText));
+        OnPropertyChanged(nameof(CameraReconnectLabel));
+        OnPropertyChanged(nameof(LimiterTooltipText));
+
+        if (!HasActiveMediaTransport)
+        {
+            TransportSourceName = LocalizationService.Instance.Get("Main_Transport_NoActiveVideo");
+        }
+
+        if (_latestUpdateResult is not null)
+        {
+            ApplyUpdateCheckResult(_latestUpdateResult, isManual: false);
+        }
+        else if (!IsCheckingUpdates)
+        {
+            UpdateLastCheckSummary = LocalizationService.Instance.Get("Update_Summary_NeverChecked");
+        }
+
+        RebuildPipSourceOptions();
+        ApplyKhTimerStateToUi(_khTimerConnector.CurrentState);
+        ApplyKhTimerProgramToUi(_khTimerConnector.CurrentProgram);
+        UpdateStageCueStripState(remainingSeconds: null);
+        PushWebRemoteSnapshot(force: true);
     }
 
     public void Dispose()
@@ -7761,6 +7920,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         _cueEngine.StateChanged -= OnCueEngineStateChanged;
         CueDock.SheetContentChanged -= OnCueSheetContentChanged;
+        LocalizationService.Instance.LanguageChanged -= OnUiLanguageChanged;
         _webRemoteServer.CueGoHandler = null;
         _webRemoteServer.CueToggleHoldAutoHandler = null;
         CueDock.Dispose();
@@ -7807,6 +7967,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         foreach (var bgm in BgmTracks)
         {
             bgm.UserModified -= MarkDirty;
+            bgm.Dispose();
+        }
+
+        foreach (var preset in DskPresets)
+        {
+            preset.Dispose();
         }
 
         foreach (var tile in Sources)

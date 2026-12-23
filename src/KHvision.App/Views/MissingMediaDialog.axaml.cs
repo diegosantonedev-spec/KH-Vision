@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using KHvision.Core.Enums;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.App.Views;
@@ -41,8 +42,10 @@ public sealed partial class MissingMediaRowViewModel : ObservableObject
     public string DisplayPath => IsRelinked ? ResolvedPath! : Item.OriginalPath;
 
     public string StatusLabel => IsRelinked
-        ? "RICOLLEGATO"
-        : (IsSkipped ? "SALTATO" : "MANCANTE");
+        ? LocalizationService.Instance.Get("MissingMedia_StatusRelinked")
+        : (IsSkipped
+            ? LocalizationService.Instance.Get("MissingMedia_StatusSkipped")
+            : LocalizationService.Instance.Get("MissingMedia_StatusMissing"));
 
     partial void OnResolvedPathChanged(string? value)
     {
@@ -74,17 +77,17 @@ public sealed partial class MissingMediaRowViewModel : ObservableObject
 /// </summary>
 public partial class MissingMediaDialog : Window
 {
-    private static readonly FilePickerFileType ImageFilter = new("Immagini (PNG, JPG, BMP)")
+    private static FilePickerFileType CreateImageFilter() => new(LocalizationService.Instance.Get("FilePicker_ImagesFilter"))
     {
         Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp"]
     };
 
-    private static readonly FilePickerFileType VideoFilter = new("Video / Media (MP4, MOV, MKV, WEBM)")
+    private static FilePickerFileType CreateVideoFilter() => new(LocalizationService.Instance.Get("FilePicker_VideosFilter"))
     {
         Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.m4v", "*.avi"]
     };
 
-    private static readonly FilePickerFileType AudioFilter = new("Audio / Musica (MP3, WAV, AAC, FLAC)")
+    private static FilePickerFileType CreateAudioFilter() => new(LocalizationService.Instance.Get("FilePicker_AudioFilter"))
     {
         Patterns = ["*.mp3", "*.wav", "*.aac", "*.m4a", "*.flac", "*.ogg", "*.wma"]
     };
@@ -119,13 +122,13 @@ public partial class MissingMediaDialog : Window
 
         FilePickerFileType filter = row.Kind switch
         {
-            ProjectSourceKind.Image => ImageFilter,
-            ProjectSourceKind.Audio => AudioFilter,
-            _ => VideoFilter
+            ProjectSourceKind.Image => CreateImageFilter(),
+            ProjectSourceKind.Audio => CreateAudioFilter(),
+            _ => CreateVideoFilter()
         };
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = $"Ricollega '{row.SourceName}'",
+            Title = LocalizationService.Instance.Format("MissingMedia_RelinkPickerTitle", row.SourceName),
             AllowMultiple = false,
             FileTypeFilter = [filter]
         });
@@ -210,12 +213,12 @@ public partial class MissingMediaDialog : Window
         }
 
         string folderLabel = string.IsNullOrWhiteSpace(directoryPath)
-            ? "nella nuova cartella"
-            : $"in '{directoryPath}'";
+            ? LocalizationService.Instance.Get("MissingMedia_FolderNew")
+            : LocalizationService.Instance.Format("MissingMedia_FolderPath", directoryPath);
         BulkRelinkText.Text = _pendingBulkMatches.Count == 1
-            ? $"Trovato 1 altro file mancante {folderLabel}."
-            : $"Trovati {_pendingBulkMatches.Count} altri file mancanti {folderLabel}.";
-        BulkRelinkButton.Content = $"Ricollega tutti ({_pendingBulkMatches.Count})";
+            ? LocalizationService.Instance.Format("MissingMedia_BulkFoundSingle", folderLabel)
+            : LocalizationService.Instance.Format("MissingMedia_BulkFoundMultiple", _pendingBulkMatches.Count, folderLabel);
+        BulkRelinkButton.Content = LocalizationService.Instance.Format("MissingMedia_RelinkAllCount", _pendingBulkMatches.Count);
         BulkRelinkBanner.IsVisible = true;
     }
 
@@ -226,10 +229,10 @@ public partial class MissingMediaDialog : Window
         int skipped = _rows.Count(r => r.IsSkipped);
 
         SummaryBadgeText.Text = missing > 0
-            ? $"{missing} mancanti"
-            : "Pronto al caricamento";
+            ? LocalizationService.Instance.Format("MissingMedia_SummaryMissing", missing)
+            : LocalizationService.Instance.Get("MissingMedia_SummaryReady");
 
-        FooterHintText.Text = $"Ricollegati: {relinked} · Saltati: {skipped} · Ancora mancanti: {missing}";
+        FooterHintText.Text = LocalizationService.Instance.Format("MissingMedia_FooterSummary", relinked, skipped, missing);
     }
 
     private void OnConfirmClick(object? sender, RoutedEventArgs e)

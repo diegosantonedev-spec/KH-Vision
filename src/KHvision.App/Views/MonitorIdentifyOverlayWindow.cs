@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.App.Views;
@@ -55,7 +56,7 @@ public sealed class MonitorIdentifyOverlayWindow : Window
         stack.Children.Add(new TextBlock
         {
             Text = monitor.IsPrimary
-                ? $"{monitor.ResolutionText} · PRINCIPALE"
+                ? LocalizationService.Instance.Format("Monitor_IdentifyPrimary", monitor.ResolutionText)
                 : monitor.ResolutionText,
             FontFamily = monoFont,
             FontSize = 14,

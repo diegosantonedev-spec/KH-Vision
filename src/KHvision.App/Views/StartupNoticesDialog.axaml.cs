@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using KHvision.App.Services;
+using KHvision.Core.Localization;
 using KHvision.Core.Updates;
 
 namespace KHvision.App.Views;
@@ -32,13 +33,15 @@ public partial class StartupNoticesDialog : Window
         NoticesContainer.Children.Clear();
         _dismissCheckBoxes.Clear();
 
-        CountBadgeText.Text = notices.Count == 1 ? "1 AVVISO" : $"{notices.Count} AVVISI";
+        CountBadgeText.Text = notices.Count == 1
+            ? LocalizationService.Instance.Get("Notices_CountSingle")
+            : LocalizationService.Instance.Format("Notices_CountMultiple", notices.Count);
 
         if (notices.Count == 0)
         {
             NoticesContainer.Children.Add(new TextBlock
             {
-                Text = "Nessun avviso operativo attivo in questo momento.",
+                Text = LocalizationService.Instance.Get("Notices_Empty"),
                 FontSize = 11.5,
                 Foreground = new SolidColorBrush(Color.Parse("#8E95A2")),
                 Margin = new Thickness(4, 12)
@@ -56,9 +59,9 @@ public partial class StartupNoticesDialog : Window
     {
         (string badgeLabel, string accentHex, string badgeBgHex) = notice.Severity.ToLowerInvariant() switch
         {
-            "critical" => ("CRITICO", "#EF4444", "#351618"),
-            "warning" => ("AVVISO", "#F59E0B", "#35250D"),
-            _ => ("INFO", "#3B82F6", "#13233A")
+            "critical" => (LocalizationService.Instance.Get("Notices_Severity_Critical"), "#EF4444", "#351618"),
+            "warning" => (LocalizationService.Instance.Get("Notices_Severity_Warning"), "#F59E0B", "#35250D"),
+            _ => (LocalizationService.Instance.Get("Notices_Severity_Info"), "#3B82F6", "#13233A")
         };
 
         var accentBrush = new SolidColorBrush(Color.Parse(accentHex));
@@ -140,7 +143,7 @@ public partial class StartupNoticesDialog : Window
             {
                 var checkBox = new CheckBox
                 {
-                    Content = "Non mostrare più questo avviso",
+                    Content = LocalizationService.Instance.Get("Notices_DontShowAgain"),
                     VerticalAlignment = VerticalAlignment.Center
                 };
                 checkBox.Classes.Add("bc-check");

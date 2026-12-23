@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.App.Views;
@@ -55,7 +56,9 @@ public partial class WindowPickerDialog : Window
 
         WindowsListBox.ItemsSource = filtered;
         EmptyStateText.IsVisible = filtered.Count == 0;
-        WindowCountText.Text = filtered.Count == 1 ? "1 finestra" : $"{filtered.Count} finestre";
+        WindowCountText.Text = filtered.Count == 1
+            ? LocalizationService.Instance.Get("WindowPicker_CountSingle")
+            : LocalizationService.Instance.Format("WindowPicker_CountMultiple", filtered.Count);
 
         if (filtered.Count > 0)
         {

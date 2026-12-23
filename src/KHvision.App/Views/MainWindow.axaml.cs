@@ -7,6 +7,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using KHvision.App.ViewModels;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 using KHvision.Core.Updates;
 
@@ -19,32 +20,32 @@ namespace KHvision.App.Views;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private static readonly FilePickerFileType ImageFileFilter = new("Immagini (PNG, JPG, BMP)")
+    private static FilePickerFileType CreateImageFileFilter() => new(LocalizationService.Instance.Get("FilePicker_ImagesFilter"))
     {
         Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp"]
     };
 
-    private static readonly FilePickerFileType VideoFileFilter = new("Video / Media (MP4, MOV, MKV, WEBM)")
+    private static FilePickerFileType CreateVideoFileFilter() => new(LocalizationService.Instance.Get("FilePicker_VideosFilter"))
     {
         Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.m4v", "*.avi"]
     };
 
-    private static readonly FilePickerFileType AudioFileFilter = new("Audio / Musica (MP3, WAV, AAC, FLAC)")
+    private static FilePickerFileType CreateAudioFileFilter() => new(LocalizationService.Instance.Get("FilePicker_AudioFilter"))
     {
         Patterns = ["*.mp3", "*.wav", "*.aac", "*.m4a", "*.flac", "*.ogg", "*.wma"]
     };
 
-    private static readonly FilePickerFileType SaveProjectFileFilter = new("Progetto Regia KHvision (*.khv)")
+    private static FilePickerFileType CreateSaveProjectFileFilter() => new(LocalizationService.Instance.Get("FilePicker_SaveProjectFilter"))
     {
         Patterns = ["*.khv"]
     };
 
-    private static readonly FilePickerFileType OpenProjectFileFilter = new("Progetti KHvision (*.khv, *.khv.json)")
+    private static FilePickerFileType CreateOpenProjectFileFilter() => new(LocalizationService.Instance.Get("FilePicker_OpenProjectFilter"))
     {
         Patterns = ["*.khv", "*.khv.json"]
     };
 
-    private static readonly FilePickerFileType LegacyProjectFileFilter = new("Progetto KHvision Legacy (*.khv.json)")
+    private static FilePickerFileType CreateLegacyProjectFileFilter() => new(LocalizationService.Instance.Get("FilePicker_LegacyProjectFilter"))
     {
         Patterns = ["*.khv.json"]
     };
@@ -601,10 +602,10 @@ public partial class MainWindow : Window
             IStorageFolder? startFolder = await ResolveDefaultProjectsFolderAsync();
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Apri progetto KHvision (*.khv, *.khv.json)",
+                Title = LocalizationService.Instance.Get("FilePicker_OpenProjectTitle"),
                 AllowMultiple = false,
                 SuggestedStartLocation = startFolder,
-                FileTypeFilter = [OpenProjectFileFilter, SaveProjectFileFilter, LegacyProjectFileFilter]
+                FileTypeFilter = [CreateOpenProjectFileFilter(), CreateSaveProjectFileFilter(), CreateLegacyProjectFileFilter()]
             });
 
             selectedPath = files.FirstOrDefault()?.TryGetLocalPath();
@@ -644,7 +645,7 @@ public partial class MainWindow : Window
             {
                 _boundViewModel.LogError("Project", $"Errore apertura progetto '{path}'", ex);
                 _boundViewModel.IsStatusWarning = true;
-                _boundViewModel.StatusMessage = $"Errore apertura progetto: {ex.Message}";
+                _boundViewModel.StatusMessage = LocalizationService.Instance.Format("Main_Status_ProjectOpenError", ex.Message);
                 return;
             }
 
@@ -657,7 +658,7 @@ public partial class MainWindow : Window
                 MissingMediaDialogResult? relinkResult = await relinkDialog.ShowDialog<MissingMediaDialogResult?>(this);
                 if (relinkResult is null)
                 {
-                    _boundViewModel.StatusMessage = "Apertura progetto annullata";
+                    _boundViewModel.StatusMessage = LocalizationService.Instance.Get("Main_Status_ProjectOpenCanceled");
                     return;
                 }
 
@@ -729,9 +730,11 @@ public partial class MainWindow : Window
             {
                 string baseName = _boundViewModel.ProjectDisplayName;
                 if (string.IsNullOrWhiteSpace(baseName) ||
-                    string.Equals(baseName, "Senza titolo", StringComparison.OrdinalIgnoreCase))
+                    string.Equals(baseName, "Senza titolo", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(baseName, "Untitled", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(baseName, LocalizationService.Instance.Get("Common_Untitled"), StringComparison.OrdinalIgnoreCase))
                 {
-                    suggested = "Progetto_KHvision.khv";
+                    suggested = LocalizationService.Instance.Get("Common_SuggestedProjectFileName");
                 }
                 else
                 {
@@ -757,11 +760,11 @@ public partial class MainWindow : Window
             IStorageFolder? startFolder = await ResolveDefaultProjectsFolderAsync();
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Salva progetto KHvision (*.khv)",
+                Title = LocalizationService.Instance.Get("FilePicker_SaveProjectTitle"),
                 SuggestedFileName = suggested,
                 DefaultExtension = "khv",
                 SuggestedStartLocation = startFolder,
-                FileTypeChoices = [SaveProjectFileFilter, LegacyProjectFileFilter]
+                FileTypeChoices = [CreateSaveProjectFileFilter(), CreateLegacyProjectFileFilter()]
             });
 
             targetPath = file?.TryGetLocalPath();
@@ -867,16 +870,18 @@ public partial class MainWindow : Window
             return;
         }
 
-        string initial = string.Equals(currentName, "Senza titolo", StringComparison.OrdinalIgnoreCase)
+        string initial = string.Equals(currentName, "Senza titolo", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(currentName, "Untitled", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(currentName, LocalizationService.Instance.Get("Common_Untitled"), StringComparison.OrdinalIgnoreCase)
             ? string.Empty
             : currentName;
 
         var dialog = new RenameSourceDialog(
             initial,
-            windowTitle: "KHvision — Rinomina Progetto",
-            headerTitle: "RINOMINA PROGETTO",
-            fieldLabel: "NOME PROGETTO",
-            watermark: "Es. Congresso Domenica Mattina...");
+            windowTitle: LocalizationService.Instance.Get("Rename_ProjectWindowTitle"),
+            headerTitle: LocalizationService.Instance.Get("Rename_ProjectHeaderTitle"),
+            fieldLabel: LocalizationService.Instance.Get("Rename_ProjectFieldLabel"),
+            watermark: LocalizationService.Instance.Get("Rename_ProjectWatermark"));
 
         string? newName = await dialog.ShowDialog<string?>(this);
         if (!string.IsNullOrWhiteSpace(newName))
@@ -939,9 +944,9 @@ public partial class MainWindow : Window
 
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Seleziona Logo Evento DSK (PNG consigliato)",
+            Title = LocalizationService.Instance.Get("FilePicker_PickDskLogoTitle"),
             AllowMultiple = false,
-            FileTypeFilter = [ImageFileFilter]
+            FileTypeFilter = [CreateImageFileFilter()]
         });
 
         string? path = files.FirstOrDefault()?.TryGetLocalPath();
@@ -964,9 +969,9 @@ public partial class MainWindow : Window
 
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Seleziona immagine (PNG / JPG / BMP)",
+            Title = LocalizationService.Instance.Get("FilePicker_PickImageTitle"),
             AllowMultiple = false,
-            FileTypeFilter = [ImageFileFilter]
+            FileTypeFilter = [CreateImageFileFilter()]
         });
 
         string? path = files.FirstOrDefault()?.TryGetLocalPath();
@@ -985,9 +990,9 @@ public partial class MainWindow : Window
 
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Seleziona video (MP4 / MOV / MKV / WEBM)",
+            Title = LocalizationService.Instance.Get("FilePicker_PickVideoTitle"),
             AllowMultiple = false,
-            FileTypeFilter = [VideoFileFilter]
+            FileTypeFilter = [CreateVideoFileFilter()]
         });
 
         string? path = files.FirstOrDefault()?.TryGetLocalPath();
@@ -1006,9 +1011,9 @@ public partial class MainWindow : Window
 
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Seleziona file audio (MP3 / WAV / AAC / FLAC)",
+            Title = LocalizationService.Instance.Get("FilePicker_PickAudioTitle"),
             AllowMultiple = true,
-            FileTypeFilter = [AudioFileFilter]
+            FileTypeFilter = [CreateAudioFileFilter()]
         });
 
         var localPaths = files

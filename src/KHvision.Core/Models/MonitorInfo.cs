@@ -1,3 +1,5 @@
+using KHvision.Core.Localization;
+
 namespace KHvision.Core.Models;
 
 /// <summary>
@@ -17,6 +19,6 @@ public sealed record MonitorInfo
     public string ResolutionText => $"{Width}x{Height}";
 
     public string DisplayLabel => IsPrimary
-        ? $"Display {Index} — {Width}x{Height} (Principale)"
-        : $"Display {Index} — {Width}x{Height}";
+        ? LocalizationService.Instance.Format("Monitor_DisplayPrimary", Index, Width, Height)
+        : LocalizationService.Instance.Format("Monitor_Display", Index, Width, Height);
 }

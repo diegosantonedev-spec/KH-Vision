@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.App.Views;
@@ -54,7 +55,8 @@ public partial class CameraPickerDialog : Window
         RefreshButton.IsEnabled = false;
         ConfirmButton.IsEnabled = false;
         EmptyStateText.IsVisible = false;
-        DeviceCountText.Text = "Ricerca...";
+        EmptyStateText.Text = LocalizationService.Instance.Get("Camera_EmptyState");
+        DeviceCountText.Text = LocalizationService.Instance.Get("Camera_Searching");
 
         string? previousDeviceId = (CamerasListBox.SelectedItem as CameraDeviceInfo)?.DeviceId;
         string? prevAudioId = (AudioDeviceComboBox.SelectedItem as AudioCaptureDeviceInfo)?.Id;
@@ -92,7 +94,9 @@ public partial class CameraPickerDialog : Window
 
             CamerasListBox.ItemsSource = cameras;
             EmptyStateText.IsVisible = cameras.Count == 0;
-            DeviceCountText.Text = cameras.Count == 1 ? "1 dispositivo" : $"{cameras.Count} dispositivi";
+            DeviceCountText.Text = cameras.Count == 1
+                ? LocalizationService.Instance.Get("Camera_DeviceCountSingle")
+                : LocalizationService.Instance.Format("Camera_DeviceCountMultiple", cameras.Count);
 
             if (cameras.Count > 0)
             {
@@ -114,9 +118,9 @@ public partial class CameraPickerDialog : Window
         catch (Exception ex)
         {
             CamerasListBox.ItemsSource = Array.Empty<CameraDeviceInfo>();
-            EmptyStateText.Text = $"Errore durante la scansione telecamere: {ex.Message}";
+            EmptyStateText.Text = LocalizationService.Instance.Format("Camera_ScanError", ex.Message);
             EmptyStateText.IsVisible = true;
-            DeviceCountText.Text = "Errore";
+            DeviceCountText.Text = LocalizationService.Instance.Get("Common_Error");
             PopulateFormats(null);
         }
         finally
@@ -132,7 +136,7 @@ public partial class CameraPickerDialog : Window
         {
             FormatComboBox.ItemsSource = new[]
             {
-                AutoFormatPlaceholder with { Subtype = "Formato automatico" }
+                AutoFormatPlaceholder with { Subtype = LocalizationService.Instance.Get("Camera_FormatAuto") }
             };
             FormatComboBox.SelectedIndex = 0;
             FormatComboBox.IsEnabled = false;

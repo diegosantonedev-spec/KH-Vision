@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using KHvision.App.Services;
+using KHvision.Core.Localization;
 using KHvision.Core.Updates;
 
 namespace KHvision.App.Views;
@@ -61,10 +62,10 @@ public partial class UpdateNotificationDialog : Window
 
         if (isMandatory)
         {
-            Title = "KHvision — Aggiornamento obbligatorio richiesto";
-            HeaderTitleText.Text = "AGGIORNAMENTO OBBLIGATORIO";
+            Title = LocalizationService.Instance.Get("Update_WindowTitle_Mandatory");
+            HeaderTitleText.Text = LocalizationService.Instance.Get("Update_Header_Mandatory");
             HeaderAccentDot.Background = new SolidColorBrush(Color.Parse("#EF4444"));
-            ChannelBadgeText.Text = "OBBLIGATORIO";
+            ChannelBadgeText.Text = LocalizationService.Instance.Get("Update_Channel_Mandatory");
             ChannelBadgeText.Foreground = new SolidColorBrush(Color.Parse("#FCA5A5"));
             ChannelBadgeBorder.Background = new SolidColorBrush(Color.Parse("#351618"));
             ChannelBadgeBorder.BorderBrush = new SolidColorBrush(Color.Parse("#EF4444"));
@@ -72,7 +73,7 @@ public partial class UpdateNotificationDialog : Window
 
             MandatoryBannerBorder.IsVisible = true;
             MandatoryReasonText.Text = string.IsNullOrWhiteSpace(_result.MandatoryReason)
-                ? "È richiesto l'aggiornamento alla nuova versione minima supportata prima di operare in diretta."
+                ? LocalizationService.Instance.Get("Update_MandatoryDefaultReason")
                 : _result.MandatoryReason;
 
             LaterBtn.IsVisible = false;
@@ -82,10 +83,10 @@ public partial class UpdateNotificationDialog : Window
         }
         else if (string.Equals(_result.TargetChannel, "beta", StringComparison.OrdinalIgnoreCase))
         {
-            Title = "KHvision — Nuova versione Beta disponibile";
-            HeaderTitleText.Text = "AGGIORNAMENTO BETA DISPONIBILE";
+            Title = LocalizationService.Instance.Get("Update_WindowTitle_Beta");
+            HeaderTitleText.Text = LocalizationService.Instance.Get("Update_Header_Beta");
             HeaderAccentDot.Background = new SolidColorBrush(Color.Parse("#F59E0B"));
-            ChannelBadgeText.Text = "BETA";
+            ChannelBadgeText.Text = LocalizationService.Instance.Get("Update_Channel_Beta");
             ChannelBadgeText.Foreground = new SolidColorBrush(Color.Parse("#F59E0B"));
             ChannelBadgeBorder.Background = new SolidColorBrush(Color.Parse("#35250D"));
             ChannelBadgeBorder.BorderBrush = new SolidColorBrush(Color.Parse("#F59E0B"));
@@ -93,10 +94,10 @@ public partial class UpdateNotificationDialog : Window
         }
         else
         {
-            Title = "KHvision — Aggiornamento Disponibile";
-            HeaderTitleText.Text = "AGGIORNAMENTO DISPONIBILE";
+            Title = LocalizationService.Instance.Get("Update_WindowTitle_Available");
+            HeaderTitleText.Text = LocalizationService.Instance.Get("Update_Header_Available");
             HeaderAccentDot.Background = new SolidColorBrush(Color.Parse("#22C55E"));
-            ChannelBadgeText.Text = "STABILE";
+            ChannelBadgeText.Text = LocalizationService.Instance.Get("Update_Channel_Stable");
             ChannelBadgeText.Foreground = new SolidColorBrush(Color.Parse("#22C55E"));
             ChannelBadgeBorder.Background = new SolidColorBrush(Color.Parse("#132A1C"));
             ChannelBadgeBorder.BorderBrush = new SolidColorBrush(Color.Parse("#22C55E"));
@@ -114,7 +115,7 @@ public partial class UpdateNotificationDialog : Window
         {
             ChangelogItemsPanel.Children.Add(new TextBlock
             {
-                Text = "Consulta la pagina di rilascio ufficiale per i dettagli completi di questa versione.",
+                Text = LocalizationService.Instance.Get("Update_ChangelogFallback"),
                 FontSize = 11,
                 Foreground = new SolidColorBrush(Color.Parse("#8E95A2")),
                 TextWrapping = TextWrapping.Wrap
@@ -175,12 +176,12 @@ public partial class UpdateNotificationDialog : Window
             ActionFeedbackText.IsVisible = true;
             if (opened)
             {
-                ActionFeedbackText.Text = "Pagina di download aperta nel browser. Chiudi KHvision prima di installare l'aggiornamento.";
+                ActionFeedbackText.Text = LocalizationService.Instance.Get("Update_Feedback_BrowserOpened");
                 ActionFeedbackText.Foreground = new SolidColorBrush(Color.Parse("#22C55E"));
             }
             else
             {
-                ActionFeedbackText.Text = "Impossibile aprire automaticamente il browser di sistema.";
+                ActionFeedbackText.Text = LocalizationService.Instance.Get("Update_Feedback_BrowserFailed");
                 ActionFeedbackText.Foreground = new SolidColorBrush(Color.Parse("#F59E0B"));
             }
 

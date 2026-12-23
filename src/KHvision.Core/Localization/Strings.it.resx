@@ -1,0 +1,963 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <!-- Common & Keycaps -->
+  <data name="Common_Close" xml:space="preserve"><value>Chiudi</value></data>
+  <data name="Common_Saved" xml:space="preserve"><value>Salvato</value></data>
+  <data name="Common_SaveSettings" xml:space="preserve"><value>Salva Impostazioni</value></data>
+  <data name="Common_Copy" xml:space="preserve"><value>Copia</value></data>
+  <data name="Common_Browse" xml:space="preserve"><value>Sfoglia...</value></data>
+  <data name="Common_None" xml:space="preserve"><value>Nessuno</value></data>
+  <data name="Common_Untitled" xml:space="preserve"><value>Senza titolo</value></data>
+  <data name="Common_Delete" xml:space="preserve"><value>Elimina</value></data>
+  <data name="Common_Duplicate" xml:space="preserve"><value>Duplica</value></data>
+  <data name="Common_Update" xml:space="preserve"><value>Aggiorna</value></data>
+  <data name="Common_Default" xml:space="preserve"><value>Default</value></data>
+  <data name="Key_Enter" xml:space="preserve"><value>INVIO</value></data>
+  <data name="Key_Space" xml:space="preserve"><value>SPAZIO</value></data>
+
+  <!-- Settings Window -->
+  <data name="Settings_WindowTitle" xml:space="preserve"><value>KH-Vision — Impostazioni di Sistema</value></data>
+  <data name="Settings_HeaderTitle" xml:space="preserve"><value>IMPOSTAZIONI DI SISTEMA</value></data>
+  <data name="Settings_Tab_Video" xml:space="preserve"><value>VIDEO</value></data>
+  <data name="Settings_Tab_Audio" xml:space="preserve"><value>AUDIO</value></data>
+  <data name="Settings_Tab_KhTimer" xml:space="preserve"><value>KH TIMER</value></data>
+  <data name="Settings_Tab_WebRemote" xml:space="preserve"><value>WEB REMOTE &amp; TALLY</value></data>
+  <data name="Settings_Tab_General" xml:space="preserve"><value>GENERALE &amp; SCORCIATOIE</value></data>
+
+  <!-- Settings: Video Tab -->
+  <data name="Settings_Video_CompositorRateTitle" xml:space="preserve"><value>FREQUENZA VIDEO COMPOSITOR</value></data>
+  <data name="Settings_Video_Fps50" xml:space="preserve"><value>50 Hz · PAL Europa</value></data>
+  <data name="Settings_Video_Fps60" xml:space="preserve"><value>60 Hz · NTSC / PC</value></data>
+  <data name="Settings_Video_AppliedInstantlyHint" xml:space="preserve"><value>Applicato istantaneamente senza riavviare.</value></data>
+  <data name="Settings_Video_CanvasTitle" xml:space="preserve"><value>RISOLUZIONE CANVAS INTERNO</value></data>
+  <data name="Settings_Video_Canvas1080" xml:space="preserve"><value>1920x1080 · Full HD</value></data>
+  <data name="Settings_Video_Canvas720" xml:space="preserve"><value>1280x720 · HD</value></data>
+  <data name="Settings_Video_CanvasRestartNotice" xml:space="preserve"><value>Nota: la nuova risoluzione canvas verrà applicata al riavvio di KH-Vision.</value></data>
+  <data name="Settings_Video_PreferredMonitorTitle" xml:space="preserve"><value>MONITOR OUTPUT PREFERITO</value></data>
+  <data name="Settings_Video_RefreshDisplays" xml:space="preserve"><value>Aggiorna Display</value></data>
+  <data name="Settings_Video_IdentifyMonitors" xml:space="preserve"><value>Identifica Monitor</value></data>
+  <data name="Settings_Video_ShiftEscClosesOutput" xml:space="preserve"><value>Combinazione Shift + ESC chiude la finestra Output Live</value></data>
+  <data name="Settings_Video_GraphicsTitle" xml:space="preserve"><value>GRAFICA E TRANSIZIONI (DSK / PiP)</value></data>
+  <data name="Settings_Video_FadeDskMs" xml:space="preserve"><value>FADE DSK (ms)</value></data>
+  <data name="Settings_Video_FadePipMs" xml:space="preserve"><value>FADE PiP (ms)</value></data>
+  <data name="Settings_Video_PipBorder" xml:space="preserve"><value>BORDO RIQUADRO PiP</value></data>
+  <data name="Settings_Video_StageMonitorTitle" xml:space="preserve"><value>MONITOR DI PALCO (CONFIDENCE MONITOR)</value></data>
+  <data name="Settings_Video_DedicatedStageMonitor" xml:space="preserve"><value>MONITOR PALCO DEDICATO</value></data>
+  <data name="Settings_Video_StageConflictNotice" xml:space="preserve"><value>Attenzione: Monitor Output Live e Monitor Palco coincidono — non potranno essere attivi contemporaneamente sullo stesso schermo.</value></data>
+  <data name="Settings_Video_StageShowClock" xml:space="preserve"><value>Orologio</value></data>
+  <data name="Settings_Video_StageShowKhTimer" xml:space="preserve"><value>Countdown KH Timer</value></data>
+  <data name="Settings_Video_StageShowProgramPreview" xml:space="preserve"><value>Anteprima PGM</value></data>
+  <data name="Settings_Video_StageShowPartTitle" xml:space="preserve"><value>Titolo Parte</value></data>
+  <data name="Settings_Video_StageClock24h" xml:space="preserve"><value>Formato 24h</value></data>
+
+  <!-- Settings: Audio Tab -->
+  <data name="Settings_Audio_OutputsTitle" xml:space="preserve"><value>USCITE AUDIO WASAPI</value></data>
+  <data name="Settings_Audio_RefreshDevices" xml:space="preserve"><value>Aggiorna Dispositivi</value></data>
+  <data name="Settings_Audio_RefreshingDevices" xml:space="preserve"><value>Aggiornamento...</value></data>
+  <data name="Settings_Audio_PgmOutLabel" xml:space="preserve"><value>PGM OUT (MASTER)</value></data>
+  <data name="Settings_Audio_CueOutLabel" xml:space="preserve"><value>CUE OUT (CUFFIE)</value></data>
+  <data name="Settings_Audio_LimiterTitle" xml:space="preserve"><value>SOGLIA MASTER SAFETY LIMITER</value></data>
+  <data name="Settings_Audio_LimiterHint" xml:space="preserve"><value>Protezione soft-brickwall sul bus PGM Master verso l'impianto di sala (default: -1.0 dBFS).</value></data>
+  <data name="Settings_Audio_TestToneTitle" xml:space="preserve"><value>GENERATORE TEST AUDIO</value></data>
+  <data name="Settings_Audio_TestToneLabel" xml:space="preserve"><value>1kHz TONE (-20 dBFS su TEST BARS)</value></data>
+  <data name="Settings_Audio_TestToneHint" xml:space="preserve"><value>Inietta un segnale sinusoidale di taratura a 1 kHz sulla sorgente TEST BARS per allineamento mixer esterno.</value></data>
+  <data name="Settings_Audio_DefaultAfvLabel" xml:space="preserve"><value>AFV (Audio Follows Video) attivo di default all'avvio e su Nuovo Progetto</value></data>
+  <data name="Settings_Audio_DefaultAfvHint" xml:space="preserve"><value>Sincronizza automaticamente l'audio della sorgente con CUT, FADE e FTB.</value></data>
+
+  <!-- Settings: KH Timer Tab -->
+  <data name="Settings_KhTimer_StatusTitle" xml:space="preserve"><value>STATO CONNESSIONE KH TIMER</value></data>
+  <data name="Settings_KhTimer_CredentialsTitle" xml:space="preserve"><value>CREDENZIALI DI CONNESSIONE</value></data>
+  <data name="Settings_KhTimer_ServerAddress" xml:space="preserve"><value>INDIRIZZO SERVER</value></data>
+  <data name="Settings_KhTimer_ServerWatermark" xml:space="preserve"><value>http://192.168.0.20:8080 oppure link QR di abbinamento</value></data>
+  <data name="Settings_KhTimer_SessionPin" xml:space="preserve"><value>PIN SESSIONE</value></data>
+  <data name="Settings_KhTimer_PinWatermark" xml:space="preserve"><value>Inserisci PIN (non richiesto con link QR)</value></data>
+  <data name="Settings_KhTimer_RamSecurityHint" xml:space="preserve"><value>PIN e sessione restano solo in RAM e non vengono salvati su disco.</value></data>
+  <data name="Settings_KhTimer_Disconnect" xml:space="preserve"><value>DISCONNETTI</value></data>
+  <data name="Settings_KhTimer_Connect" xml:space="preserve"><value>CONNETTI</value></data>
+  <data name="Settings_KhTimer_OverlayTitle" xml:space="preserve"><value>OVERLAY VIDEO IN ONDA</value></data>
+  <data name="Settings_KhTimer_OverlayToggle" xml:space="preserve"><value>Mostra overlay timer su Program (PGM)</value></data>
+  <data name="Settings_KhTimer_OverlayHint" xml:space="preserve"><value>Visualizza il badge countdown direttamente sopra l'uscita video principale quando KH Timer è connesso.</value></data>
+  <data name="Settings_KhTimer_SyncedProgramTitle" xml:space="preserve"><value>PROGRAMMA SINCRONIZZATO</value></data>
+
+  <!-- Settings: Web Remote Tab -->
+  <data name="Settings_WebRemote_EnableSwitch" xml:space="preserve"><value>Attiva Server Web-Remote (LAN)</value></data>
+  <data name="Settings_WebRemote_Port" xml:space="preserve"><value>PORTA</value></data>
+  <data name="Settings_WebRemote_AllowCommands" xml:space="preserve"><value>Consenti Comandi Regia (Remote Control)</value></data>
+  <data name="Settings_WebRemote_AllowCommandsHint" xml:space="preserve"><value>Di default è attivo solo il Tally Light in sola lettura. Abilita solo se vuoi usare smartphone/tablet come telecomando.</value></data>
+  <data name="Settings_WebRemote_IncludePip" xml:space="preserve"><value>Includi PiP / LIS nel TALLY (LIVE rosso anche per sorgente nel riquadro PiP)</value></data>
+  <data name="Settings_WebRemote_LocalUrl" xml:space="preserve"><value>URL LOCALE</value></data>
+  <data name="Settings_WebRemote_SessionPinTitle" xml:space="preserve"><value>PIN SESSIONE (6 CIFRE · SOLO IN RAM)</value></data>
+  <data name="Settings_WebRemote_RegeneratePin" xml:space="preserve"><value>Rigenera PIN</value></data>
+  <data name="Settings_WebRemote_RamSecurityHint" xml:space="preserve"><value>PIN, sessioni e token QR restano solo in RAM e si rigenerano ad ogni avvio del server.</value></data>
+  <data name="Settings_WebRemote_StoppedHint" xml:space="preserve"><value>Attiva il server Web-Remote per generare QR Code e PIN temporaneo in RAM. Accessibile senza privilegi di Amministratore sulla stessa rete Wi-Fi/LAN.</value></data>
+
+  <!-- Settings: General & Shortcuts Tab -->
+  <data name="Settings_General_LanguageTitle" xml:space="preserve"><value>LINGUA INTERFACCIA</value></data>
+  <data name="Settings_General_LanguageLabel" xml:space="preserve"><value>LANGUAGE / LINGUA</value></data>
+  <data name="Settings_General_LanguageHint" xml:space="preserve"><value>Applicata istantaneamente su tutta la regia al salvataggio (protetta da SAFE LOCK).</value></data>
+  <data name="Settings_General_UpdatesTitle" xml:space="preserve"><value>AGGIORNAMENTI E AVVISI</value></data>
+  <data name="Settings_General_CurrentVersionLabel" xml:space="preserve"><value>Versione corrente: </value></data>
+  <data name="Settings_General_CheckUpdatesNow" xml:space="preserve"><value>VERIFICA AGGIORNAMENTI ORA</value></data>
+  <data name="Settings_General_CheckingUpdates" xml:space="preserve"><value>VERIFICA IN CORSO...</value></data>
+  <data name="Settings_General_CheckUpdatesOnStartup" xml:space="preserve"><value>Controlla aggiornamenti all'avvio</value></data>
+  <data name="Settings_General_IncludeBetaUpdates" xml:space="preserve"><value>Includi versioni Beta (opzionali)</value></data>
+  <data name="Settings_General_BetaHint" xml:space="preserve"><value>Le versioni Beta restano opzionali salvo quando richieste come versione minima obbligatoria.</value></data>
+  <data name="Settings_General_ConfirmOnClose" xml:space="preserve"><value>Chiedi conferma alla chiusura se il progetto ha modifiche non salvate</value></data>
+  <data name="Settings_General_ProjectsFolder" xml:space="preserve"><value>CARTELLA PROGETTI</value></data>
+  <data name="Settings_General_ProjectsFolderWatermark" xml:space="preserve"><value>(Predefinita di sistema)</value></data>
+  <data name="Settings_General_ShortcutsTitle" xml:space="preserve"><value>SCORCIATOIE TASTIERA BROADCAST</value></data>
+  <data name="Settings_Shortcut_Cut" xml:space="preserve"><value>Taglio immediato CUT</value></data>
+  <data name="Settings_Shortcut_SafeLock" xml:space="preserve"><value>Attiva/Disattiva SAFE LOCK</value></data>
+  <data name="Settings_Shortcut_Space" xml:space="preserve"><value>Cue GO (con Scaletta attiva) / FADE</value></data>
+  <data name="Settings_Shortcut_Save" xml:space="preserve"><value>Salva progetto</value></data>
+  <data name="Settings_Shortcut_Ftb" xml:space="preserve"><value>Emergenza FTB (Nero)</value></data>
+  <data name="Settings_Shortcut_SaveAs" xml:space="preserve"><value>Salva progetto come...</value></data>
+  <data name="Settings_Shortcut_CloseOutput" xml:space="preserve"><value>Chiude Output Live</value></data>
+  <data name="Settings_Shortcut_OpenNew" xml:space="preserve"><value>Apri / Nuovo progetto</value></data>
+  <data name="Settings_General_DiagnosticsTitle" xml:space="preserve"><value>DIAGNOSTICA E FILE</value></data>
+  <data name="Settings_General_OpenSettingsFolder" xml:space="preserve"><value>Apri cartella impostazioni</value></data>
+  <data name="Settings_General_OpenLogsFolder" xml:space="preserve"><value>Apri cartella logs</value></data>
+
+  <!-- Settings: Dynamic Code-Behind Messages -->
+  <data name="Settings_Option_WindowsDefault" xml:space="preserve"><value>Predefinito Windows</value></data>
+  <data name="Settings_Option_DisabledOff" xml:space="preserve"><value>Disabilitato (Off)</value></data>
+  <data name="Settings_Option_AutoSecondaryMonitor" xml:space="preserve"><value>Automatico (Monitor Secondario)</value></data>
+  <data name="Settings_Option_AutoFreeMonitor" xml:space="preserve"><value>Automatico (Monitor Libero)</value></data>
+  <data name="Settings_Option_MonitorDisconnected" xml:space="preserve"><value>{0} (non collegato)</value></data>
+  <data name="Settings_Footer_AllSaved" xml:space="preserve"><value>✓ Tutte le modifiche salvate</value></data>
+  <data name="Settings_Footer_PendingChanges" xml:space="preserve"><value>Modifiche pendenti — clicca Salva Impostazioni per applicare.</value></data>
+  <data name="Settings_Footer_SavedRestartCanvas" xml:space="preserve"><value>✓ Impostazioni salvate — la risoluzione canvas sarà applicata al riavvio.</value></data>
+  <data name="Settings_Footer_SavedApplied" xml:space="preserve"><value>✓ Impostazioni salvate e applicate.</value></data>
+  <data name="Settings_Footer_WasapiRefreshed" xml:space="preserve"><value>Dispositivi WASAPI aggiornati ({0} rilevati).</value></data>
+  <data name="Settings_Footer_DisplaysRefreshed" xml:space="preserve"><value>Elenco display aggiornato ({0} rilevati).</value></data>
+  <data name="Settings_Footer_NoMonitorsToIdentify" xml:space="preserve"><value>Nessun monitor fisico rilevato da identificare.</value></data>
+  <data name="Settings_Footer_MonitorsIdentified" xml:space="preserve"><value>Identificazione visualizzata su {0} monitor (2.4s).</value></data>
+  <data name="Settings_Footer_KhTimerConnecting" xml:space="preserve"><value>Connessione a KH Timer in corso...</value></data>
+  <data name="Settings_Footer_KhTimerConnected" xml:space="preserve"><value>✓ KH Timer connesso: {0}</value></data>
+  <data name="Settings_Footer_KhTimerError" xml:space="preserve"><value>KH Timer: {0}</value></data>
+  <data name="Settings_Footer_KhTimerDisconnected" xml:space="preserve"><value>KH Timer disconnesso.</value></data>
+  <data name="Settings_Footer_WebRemoteStarting" xml:space="preserve"><value>Avvio server Web-Remote...</value></data>
+  <data name="Settings_Footer_WebRemoteStopping" xml:space="preserve"><value>Arresto server Web-Remote...</value></data>
+  <data name="Settings_Footer_WebRemoteActive" xml:space="preserve"><value>✓ Web-Remote attivo su {0}</value></data>
+  <data name="Settings_Footer_WebRemoteStopped" xml:space="preserve"><value>Web-Remote arrestato.</value></data>
+  <data name="Settings_Footer_WebRemotePortSet" xml:space="preserve"><value>Porta Web-Remote impostata su {0}.</value></data>
+  <data name="Settings_Footer_WebRemotePortInvalid" xml:space="preserve"><value>Porta non valida: usa un valore tra {0} e {1}.</value></data>
+  <data name="Settings_Footer_WebRemoteCommandsOn" xml:space="preserve"><value>Web-Remote: Comandi Regia abilitati.</value></data>
+  <data name="Settings_Footer_WebRemoteCommandsOff" xml:space="preserve"><value>Web-Remote: Solo Tally Light (sola lettura).</value></data>
+  <data name="Settings_Footer_WebRemoteUrlCopied" xml:space="preserve"><value>✓ URL Web-Remote copiato negli appunti.</value></data>
+  <data name="Settings_Footer_CheckingUpdates" xml:space="preserve"><value>Controllo aggiornamenti in corso...</value></data>
+  <data name="Settings_Footer_UpdateCheckFailed" xml:space="preserve"><value>Controllo aggiornamenti non riuscito.</value></data>
+  <data name="Settings_Footer_MandatoryUpdate" xml:space="preserve"><value>Aggiornamento obbligatorio richiesto: v{0}.</value></data>
+  <data name="Settings_Footer_OptionalUpdate" xml:space="preserve"><value>Nuova versione disponibile: v{0}.</value></data>
+  <data name="Settings_Footer_UpToDate" xml:space="preserve"><value>✓ KH-Vision è aggiornato ({0}).</value></data>
+  <data name="Settings_Dialog_SelectProjectsFolderTitle" xml:space="preserve"><value>Seleziona cartella predefinita progetti KH-Vision</value></data>
+
+  <!-- Main Window: Top Bar -->
+  <data name="Main_FileMenu_Label" xml:space="preserve"><value>File</value></data>
+  <data name="Main_FileMenu_Tooltip" xml:space="preserve"><value>Menu Progetto (Nuovo, Apri, Salva, Salva come)</value></data>
+  <data name="Main_FileMenu_New" xml:space="preserve"><value>Nuovo progetto</value></data>
+  <data name="Main_FileMenu_Open" xml:space="preserve"><value>Apri progetto...</value></data>
+  <data name="Main_FileMenu_Save" xml:space="preserve"><value>Salva</value></data>
+  <data name="Main_FileMenu_SaveAs" xml:space="preserve"><value>Salva come...</value></data>
+  <data name="Main_ProjectRename_Tooltip" xml:space="preserve"><value>Clicca per rinominare il progetto</value></data>
+  <data name="Main_CueDockToggle_Tooltip" xml:space="preserve"><value>Apri/chiudi la scaletta operativa Cue Dock (regia guidata GO / SPAZIO)</value></data>
+  <data name="Main_Notices_Tooltip" xml:space="preserve"><value>Clicca per rileggere gli avvisi operativi attivi</value></data>
+  <data name="Main_SettingsButton" xml:space="preserve"><value>IMPOSTAZIONI</value></data>
+  <data name="Main_SettingsButton_Tooltip" xml:space="preserve"><value>Impostazioni di sistema (Video, Monitor, Audio WASAPI, KH Timer, Remote) — bloccato in SAFE LOCK</value></data>
+  <data name="Main_SafeLock_Tooltip" xml:space="preserve"><value>Modalità blocco operatore SAFE LOCK (Ctrl+L): blocca configurazioni critiche mantenendo operativi i comandi live</value></data>
+  <data name="Main_StageButton_Wait" xml:space="preserve"><value>PALCO ATTESA...</value></data>
+  <data name="Main_StageButton_On" xml:space="preserve"><value>PALCO: ON</value></data>
+  <data name="Main_StageButton_Off" xml:space="preserve"><value>PALCO: OFF</value></data>
+  <data name="Main_StageMonitor_Tooltip" xml:space="preserve"><value>Monitor di Palco / Confidence Monitor ({0}) — Configurabile in Impostazioni &gt; Video (bloccato in SAFE LOCK)</value></data>
+  <data name="Main_OutputLive_Wait" xml:space="preserve"><value>HDMI ATTESA...</value></data>
+  <data name="Main_OutputLive_On" xml:space="preserve"><value>OUTPUT LIVE: ON</value></data>
+  <data name="Main_OutputLive_Off" xml:space="preserve"><value>OUTPUT LIVE: OFF</value></data>
+  <data name="Main_OutputLive_Tooltip" xml:space="preserve"><value>Output Live · Display {0} ({1}) — {2}</value></data>
+  <data name="Main_OutputLive_TooltipNone" xml:space="preserve"><value>Output Live · Nessun monitor output rilevato (configura in Impostazioni &gt; Video)</value></data>
+  <data name="Main_UpdateBadge_Mandatory" xml:space="preserve"><value>AGGIORNAMENTO OBBLIGATORIO</value></data>
+  <data name="Main_UpdateBadge_Generic" xml:space="preserve"><value>AGGIORNAMENTO</value></data>
+  <data name="Main_UpdateBadge_Version" xml:space="preserve"><value>AGGIORNAMENTO v{0}</value></data>
+  <data name="Main_UpdateBadge_TooltipMandatory" xml:space="preserve"><value>Aggiornamento obbligatorio richiesto (v{0}) — clicca per i dettagli</value></data>
+  <data name="Main_UpdateBadge_TooltipOptional" xml:space="preserve"><value>Nuova versione disponibile (v{0}) — clicca per scaricare o vedere le novità</value></data>
+  <data name="Main_NoticesBadge_Single" xml:space="preserve"><value>AVVISO</value></data>
+  <data name="Main_NoticesBadge_Multiple" xml:space="preserve"><value>AVVISI ({0})</value></data>
+  <data name="Main_WebRemote_StatusRunning" xml:space="preserve"><value>ATTIVO</value></data>
+  <data name="Main_WebRemote_StatusStopped" xml:space="preserve"><value>SPENTO</value></data>
+  <data name="Main_WebRemote_ModeControl" xml:space="preserve"><value>TALLY + COMANDI REGIA</value></data>
+  <data name="Main_WebRemote_ModeReadOnly" xml:space="preserve"><value>SOLO TALLY (SOLA LETTURA)</value></data>
+  <data name="Main_WebRemote_ClientsSingle" xml:space="preserve"><value>1 client connesso</value></data>
+  <data name="Main_WebRemote_ClientsMultiple" xml:space="preserve"><value>{0} client connessi</value></data>
+  <data name="Main_WebRemote_TooltipOn" xml:space="preserve"><value>Web-Remote &amp; TALLY ATTIVO su {0} · {1} · {2}</value></data>
+  <data name="Main_WebRemote_TooltipOff" xml:space="preserve"><value>Web-Remote &amp; Tally Light SPENTO — Click per configurare e generare QR Code + PIN</value></data>
+
+  <!-- Main Window: Switcher & Transitions -->
+  <data name="Main_PreviewHeader" xml:space="preserve"><value>PREVIEW (PVW)</value></data>
+  <data name="Main_TransitionsHeader" xml:space="preserve"><value>TRANSIZIONI</value></data>
+  <data name="Main_ProgramHeader" xml:space="preserve"><value>PROGRAM (PGM)</value></data>
+  <data name="Main_DskOnAir_Tooltip" xml:space="preserve"><value>Attiva/Disattiva Downstream Keyer (DSK) in dissolvenza indipendente sopra Program e PiP</value></data>
+  <data name="Main_PipOnAir_Tooltip" xml:space="preserve"><value>Attiva/Disattiva Picture-in-Picture / LIS in GPU (sempre operativo anche in SAFE LOCK)</value></data>
+
+  <!-- Main Window: Contextual Bars -->
+  <data name="Main_Ctx_RenameDoubleClickTooltip" xml:space="preserve"><value>Doppio clic per rinominare la sorgente</value></data>
+  <data name="Main_Ctx_RenameTooltip" xml:space="preserve"><value>Rinomina sorgente</value></data>
+  <data name="Main_Ctx_StopTooltip" xml:space="preserve"><value>Ferma e riporta a 00:00</value></data>
+  <data name="Main_Ctx_GainTooltip" xml:space="preserve"><value>Calibrazione Gain / Trim live (-24 .. +12 dB) — doppio clic per 0 dB</value></data>
+  <data name="Main_Ctx_GainResetTooltip" xml:space="preserve"><value>Click per reset rapido a 0.0 dB</value></data>
+  <data name="Main_Ctx_AutoPlayTooltip" xml:space="preserve"><value>AUTO-PLAY: avvia automaticamente da 00:00 all'ingresso in Program (PGM)</value></data>
+  <data name="Main_Ctx_EofHoldTooltip" xml:space="preserve"><value>Fine video: trattieni ultimo fotogramma</value></data>
+  <data name="Main_Ctx_EofLoopTooltip" xml:space="preserve"><value>Fine video: ripeti in loop da 00:00</value></data>
+  <data name="Main_Ctx_EofSafeTooltip" xml:space="preserve"><value>Fine video: dissolvenza automatica verso SAFE SLATE</value></data>
+  <data name="Main_Ctx_WgcCursorTooltip" xml:space="preserve"><value>Mostra o nascondi il puntatore del mouse nella cattura finestra</value></data>
+  <data name="Main_Ctx_WgcReconnectTooltip" xml:space="preserve"><value>Cerca la finestra aperta e riconnette la cattura WGC in-place</value></data>
+  <data name="Main_Ctx_CameraMirror" xml:space="preserve"><value>SPECCHIA</value></data>
+  <data name="Main_Ctx_CameraMirrorTooltip" xml:space="preserve"><value>Specchia orizzontalmente il video in GPU (Flip H)</value></data>
+  <data name="Main_Ctx_CameraReconnectTooltip" xml:space="preserve"><value>Riconnette la telecamera e l'eventuale audio associato in-place</value></data>
+  <data name="Main_Ctx_ImageRename" xml:space="preserve"><value>✎ Rinomina</value></data>
+  <data name="Main_Ctx_ImageRenameTooltip" xml:space="preserve"><value>Rinomina immagine nel Deck</value></data>
+
+  <!-- Main Window: Deck Tabs & Sources -->
+  <data name="Main_Deck_TabSources" xml:space="preserve"><value>SORGENTI</value></data>
+  <data name="Main_Deck_DskTallyTooltip" xml:space="preserve"><value>Stato DSK ON AIR (grigio = OFF, rosso = ON AIR)</value></data>
+  <data name="Main_Deck_PipTallyTooltip" xml:space="preserve"><value>Stato PiP / LIS ON AIR (grigio = OFF, rosso = ON AIR)</value></data>
+  <data name="Main_Deck_MoveLeftTooltip" xml:space="preserve"><value>Sposta la sorgente in PREVIEW a sinistra (SAFE SLATE e TEST BARS restano fissi)</value></data>
+  <data name="Main_Deck_MoveRightTooltip" xml:space="preserve"><value>Sposta la sorgente in PREVIEW a destra</value></data>
+  <data name="Main_Deck_RenamePreviewTooltip" xml:space="preserve"><value>Rinomina la sorgente utente in PREVIEW</value></data>
+  <data name="Main_Deck_AddSource" xml:space="preserve"><value>+ Aggiungi Sorgente</value></data>
+  <data name="Main_Deck_AddImage" xml:space="preserve"><value>Immagine (PNG / JPG / BMP)</value></data>
+  <data name="Main_Deck_AddVideo" xml:space="preserve"><value>Video / Media (MP4 / MOV / MKV)</value></data>
+  <data name="Main_Deck_AddAudioMenu" xml:space="preserve"><value>Audio / Musica (MP3 / WAV / FLAC)</value></data>
+  <data name="Main_Deck_AddWindowCapture" xml:space="preserve"><value>Cattura Finestra / App (WGC)</value></data>
+  <data name="Main_Deck_AddCamera" xml:space="preserve"><value>Telecamera / HDMI (USB / Capture Card)</value></data>
+  <data name="Main_Deck_RemoveSourceTooltip" xml:space="preserve"><value>Rimuovi sorgente</value></data>
+
+  <!-- Main Window: BGM Tab -->
+  <data name="Main_Bgm_FollowFtb" xml:space="preserve"><value>Segui FTB</value></data>
+  <data name="Main_Bgm_FollowFtbTooltip" xml:space="preserve"><value>Quando attivo (default), FTB sfuma anche la musica di sottofondo insieme al video</value></data>
+  <data name="Main_Bgm_AddAudio" xml:space="preserve"><value>+ Aggiungi Audio</value></data>
+  <data name="Main_Bgm_EmptyTitle" xml:space="preserve"><value>Nessuna traccia solo-audio caricata (MP3 / WAV / AAC / FLAC)</value></data>
+  <data name="Main_Bgm_EmptyHint" xml:space="preserve"><value>La musica in questo bus suona in sala mentre sul proiettore resta SAFE SLATE, un'immagine o una telecamera.</value></data>
+  <data name="Main_Bgm_AddAudioFull" xml:space="preserve"><value>+ Aggiungi Audio / Musica</value></data>
+  <data name="Main_Bgm_FadeTooltip" xml:space="preserve"><value>Dissolvenza audio morbida 1.5s (Fade In / Fade Out)</value></data>
+  <data name="Main_Bgm_LoopTooltip" xml:space="preserve"><value>Ripeti la traccia automaticamente in loop</value></data>
+  <data name="Main_Bgm_CueTooltip" xml:space="preserve"><value>Preascolto PFL/CUE: invia la traccia solo alle cuffie (CUE OUT) e non in sala (PGM)</value></data>
+  <data name="Main_Bgm_VolumeTooltip" xml:space="preserve"><value>Volume traccia BGM (-60 .. +6 dB)</value></data>
+  <data name="Main_Bgm_ResetVolumeTooltip" xml:space="preserve"><value>Click per ripristinare 0.0 dB</value></data>
+  <data name="Main_Bgm_RemoveTooltip" xml:space="preserve"><value>Rimuovi traccia audio (bloccato in SAFE LOCK)</value></data>
+
+  <!-- Main Window: DSK Tab -->
+  <data name="Main_Dsk_OverlayType" xml:space="preserve"><value>TIPO OVERLAY</value></data>
+  <data name="Main_Dsk_LowerThird" xml:space="preserve"><value>Lower Third</value></data>
+  <data name="Main_Dsk_NoticeBanner" xml:space="preserve"><value>Avviso Sala</value></data>
+  <data name="Main_Dsk_EventLogo" xml:space="preserve"><value>Logo Evento</value></data>
+  <data name="Main_Dsk_TitleLabel_LowerThird" xml:space="preserve"><value>TITOLO (ORATORE / TEMA)</value></data>
+  <data name="Main_Dsk_TitleLabel_Notice" xml:space="preserve"><value>ETICHETTA AVVISO (OPZ.)</value></data>
+  <data name="Main_Dsk_SubtitleLabel_LowerThird" xml:space="preserve"><value>SOTTOTITOLO (CONGREGAZIONE / SCRITTURA)</value></data>
+  <data name="Main_Dsk_SubtitleLabel_Notice" xml:space="preserve"><value>TESTO AVVISO SALA</value></data>
+  <data name="Main_Dsk_TitleWatermark_LowerThird" xml:space="preserve"><value>Es. Nome Oratore o Titolo Discorso...</value></data>
+  <data name="Main_Dsk_TitleWatermark_Notice" xml:space="preserve"><value>Es. AVVISO, ATTENZIONE, SERVIZIO...</value></data>
+  <data name="Main_Dsk_SubtitleWatermark_LowerThird" xml:space="preserve"><value>Es. Congregazione, Ruolo o Scrittura biblica...</value></data>
+  <data name="Main_Dsk_SubtitleWatermark_Notice" xml:space="preserve"><value>Es. Spostare l'auto targata AB 123 CD o avviso di sala...</value></data>
+  <data name="Main_Dsk_Position" xml:space="preserve"><value>POSIZIONE</value></data>
+  <data name="Main_Pos_BottomLeft" xml:space="preserve"><value>Basso Sinistra</value></data>
+  <data name="Main_Pos_BottomCenter" xml:space="preserve"><value>Basso Centro</value></data>
+  <data name="Main_Pos_BottomRight" xml:space="preserve"><value>Basso Destra</value></data>
+  <data name="Main_Pos_TopLeft" xml:space="preserve"><value>Alto Sinistra</value></data>
+  <data name="Main_Pos_TopRight" xml:space="preserve"><value>Alto Destra</value></data>
+  <data name="Main_Dsk_BannerBottomLeft" xml:space="preserve"><value>Fascia in basso (allineata a sinistra)</value></data>
+  <data name="Main_Dsk_BannerBottomCenter" xml:space="preserve"><value>Fascia in basso (centrata)</value></data>
+  <data name="Main_Dsk_BannerTop" xml:space="preserve"><value>Fascia in alto</value></data>
+  <data name="Main_Dsk_Accent" xml:space="preserve"><value>ACCENTO</value></data>
+  <data name="Main_Color_WhiteNeutral" xml:space="preserve"><value>Bianco neutro (#E6E8EC)</value></data>
+  <data name="Main_Color_BlueBroadcast" xml:space="preserve"><value>Blu broadcast (#3B82F6)</value></data>
+  <data name="Main_Color_Green" xml:space="preserve"><value>Verde (#22C55E)</value></data>
+  <data name="Main_Color_Amber" xml:space="preserve"><value>Ambra (#F59E0B)</value></data>
+  <data name="Main_Dsk_LogoFileLabel" xml:space="preserve"><value>FILE LOGO EVENTO (PNG TRASPARENTE)</value></data>
+  <data name="Main_Dsk_ChoosePng" xml:space="preserve"><value>Scegli PNG...</value></data>
+  <data name="Main_Dsk_LogoMenuTooltip" xml:space="preserve"><value>Altre opzioni logo (Logo KH-Vision / Rimuovi)</value></data>
+  <data name="Main_Dsk_UseOfficialLogo" xml:space="preserve"><value>Usa Logo ufficiale KH-Vision</value></data>
+  <data name="Main_Dsk_RemoveLogo" xml:space="preserve"><value>Rimuovi logo</value></data>
+  <data name="Main_Dsk_OfficialLogoName" xml:space="preserve"><value>Logo Ufficiale KH-Vision (bianco)</value></data>
+  <data name="Main_Dsk_NoLogoSelected" xml:space="preserve"><value>Nessun file PNG selezionato</value></data>
+  <data name="Main_Dsk_Corner" xml:space="preserve"><value>ANGOLO</value></data>
+  <data name="Main_Dsk_Scale" xml:space="preserve"><value>SCALA</value></data>
+  <data name="Main_Dsk_ScaleTooltip" xml:space="preserve"><value>Scala Logo (5–25%) — doppio clic per reset (14%)</value></data>
+  <data name="Main_Dsk_Opacity" xml:space="preserve"><value>OPACITÀ</value></data>
+  <data name="Main_Dsk_OpacityTooltip" xml:space="preserve"><value>Opacità Logo (10–100%) — doppio clic per reset (90%)</value></data>
+  <data name="Main_Dsk_PresetsTitle" xml:space="preserve"><value>PRESET DSK</value></data>
+  <data name="Main_Dsk_ImportKhTimer" xml:space="preserve"><value>Importa KH Timer</value></data>
+  <data name="Main_Dsk_ImportKhTimerTooltip" xml:space="preserve"><value>Importa automaticamente le parti del programma da KH Timer come preset Lower Third</value></data>
+  <data name="Main_Dsk_PresetsEmpty" xml:space="preserve"><value>Nessun preset salvato.
+Salva l'editor o importa da KH Timer.</value></data>
+  <data name="Main_Dsk_SavePreset" xml:space="preserve"><value>+ Salva</value></data>
+  <data name="Main_Dsk_SavePresetTooltip" xml:space="preserve"><value>Salva il contenuto corrente dell'editor come nuovo preset DSK</value></data>
+  <data name="Main_Dsk_UpdatePresetTooltip" xml:space="preserve"><value>Sovrascrive il preset selezionato con i dati correnti dell'editor</value></data>
+  <data name="Main_Dsk_DeletePresetTooltip" xml:space="preserve"><value>Elimina il preset selezionato</value></data>
+
+  <!-- Main Window: PiP / LIS Tab -->
+  <data name="Main_Pip_SourceLabel" xml:space="preserve"><value>SORGENTE PiP / LIS (SOLO VIDEO)</value></data>
+  <data name="Main_Pip_SourceTooltip" xml:space="preserve"><value>Scegli la sorgente video/camera/app/immagine da visualizzare nel riquadro PiP (bloccato in SAFE LOCK)</value></data>
+  <data name="Main_Pip_BoxScale" xml:space="preserve"><value>SCALA RIQUADRO</value></data>
+  <data name="Main_Pip_BoxScaleTooltip" xml:space="preserve"><value>Scala riquadro (15–50%) — doppio clic per reset (28%)</value></data>
+  <data name="Main_Pip_CropTitle" xml:space="preserve"><value>RITAGLIO (CROP)</value></data>
+  <data name="Main_Pip_Crop16x9Tooltip" xml:space="preserve"><value>Nessun ritaglio (formato nativo 16:9)</value></data>
+  <data name="Main_Pip_CropLis" xml:space="preserve"><value>LIS Verticale</value></data>
+  <data name="Main_Pip_CropLisTooltip" xml:space="preserve"><value>Preset Lingua dei Segni (Crop SX/DX 25%, Basso DX, Scala 26%)</value></data>
+  <data name="Main_Pip_Crop1x1Tooltip" xml:space="preserve"><value>Ritaglio quadrato 1:1 (Crop SX/DX 22%)</value></data>
+  <data name="Main_Pip_CropLeft" xml:space="preserve"><value>SX</value></data>
+  <data name="Main_Pip_CropRight" xml:space="preserve"><value>DX</value></data>
+  <data name="Main_Pip_CropTop" xml:space="preserve"><value>SU</value></data>
+  <data name="Main_Pip_CropBottom" xml:space="preserve"><value>GIÙ</value></data>
+  <data name="Main_Pip_CropLeftTooltip" xml:space="preserve"><value>Ritaglio sinistro — doppio clic per 0%</value></data>
+  <data name="Main_Pip_CropRightTooltip" xml:space="preserve"><value>Ritaglio destro — doppio clic per 0%</value></data>
+  <data name="Main_Pip_CropTopTooltip" xml:space="preserve"><value>Ritaglio superiore — doppio clic per 0%</value></data>
+  <data name="Main_Pip_CropBottomTooltip" xml:space="preserve"><value>Ritaglio inferiore — doppio clic per 0%</value></data>
+  <data name="Main_Pip_GeometryTitle" xml:space="preserve"><value>GEOMETRIA &amp; STILE</value></data>
+  <data name="Main_Pip_PositionLabel" xml:space="preserve"><value>Posizione</value></data>
+  <data name="Main_Pip_BorderLabel" xml:space="preserve"><value>Bordo</value></data>
+  <data name="Main_Pip_FadeLabel" xml:space="preserve"><value>Fade PiP</value></data>
+  <data name="Main_Pip_OpenSettings" xml:space="preserve"><value>Bordo &amp; Fade in Impostazioni...</value></data>
+  <data name="Main_Pip_OpenSettingsTooltip" xml:space="preserve"><value>Configura spessore bordo e durata fade PiP/DSK in Impostazioni &gt; Video</value></data>
+  <data name="Main_Pip_CornerTopLeft" xml:space="preserve"><value>Alto SX</value></data>
+  <data name="Main_Pip_CornerTopRight" xml:space="preserve"><value>Alto DX</value></data>
+  <data name="Main_Pip_CornerBottomLeft" xml:space="preserve"><value>Basso SX</value></data>
+  <data name="Main_Pip_CornerBottomRight" xml:space="preserve"><value>Basso DX</value></data>
+
+  <!-- Main Window: Audio Mixer & Status Bar -->
+  <data name="Main_Mixer_Title" xml:space="preserve"><value>AUDIO MIXER</value></data>
+  <data name="Main_Mixer_SettingsTooltip" xml:space="preserve"><value>Impostazioni Audio WASAPI (PGM OUT, CUE OUT, 1kHz Tone, Limiter)</value></data>
+  <data name="Main_Mixer_CueFaderTooltip" xml:space="preserve"><value>Volume cuffie CUE — doppio clic per 0.0 dB</value></data>
+  <data name="Main_Mixer_TrimFaderTooltip" xml:space="preserve"><value>Gain / Trim sorgente (-24 .. +12 dB) — doppio clic per 0.0 dB</value></data>
+  <data name="Main_Mixer_ResetTrimTooltip" xml:space="preserve"><value>Ripristina Gain sorgente a 0.0 dB</value></data>
+  <data name="Main_Mixer_MasterFaderTooltip" xml:space="preserve"><value>Volume Master PGM — doppio clic per 0.0 dB</value></data>
+  <data name="Main_Status_SafeLockTooltip" xml:space="preserve"><value>Modalità blocco operatore attiva — premi Ctrl+L per sbloccare</value></data>
+  <data name="Main_Status_DiagTooltip" xml:space="preserve"><value>Apri pannello diagnostica (Engine, GPU, WASAPI, RAM, Handle OS, cartella logs)</value></data>
+
+  <!-- Cue Dock & Show Cue Engine -->
+  <data name="Cue_DefaultSheetName" xml:space="preserve"><value>Scaletta Principale</value></data>
+  <data name="Cue_TopBar_Label" xml:space="preserve"><value>SCALETTA</value></data>
+  <data name="Cue_TopBar_LabelCount" xml:space="preserve"><value>SCALETTA ({0})</value></data>
+  <data name="Cue_Header_SettingsTooltip" xml:space="preserve"><value>Impostazioni scaletta (Auto-Preview PVW, Debounce GO, SAFE LOCK)</value></data>
+  <data name="Cue_Header_InspectorTooltip" xml:space="preserve"><value>Mostra/nascondi pannello Inspector del Cue selezionato</value></data>
+  <data name="Cue_Settings_Name" xml:space="preserve"><value>NOME</value></data>
+  <data name="Cue_Settings_NameWatermark" xml:space="preserve"><value>Nome scaletta...</value></data>
+  <data name="Cue_Settings_AutoPreview" xml:space="preserve"><value>Precarica prossimo Cue in PVW (Auto-Preview)</value></data>
+  <data name="Cue_Settings_StandbyInSafeLock" xml:space="preserve"><value>Consenti navigazione Standby ↑/↓ in SAFE LOCK</value></data>
+  <data name="Cue_Settings_Debounce" xml:space="preserve"><value>Debounce anti-doppio-clic GO (ms)</value></data>
+  <data name="Cue_Toolbar_AddCue" xml:space="preserve"><value>+ Cue</value></data>
+  <data name="Cue_Toolbar_AddCueTooltip" xml:space="preserve"><value>Aggiungi un nuovo Cue Standard dopo la riga selezionata</value></data>
+  <data name="Cue_Toolbar_AddSection" xml:space="preserve"><value>+ Sez.</value></data>
+  <data name="Cue_Toolbar_AddSectionTooltip" xml:space="preserve"><value>Aggiungi intestazione di sezione (non eseguibile)</value></data>
+  <data name="Cue_Toolbar_AddNote" xml:space="preserve"><value>+ Nota</value></data>
+  <data name="Cue_Toolbar_AddNoteTooltip" xml:space="preserve"><value>Aggiungi riga Nota operatore</value></data>
+  <data name="Cue_Toolbar_CapturePgm" xml:space="preserve"><value>Cattura PGM</value></data>
+  <data name="Cue_Toolbar_CapturePgmTooltip" xml:space="preserve"><value>Crea un Cue istantaneo dallo stato attuale di PGM, DSK, PiP e BGM</value></data>
+  <data name="Cue_Toolbar_DuplicateTooltip" xml:space="preserve"><value>Duplica il Cue selezionato</value></data>
+  <data name="Cue_Toolbar_MoveUpTooltip" xml:space="preserve"><value>Sposta Cue su</value></data>
+  <data name="Cue_Toolbar_MoveDownTooltip" xml:space="preserve"><value>Sposta Cue giù</value></data>
+  <data name="Cue_Toolbar_DeleteTooltip" xml:space="preserve"><value>Elimina il Cue selezionato</value></data>
+  <data name="Cue_Empty_Title" xml:space="preserve"><value>SCALETTA VUOTA</value></data>
+  <data name="Cue_Empty_Hint" xml:space="preserve"><value>Usa + Cue o Cattura PGM per iniziare</value></data>
+  <data name="Cue_Badge_Note" xml:space="preserve"><value>NOTA</value></data>
+  <data name="Cue_Badge_Stage" xml:space="preserve"><value>PALCO</value></data>
+  <data name="Cue_Fallback_Section" xml:space="preserve"><value>SEZIONE</value></data>
+  <data name="Cue_Fallback_Note" xml:space="preserve"><value>Nota operatore</value></data>
+  <data name="Cue_Fallback_Untitled" xml:space="preserve"><value>Cue senza titolo</value></data>
+  <data name="Cue_New_SectionTitle" xml:space="preserve"><value>NUOVA SEZIONE</value></data>
+  <data name="Cue_New_NoteTitle" xml:space="preserve"><value>Nota {0}</value></data>
+  <data name="Cue_New_OperatorNote" xml:space="preserve"><value>Promemoria operatore</value></data>
+  <data name="Cue_New_CopySuffix" xml:space="preserve"><value>{0} (copia)</value></data>
+  <data name="Cue_Source_MissingOfflineTooltip" xml:space="preserve"><value>Sorgente '{0}' offline o non disponibile (Pre-Flight bloccato)</value></data>
+  <data name="Cue_Source_MissingDeckTooltip" xml:space="preserve"><value>Sorgente '{0}' non presente nel deck (Pre-Flight bloccato)</value></data>
+  <data name="Cue_Source_MissingOption" xml:space="preserve"><value>⚠ {0} (mancante)</value></data>
+
+  <!-- Cue Inspector -->
+  <data name="Cue_Inspector_Title" xml:space="preserve"><value>INSPECTOR CUE</value></data>
+  <data name="Cue_Inspector_Number" xml:space="preserve"><value>N°</value></data>
+  <data name="Cue_Inspector_Type" xml:space="preserve"><value>TIPO</value></data>
+  <data name="Cue_Inspector_CueTitle" xml:space="preserve"><value>TITOLO</value></data>
+  <data name="Cue_Inspector_CueTitleWatermark" xml:space="preserve"><value>Es. Camera Oratore, Video Intro...</value></data>
+  <data name="Cue_Inspector_OperatorNote" xml:space="preserve"><value>NOTA OPERATORE</value></data>
+  <data name="Cue_Inspector_OperatorNoteWatermark" xml:space="preserve"><value>Promemoria rapido per la regia...</value></data>
+  <data name="Cue_Inspector_Color" xml:space="preserve"><value>COLORE</value></data>
+  <data name="Cue_Color_None" xml:space="preserve"><value>Nessun colore</value></data>
+  <data name="Cue_Color_Green" xml:space="preserve"><value>Verde</value></data>
+  <data name="Cue_Color_Blue" xml:space="preserve"><value>Blu</value></data>
+  <data name="Cue_Color_Amber" xml:space="preserve"><value>Ambra</value></data>
+  <data name="Cue_Color_Purple" xml:space="preserve"><value>Viola</value></data>
+  <data name="Cue_Color_Red" xml:space="preserve"><value>Rosso</value></data>
+  <data name="Cue_Inspector_VideoSection" xml:space="preserve"><value>VIDEO &amp; MEDIA</value></data>
+  <data name="Cue_Inspector_TargetSource" xml:space="preserve"><value>SORGENTE BERSAGLIO</value></data>
+  <data name="Cue_Inspector_Transition" xml:space="preserve"><value>TRANSIZIONE</value></data>
+  <data name="Cue_Inspector_DurationMs" xml:space="preserve"><value>DURATA (ms)</value></data>
+  <data name="Cue_Inspector_MediaStart" xml:space="preserve"><value>AVVIO VIDEO</value></data>
+  <data name="Cue_Inspector_MediaEnd" xml:space="preserve"><value>FINE VIDEO</value></data>
+  <data name="Cue_Inspector_PreRollLabel" xml:space="preserve"><value>Anticipo Auto-Follow (Pre-Roll ms)</value></data>
+  <data name="Cue_Inspector_AutoFollowHint" xml:space="preserve"><value>Auto-Follow attivo: esegue automaticamente il prossimo Cue al raggiungimento del Pre-Roll.</value></data>
+  <data name="Cue_Inspector_OverlayAudioSection" xml:space="preserve"><value>OVERLAY &amp; AUDIO BGM</value></data>
+  <data name="Cue_Inspector_DskOverlay" xml:space="preserve"><value>DSK OVERLAY</value></data>
+  <data name="Cue_Inspector_DskPreset" xml:space="preserve"><value>PRESET DSK</value></data>
+  <data name="Cue_Inspector_PipSource" xml:space="preserve"><value>SORGENTE PiP</value></data>
+  <data name="Cue_Inspector_BgmAudio" xml:space="preserve"><value>AUDIO BGM</value></data>
+  <data name="Cue_Inspector_FadeMs" xml:space="preserve"><value>FADE (ms)</value></data>
+  <data name="Cue_Inspector_BgmDuckLevel" xml:space="preserve"><value>Livello Duck BGM (dB)</value></data>
+  <data name="Cue_Inspector_StageSection" xml:space="preserve"><value>MONITOR DI PALCO &amp; TIMER</value></data>
+  <data name="Cue_Inspector_StageMessageWatermark" xml:space="preserve"><value>Avviso breve per il relatore...</value></data>
+  <data name="Cue_Inspector_StageTimer" xml:space="preserve"><value>TIMER PALCO</value></data>
+  <data name="Cue_Inspector_DurationSec" xml:space="preserve"><value>DURATA (sec)</value></data>
+
+  <!-- Cue Inspector ComboBox Options -->
+  <data name="Cue_Opt_NoChange" xml:space="preserve"><value>Nessun cambio</value></data>
+  <data name="Cue_Opt_SourceNoChange" xml:space="preserve"><value>(Nessun cambio)</value></data>
+  <data name="Cue_Opt_DskCurrent" xml:space="preserve"><value>(DSK corrente)</value></data>
+  <data name="Cue_Opt_TypeStandard" xml:space="preserve"><value>Cue Standard</value></data>
+  <data name="Cue_Opt_TypeSection" xml:space="preserve"><value>Intestazione Sezione</value></data>
+  <data name="Cue_Opt_TypeNote" xml:space="preserve"><value>Solo Nota</value></data>
+  <data name="Cue_Opt_TransCut" xml:space="preserve"><value>CUT (Taglio)</value></data>
+  <data name="Cue_Opt_TransFade" xml:space="preserve"><value>FADE (Dissolvenza)</value></data>
+  <data name="Cue_Opt_MediaPlayStart" xml:space="preserve"><value>Avvia da 00:00</value></data>
+  <data name="Cue_Opt_MediaResume" xml:space="preserve"><value>Riprendi</value></data>
+  <data name="Cue_Opt_MediaPause" xml:space="preserve"><value>Pausa</value></data>
+  <data name="Cue_Opt_MediaStop" xml:space="preserve"><value>Stop</value></data>
+  <data name="Cue_Opt_EndNone" xml:space="preserve"><value>Nessuna azione</value></data>
+  <data name="Cue_Opt_EndHold" xml:space="preserve"><value>Trattieni ultimo frame</value></data>
+  <data name="Cue_Opt_EndAutoFollow" xml:space="preserve"><value>Auto-Follow prossimo Cue</value></data>
+  <data name="Cue_Opt_OverlayShow" xml:space="preserve"><value>Mostra (ON AIR)</value></data>
+  <data name="Cue_Opt_OverlayHide" xml:space="preserve"><value>Nascondi (OFF)</value></data>
+  <data name="Cue_Opt_OverlayToggle" xml:space="preserve"><value>Inverti (Toggle)</value></data>
+  <data name="Cue_Opt_BgmPlay" xml:space="preserve"><value>Play</value></data>
+  <data name="Cue_Opt_BgmFadeIn" xml:space="preserve"><value>Fade In</value></data>
+  <data name="Cue_Opt_BgmFadeOut" xml:space="preserve"><value>Fade Out</value></data>
+  <data name="Cue_Opt_BgmDuck" xml:space="preserve"><value>Abbassa volume (Duck)</value></data>
+  <data name="Cue_Opt_BgmRestore" xml:space="preserve"><value>Ripristina volume</value></data>
+  <data name="Cue_Opt_BgmStop" xml:space="preserve"><value>Stop</value></data>
+  <data name="Cue_Opt_TimerStart" xml:space="preserve"><value>Avvia countdown locale</value></data>
+  <data name="Cue_Opt_TimerPause" xml:space="preserve"><value>Pausa countdown</value></data>
+  <data name="Cue_Opt_TimerReset" xml:space="preserve"><value>Azzera countdown</value></data>
+  <data name="Cue_Opt_TimerSyncKh" xml:space="preserve"><value>Sincronizza KH Timer</value></data>
+
+  <!-- Cue Bottom GO Bar & Engine Messages -->
+  <data name="Cue_Warning_CloseTooltip" xml:space="preserve"><value>Chiudi avviso</value></data>
+  <data name="Cue_HoldAuto_Tooltip" xml:space="preserve"><value>Sospende o riprende l'avanzamento automatico a fine clip (sempre attivo anche in SAFE LOCK)</value></data>
+  <data name="Cue_StandbyPrev_Tooltip" xml:space="preserve"><value>Sposta Standby sul Cue precedente</value></data>
+  <data name="Cue_StandbyNext_Tooltip" xml:space="preserve"><value>Sposta Standby sul Cue successivo</value></data>
+  <data name="Cue_Refire_Tooltip" xml:space="preserve"><value>Rilancia il Cue attivo senza avanzare Standby</value></data>
+  <data name="Cue_Reset_Tooltip" xml:space="preserve"><value>Riporta la scaletta in IDLE sul primo Cue (bloccato in SAFE LOCK)</value></data>
+  <data name="Cue_Go_Tooltip" xml:space="preserve"><value>Esegue il Cue in Standby (scorciatoia: SPAZIO)</value></data>
+  <data name="Cue_Go_NoCues" xml:space="preserve"><value>NESSUN CUE</value></data>
+  <data name="Cue_Go_NoCuesSub" xml:space="preserve"><value>Aggiungi un Cue o usa Cattura PGM</value></data>
+  <data name="Cue_Go_EndOfSheet" xml:space="preserve"><value>FINE SCALETTA</value></data>
+  <data name="Cue_Go_EndOfSheetSub" xml:space="preserve"><value>Usa RESET o seleziona un Cue in Standby</value></data>
+  <data name="Cue_Engine_Busy" xml:space="preserve"><value>Esecuzione Cue già in corso.</value></data>
+  <data name="Cue_Engine_NoSheetLoaded" xml:space="preserve"><value>Nessuna scaletta caricata.</value></data>
+  <data name="Cue_Engine_NoActiveCue" xml:space="preserve"><value>Nessun Cue attivo da rilanciare.</value></data>
+  <data name="Cue_Engine_ActiveCueMissing" xml:space="preserve"><value>Il Cue attivo non è più presente nella scaletta.</value></data>
+  <data name="Cue_Engine_PreFlightRefireFailed" xml:space="preserve"><value>Pre-flight fallito per RE-FIRE Cue {0}: sorgente '{1}' non disponibile.</value></data>
+  <data name="Cue_Engine_RefireFailed" xml:space="preserve"><value>RE-FIRE fallito per Cue {0}.</value></data>
+  <data name="Cue_Engine_Debounced" xml:space="preserve"><value>Comando GO ignorato dal debounce ({0} ms).</value></data>
+  <data name="Cue_Engine_NoStandbyCue" xml:space="preserve"><value>Nessun Cue in standby.</value></data>
+  <data name="Cue_Engine_InvalidStandbyCue" xml:space="preserve"><value>Cue in standby non valido o non eseguibile.</value></data>
+  <data name="Cue_Engine_PreFlightFailed" xml:space="preserve"><value>Pre-flight fallito per Cue {0}: sorgente '{1}' non disponibile.</value></data>
+  <data name="Cue_Engine_ExecutionFailed" xml:space="preserve"><value>Esecuzione fallita per Cue {0}.</value></data>
+  <data name="Cue_Engine_PreloadFailed" xml:space="preserve"><value>Preload anteprima PVW non riuscito per sorgente '{0}': {1}</value></data>
+  <data name="Cue_Status_Refired" xml:space="preserve"><value>RE-FIRE Cue [{0}] {1}</value></data>
+  <data name="Cue_Status_ResetBlockedSafeLock" xml:space="preserve"><value>SAFE LOCK attivo — reset scaletta bloccato</value></data>
+  <data name="Cue_Status_ResetDone" xml:space="preserve"><value>Scaletta riportata in stato IDLE sul primo Cue</value></data>
+  <data name="Cue_Status_AutoFollowHeld" xml:space="preserve"><value>Auto-Follow in HOLD (avanzamento automatico sospeso)</value></data>
+  <data name="Cue_Status_AutoFollowResumed" xml:space="preserve"><value>Auto-Follow ripreso</value></data>
+  <data name="Cue_Status_CapturedPgm" xml:space="preserve"><value>Cue [{0}] catturato dallo stato live ({1})</value></data>
+
+  <!-- Stage Monitor Window -->
+  <data name="Stage_WindowTitle" xml:space="preserve"><value>KH-Vision Monitor di Palco</value></data>
+  <data name="Stage_TimeLabel" xml:space="preserve"><value>ORA</value></data>
+  <data name="Stage_ClockHeader" xml:space="preserve"><value>OROLOGIO DI PALCO</value></data>
+  <data name="Stage_NoteLabel" xml:space="preserve"><value>NOTA PALCO</value></data>
+  <data name="Stage_OnAir" xml:space="preserve"><value>IN ONDA</value></data>
+  <data name="Stage_OnAirFtb" xml:space="preserve"><value>IN ONDA · FTB</value></data>
+  <data name="Stage_WaitingToStart" xml:space="preserve"><value>IN ATTESA DI AVVIO</value></data>
+  <data name="Stage_NextCue" xml:space="preserve"><value>PROSSIMO: {0}</value></data>
+  <data name="Stage_EndOfCueSheet" xml:space="preserve"><value>FINE SCALETTA</value></data>
+
+  <!-- Common Extended & Short Positions -->
+  <data name="Common_Cancel" xml:space="preserve"><value>Annulla</value></data>
+  <data name="Common_Refresh" xml:space="preserve"><value>Aggiorna</value></data>
+  <data name="Common_Error" xml:space="preserve"><value>Errore</value></data>
+  <data name="Common_Rename" xml:space="preserve"><value>Rinomina</value></data>
+  <data name="Common_Save" xml:space="preserve"><value>Salva</value></data>
+  <data name="Common_Discard" xml:space="preserve"><value>Scarta</value></data>
+  <data name="Common_Skip" xml:space="preserve"><value>Salta</value></data>
+  <data name="Common_Later" xml:space="preserve"><value>PIÙ TARDI</value></data>
+  <data name="Common_CloseUpper" xml:space="preserve"><value>CHIUDI</value></data>
+  <data name="Common_DeviceDefault" xml:space="preserve"><value>{0} (Predefinito)</value></data>
+  <data name="Common_Source" xml:space="preserve"><value>Sorgente</value></data>
+  <data name="Common_DefaultProjectName" xml:space="preserve"><value>Progetto KH-Vision</value></data>
+  <data name="Common_SuggestedProjectFileName" xml:space="preserve"><value>Progetto_KHvision.khv</value></data>
+  <data name="Common_Pos_BottomLeftShort" xml:space="preserve"><value>Basso Sx</value></data>
+  <data name="Common_Pos_BottomCenterShort" xml:space="preserve"><value>Basso Centro</value></data>
+  <data name="Common_Pos_BottomRightShort" xml:space="preserve"><value>Basso Dx</value></data>
+  <data name="Common_Pos_TopShort" xml:space="preserve"><value>Alto</value></data>
+
+  <!-- Monitors & Output Window -->
+  <data name="Monitor_Display" xml:space="preserve"><value>Display {0} — {1}x{2}</value></data>
+  <data name="Monitor_DisplayPrimary" xml:space="preserve"><value>Display {0} — {1}x{2} (Principale)</value></data>
+  <data name="Monitor_IdentifyPrimary" xml:space="preserve"><value>{0} · PRINCIPALE</value></data>
+  <data name="Monitor_TargetOutput" xml:space="preserve"><value>Target Output: {0} (Display {1})</value></data>
+  <data name="Monitor_TargetOutputNone" xml:space="preserve"><value>Target Output: Nessun monitor</value></data>
+  <data name="Output_WindowTitle" xml:space="preserve"><value>KH-Vision Output Live</value></data>
+
+  <!-- File Pickers -->
+  <data name="FilePicker_ImagesFilter" xml:space="preserve"><value>Immagini (PNG, JPG, BMP)</value></data>
+  <data name="FilePicker_VideosFilter" xml:space="preserve"><value>Video / Media (MP4, MOV, MKV, WEBM)</value></data>
+  <data name="FilePicker_AudioFilter" xml:space="preserve"><value>Audio / Musica (MP3, WAV, AAC, FLAC)</value></data>
+  <data name="FilePicker_SaveProjectFilter" xml:space="preserve"><value>Progetto Regia KH-Vision (*.khv)</value></data>
+  <data name="FilePicker_OpenProjectFilter" xml:space="preserve"><value>Progetti KH-Vision (*.khv, *.khv.json)</value></data>
+  <data name="FilePicker_LegacyProjectFilter" xml:space="preserve"><value>Progetto KH-Vision Legacy (*.khv.json)</value></data>
+  <data name="FilePicker_OpenProjectTitle" xml:space="preserve"><value>Apri progetto KH-Vision (*.khv, *.khv.json)</value></data>
+  <data name="FilePicker_SaveProjectTitle" xml:space="preserve"><value>Salva progetto KH-Vision (*.khv)</value></data>
+  <data name="FilePicker_PickDskLogoTitle" xml:space="preserve"><value>Seleziona Logo Evento DSK (PNG consigliato)</value></data>
+  <data name="FilePicker_PickImageTitle" xml:space="preserve"><value>Seleziona immagine (PNG / JPG / BMP)</value></data>
+  <data name="FilePicker_PickVideoTitle" xml:space="preserve"><value>Seleziona video (MP4 / MOV / MKV / WEBM)</value></data>
+  <data name="FilePicker_PickAudioTitle" xml:space="preserve"><value>Seleziona file audio (MP3 / WAV / AAC / FLAC)</value></data>
+
+  <!-- Camera Picker Dialog -->
+  <data name="Camera_WindowTitle" xml:space="preserve"><value>KH-Vision — Aggiungi Telecamera / HDMI</value></data>
+  <data name="Camera_HeaderTitle" xml:space="preserve"><value>TELECAMERA USB / CAPTURE CARD HDMI</value></data>
+  <data name="Camera_DetectedDevices" xml:space="preserve"><value>DISPOSITIVI VIDEO RILEVATI</value></data>
+  <data name="Camera_Searching" xml:space="preserve"><value>Ricerca...</value></data>
+  <data name="Camera_DeviceCountSingle" xml:space="preserve"><value>1 dispositivo</value></data>
+  <data name="Camera_DeviceCountMultiple" xml:space="preserve"><value>{0} dispositivi</value></data>
+  <data name="Camera_EmptyState" xml:space="preserve"><value>Nessuna telecamera USB o capture card HDMI rilevata. Collega il dispositivo e premi Aggiorna.</value></data>
+  <data name="Camera_ScanError" xml:space="preserve"><value>Errore durante la scansione telecamere: {0}</value></data>
+  <data name="Camera_ResolutionFps" xml:space="preserve"><value>RISOLUZIONE / FPS</value></data>
+  <data name="Camera_LinkedAudio" xml:space="preserve"><value>AUDIO ASSOCIATO (OPZ.)</value></data>
+  <data name="Camera_FlipHorizontal" xml:space="preserve"><value>Specchia orizzontalmente (Flip H)</value></data>
+  <data name="Camera_SharedModeHint" xml:space="preserve"><value>Se il dispositivo è già in uso, verrà aperto in modalità condivisa.</value></data>
+  <data name="Camera_AddSource" xml:space="preserve"><value>Aggiungi Sorgente</value></data>
+  <data name="Camera_FormatAuto" xml:space="preserve"><value>Formato automatico</value></data>
+  <data name="Camera_RecommendedFormat" xml:space="preserve"><value>Consigliato: {0}</value></data>
+  <data name="Camera_AudioNone" xml:space="preserve"><value>Nessuno — Solo Video</value></data>
+
+  <!-- Window Picker Dialog -->
+  <data name="WindowPicker_WindowTitle" xml:space="preserve"><value>KH-Vision — Cattura Finestra / Applicazione</value></data>
+  <data name="WindowPicker_HeaderTitle" xml:space="preserve"><value>CATTURA FINESTRA / APPLICAZIONE</value></data>
+  <data name="WindowPicker_FilterWatermark" xml:space="preserve"><value>Filtra per nome applicazione o titolo finestra...</value></data>
+  <data name="WindowPicker_CountSingle" xml:space="preserve"><value>1 finestra</value></data>
+  <data name="WindowPicker_CountMultiple" xml:space="preserve"><value>{0} finestre</value></data>
+  <data name="WindowPicker_EmptyState" xml:space="preserve"><value>Nessuna finestra applicativa visibile trovata (apri una finestra non minimizzata e premi Aggiorna).</value></data>
+  <data name="WindowPicker_IncludeCursor" xml:space="preserve"><value>Includi cursore mouse</value></data>
+
+  <!-- Missing Media Dialog -->
+  <data name="MissingMedia_WindowTitle" xml:space="preserve"><value>KH-Vision — Verifica Integrità Media</value></data>
+  <data name="MissingMedia_HeaderTitle" xml:space="preserve"><value>FILE MEDIA MANCANTI — RELINK RAPIDO</value></data>
+  <data name="MissingMedia_Description" xml:space="preserve"><value>Uno o più file media del progetto sono stati spostati o rimossi. Ricollega il file dalla nuova posizione (verranno cercati automaticamente anche gli altri file nella stessa cartella) oppure salta gli elementi non necessari.</value></data>
+  <data name="MissingMedia_RelinkAll" xml:space="preserve"><value>Ricollega tutti</value></data>
+  <data name="MissingMedia_RelinkAllCount" xml:space="preserve"><value>Ricollega tutti ({0})</value></data>
+  <data name="MissingMedia_RelinkAction" xml:space="preserve"><value>Ricollega...</value></data>
+  <data name="MissingMedia_LoadProject" xml:space="preserve"><value>Carica Progetto</value></data>
+  <data name="MissingMedia_StatusRelinked" xml:space="preserve"><value>RICOLLEGATO</value></data>
+  <data name="MissingMedia_StatusSkipped" xml:space="preserve"><value>SALTATO</value></data>
+  <data name="MissingMedia_StatusMissing" xml:space="preserve"><value>MANCANTE</value></data>
+  <data name="MissingMedia_RelinkPickerTitle" xml:space="preserve"><value>Ricollega '{0}'</value></data>
+  <data name="MissingMedia_FolderNew" xml:space="preserve"><value>nella nuova cartella</value></data>
+  <data name="MissingMedia_FolderPath" xml:space="preserve"><value>in '{0}'</value></data>
+  <data name="MissingMedia_BulkFoundSingle" xml:space="preserve"><value>Trovato 1 altro file mancante {0}.</value></data>
+  <data name="MissingMedia_BulkFoundMultiple" xml:space="preserve"><value>Trovati {0} altri file mancanti {1}.</value></data>
+  <data name="MissingMedia_SummaryMissing" xml:space="preserve"><value>{0} mancanti</value></data>
+  <data name="MissingMedia_SummaryReady" xml:space="preserve"><value>Pronto al caricamento</value></data>
+  <data name="MissingMedia_FooterSummary" xml:space="preserve"><value>Ricollegati: {0} · Saltati: {1} · Ancora mancanti: {2}</value></data>
+
+  <!-- Diagnostics Window -->
+  <data name="Diag_WindowTitle" xml:space="preserve"><value>KH-Vision — Diagnostica &amp; Log</value></data>
+  <data name="Diag_HeaderTitle" xml:space="preserve"><value>DIAGNOSTICA OPERATIVA &amp; LOG</value></data>
+  <data name="Diag_EngineSection" xml:space="preserve"><value>MOTORE VIDEO &amp; AUDIO</value></data>
+  <data name="Diag_SessionUptime" xml:space="preserve"><value>UPTIME SESSIONE</value></data>
+  <data name="Diag_FrameDrops" xml:space="preserve"><value>FRAME DROPS</value></data>
+  <data name="Diag_WorkingSetRam" xml:space="preserve"><value>RAM WORKING SET</value></data>
+  <data name="Diag_ManagedRam" xml:space="preserve"><value>RAM MANAGED (GC)</value></data>
+  <data name="Diag_OsHandles" xml:space="preserve"><value>HANDLE OS PROCESSO</value></data>
+  <data name="Diag_ActiveTextures" xml:space="preserve"><value>TEXTURE D3D11 ATTIVE</value></data>
+  <data name="Diag_ActiveLogFile" xml:space="preserve"><value>FILE LOG DIAGNOSTICO ATTIVO</value></data>
+
+  <!-- Rename & Unsaved Changes Dialogs -->
+  <data name="Rename_SourceWindowTitle" xml:space="preserve"><value>KH-Vision — Rinomina Sorgente</value></data>
+  <data name="Rename_SourceHeaderTitle" xml:space="preserve"><value>RINOMINA SORGENTE DECK</value></data>
+  <data name="Rename_SourceFieldLabel" xml:space="preserve"><value>NUOVO NOME SORGENTE</value></data>
+  <data name="Rename_SourceWatermark" xml:space="preserve"><value>Inserisci nome sorgente...</value></data>
+  <data name="Rename_ProjectWindowTitle" xml:space="preserve"><value>KH-Vision — Rinomina Progetto</value></data>
+  <data name="Rename_ProjectHeaderTitle" xml:space="preserve"><value>RINOMINA PROGETTO</value></data>
+  <data name="Rename_ProjectFieldLabel" xml:space="preserve"><value>NOME PROGETTO</value></data>
+  <data name="Rename_ProjectWatermark" xml:space="preserve"><value>Es. Congresso Domenica Mattina...</value></data>
+  <data name="Unsaved_WindowTitle" xml:space="preserve"><value>KH-Vision — Modifiche non salvate</value></data>
+  <data name="Unsaved_HeaderTitle" xml:space="preserve"><value>MODIFICHE NON SALVATE</value></data>
+  <data name="Unsaved_PromptTitle" xml:space="preserve"><value>Il progetto '{0}' contiene modifiche non salvate.</value></data>
+  <data name="Unsaved_PromptQuestion" xml:space="preserve"><value>Salvare il file progetto .khv prima di procedere?</value></data>
+
+  <!-- KH Timer Dialog, Import Mode & Runtime -->
+  <data name="KhTimer_WindowTitle" xml:space="preserve"><value>KH-Vision — Connettore KH Timer</value></data>
+  <data name="KhTimer_HeaderTitle" xml:space="preserve"><value>KH TIMER · CLIENT HTTP</value></data>
+  <data name="KhTimer_SafeLockBanner" xml:space="preserve"><value>SAFE LOCK ATTIVO — Sblocca la regia (Ctrl+L) per connettere, disconnettere o modificare l'overlay KH Timer.</value></data>
+  <data name="KhTimer_LiveStatusTitle" xml:space="preserve"><value>STATO LIVE REGIA</value></data>
+  <data name="KhTimer_ScheduleTitle" xml:space="preserve"><value>SCALETTA</value></data>
+  <data name="KhTimer_PinLabel" xml:space="preserve"><value>PIN</value></data>
+  <data name="KhTimer_PinRamWatermark" xml:space="preserve"><value>PIN sessione (solo in RAM, mai salvato su disco)</value></data>
+  <data name="KhTimer_LoginHint" xml:space="preserve"><value>Supporta login con PIN oppure link diretto QR di abbinamento.</value></data>
+  <data name="KhTimer_OverlayDefaultHint" xml:space="preserve"><value>Disattivato di default: il timer resta visibile solo in regia. Se attivo, usa il DSK GPU ed è oscurato da FTB.</value></data>
+  <data name="KhTimer_TooltipDisconnected" xml:space="preserve"><value>KH Timer disconnesso — Click per connettere tramite PIN o link QR</value></data>
+  <data name="KhTimer_TooltipReconnect" xml:space="preserve"><value>KH Timer: {0} — Click per riconnettere</value></data>
+  <data name="KhTimer_TooltipHeader" xml:space="preserve"><value>KH Timer ({0}) — {1}</value></data>
+  <data name="KhTimer_TooltipPart" xml:space="preserve"><value>Parte: {0}</value></data>
+  <data name="KhTimer_NoServerConnected" xml:space="preserve"><value>Nessun server KH Timer connesso</value></data>
+  <data name="KhTimer_NoProgramSynced" xml:space="preserve"><value>Nessun programma sincronizzato</value></data>
+  <data name="KhTimer_ProgramSynced" xml:space="preserve"><value>Programma sincronizzato: {0} parti (v{1})</value></data>
+  <data name="KhTimer_ActivePart" xml:space="preserve"><value>Parte attiva: {0}</value></data>
+  <data name="KhTimer_PlannedEnd" xml:space="preserve"><value>Fine prevista: {0}</value></data>
+  <data name="KhTimer_Status_Disconnected" xml:space="preserve"><value>DISCONNESSO</value></data>
+  <data name="KhTimer_Status_DisconnectedDetail" xml:space="preserve"><value>Disconnesso</value></data>
+  <data name="KhTimer_Status_Connecting" xml:space="preserve"><value>CONNESSIONE</value></data>
+  <data name="KhTimer_Status_ConnectingDetail" xml:space="preserve"><value>Connessione in corso...</value></data>
+  <data name="KhTimer_Status_Connected" xml:space="preserve"><value>CONNESSO</value></data>
+  <data name="KhTimer_Status_ConnectedDetail" xml:space="preserve"><value>Connesso</value></data>
+  <data name="KhTimer_Status_Active" xml:space="preserve"><value>ATTIVO</value></data>
+  <data name="KhTimer_Status_Paused" xml:space="preserve"><value>IN PAUSA</value></data>
+  <data name="KhTimer_Status_Warning60s" xml:space="preserve"><value>AVVISO &lt;60s</value></data>
+  <data name="KhTimer_Status_Overtime" xml:space="preserve"><value>OVERTIME</value></data>
+  <data name="KhTimer_Status_SessionExpired" xml:space="preserve"><value>SESSIONE SCADUTA</value></data>
+  <data name="KhTimer_Status_ExpiredShort" xml:space="preserve"><value>SCADUTA</value></data>
+  <data name="KhTimer_Status_RateLimit" xml:space="preserve"><value>RATE LIMIT</value></data>
+  <data name="KhTimer_Status_RateLimitShort" xml:space="preserve"><value>BLOCCATO</value></data>
+  <data name="KhTimer_Status_Error" xml:space="preserve"><value>ERRORE</value></data>
+  <data name="KhTimer_Mode_End" xml:space="preserve"><value>FINE</value></data>
+  <data name="KhTimer_Mode_SongNumber" xml:space="preserve"><value>CANTICO {0}</value></data>
+  <data name="KhTimer_Mode_Song" xml:space="preserve"><value>CANTICO</value></data>
+  <data name="KhTimer_Mode_SongTitle" xml:space="preserve"><value>Cantico {0}</value></data>
+  <data name="KhTimer_Mode_SongWithName" xml:space="preserve"><value>Cantico {0} — {1}</value></data>
+  <data name="KhTimer_Mode_Message" xml:space="preserve"><value>AVVISO</value></data>
+  <data name="KhTimer_Mode_Clock" xml:space="preserve"><value>OROLOGIO</value></data>
+  <data name="KhTimer_Mode_Start" xml:space="preserve"><value>AVVIO</value></data>
+  <data name="KhTimer_Err_Disposed" xml:space="preserve"><value>Connettore dismesso.</value></data>
+  <data name="KhTimer_Err_InvalidUrl" xml:space="preserve"><value>Indirizzo server non valido.</value></data>
+  <data name="KhTimer_Err_MissingCookie" xml:space="preserve"><value>Login fallito: cookie di sessione assente nella risposta.</value></data>
+  <data name="KhTimer_Err_Canceled" xml:space="preserve"><value>Connessione annullata.</value></data>
+  <data name="KhTimer_Err_InvalidQr" xml:space="preserve"><value>Link QR non valido o scaduto</value></data>
+  <data name="KhTimer_Err_InvalidPin" xml:space="preserve"><value>PIN non valido</value></data>
+  <data name="KhTimer_Err_RateLimitedSeconds" xml:space="preserve"><value>Troppi tentativi, attendi {0}s</value></data>
+  <data name="KhTimer_Err_RateLimitedGeneric" xml:space="preserve"><value>Troppi tentativi, attendi qualche secondo</value></data>
+  <data name="KhTimer_Err_UnexpectedHttp" xml:space="preserve"><value>Risposta inattesa dal server (HTTP {0})</value></data>
+  <data name="KhTimer_Err_Timeout" xml:space="preserve"><value>Server non raggiungibile (timeout connessione)</value></data>
+  <data name="KhTimer_Err_Unreachable" xml:space="preserve"><value>Server non raggiungibile ({0})</value></data>
+  <data name="KhTimer_Err_ConnectionError" xml:space="preserve"><value>Errore connessione KH Timer: {0}</value></data>
+  <data name="KhTimer_Err_SessionExpiredReenter" xml:space="preserve"><value>Sessione scaduta — reinserisci il PIN</value></data>
+  <data name="KhTimer_Err_RateLimitServer" xml:space="preserve"><value>Rate limit attivo sul server KH Timer</value></data>
+  <data name="KhTimer_Err_ConnectionLost" xml:space="preserve"><value>Connessione persa: {0}</value></data>
+  <data name="KhTimer_Err_ServerHttp" xml:space="preserve"><value>Errore server (HTTP {0})</value></data>
+  <data name="KhTimer_Err_InvalidJson" xml:space="preserve"><value>Risposta JSON dal server non valida</value></data>
+  <data name="KhTimer_Err_PollTimeout" xml:space="preserve"><value>Timeout rete KH Timer (2.5s)</value></data>
+  <data name="KhTimer_Err_PollNetwork" xml:space="preserve"><value>Rete KH Timer non raggiungibile ({0})</value></data>
+  <data name="KhTimer_Err_PollRead" xml:space="preserve"><value>Errore lettura stato KH Timer: {0}</value></data>
+
+  <data name="KhTimerImport_WindowTitle" xml:space="preserve"><value>KH-Vision — Importa Preset DSK da KH Timer</value></data>
+  <data name="KhTimerImport_HeaderTitle" xml:space="preserve"><value>PRESET DSK GIÀ PRESENTI</value></data>
+  <data name="KhTimerImport_Description" xml:space="preserve"><value>Puoi aggiungere solo le eventuali nuove parti del programma senza toccare i preset già modificati, oppure aggiornare/sostituire quelli esistenti.</value></data>
+  <data name="KhTimerImport_ReplaceExisting" xml:space="preserve"><value>Sostituisci esistenti</value></data>
+  <data name="KhTimerImport_AddNewOnly" xml:space="preserve"><value>Solo nuovi</value></data>
+  <data name="KhTimerImport_AddNewOnlyCount" xml:space="preserve"><value>Aggiungi solo nuovi ({0})</value></data>
+  <data name="KhTimerImport_NoNewParts" xml:space="preserve"><value>Nessuna nuova parte</value></data>
+  <data name="KhTimerImport_SummaryMixed" xml:space="preserve"><value>Nel programma KH Timer sono state rilevate {0} nuove parti e {1} parti già presenti nei Preset DSK.</value></data>
+  <data name="KhTimerImport_SummaryAllDup" xml:space="preserve"><value>Tutte le {0} parti del programma KH Timer sono già presenti nei Preset DSK.</value></data>
+
+  <!-- Web Remote Dialog & Server Errors -->
+  <data name="WebRemote_WindowTitle" xml:space="preserve"><value>KH-Vision — Web Remote &amp; Tally Light</value></data>
+  <data name="WebRemote_HeaderTitle" xml:space="preserve"><value>WEB REMOTE &amp; TALLY LIGHT (LAN)</value></data>
+  <data name="WebRemote_SafeLockBanner" xml:space="preserve"><value>SAFE LOCK ATTIVO — Controlli server bloccati (Ctrl+L per sbloccare). QR Code e PIN restano consultabili per i cameraman.</value></data>
+  <data name="WebRemote_EnableServer" xml:space="preserve"><value>Attiva Server Web-Remote</value></data>
+  <data name="WebRemote_ReadOnlyHint" xml:space="preserve"><value>Disattivato di default per sicurezza: i telefoni accedono in sola lettura (solo Tally Light).</value></data>
+  <data name="WebRemote_IncludePipLabel" xml:space="preserve"><value>Includi PiP / LIS nel Tally (rosso LIVE anche in riquadro PiP)</value></data>
+  <data name="WebRemote_LanAddressTitle" xml:space="preserve"><value>INDIRIZZO RETE LOCALE (LAN)</value></data>
+  <data name="WebRemote_SessionPinTitle" xml:space="preserve"><value>PIN SESSIONE (SOLO IN RAM)</value></data>
+  <data name="WebRemote_QrScanHint" xml:space="preserve"><value>Scansiona il QR Code con lo smartphone sulla stessa rete Wi-Fi per accedere direttamente senza digitare il PIN.</value></data>
+  <data name="WebRemote_StoppedDescription" xml:space="preserve"><value>Server Web-Remote spento. Attiva l'interruttore sopra per generare QR Code e PIN temporaneo in RAM e abilitare il Tally Light su smartphone e tablet in rete locale.</value></data>
+  <data name="WebRemote_Feedback_ActiveOn" xml:space="preserve"><value>Attivo su {0}</value></data>
+  <data name="WebRemote_Feedback_Stopped" xml:space="preserve"><value>Server arrestato.</value></data>
+  <data name="WebRemote_Feedback_PortSet" xml:space="preserve"><value>Porta impostata su {0}.</value></data>
+  <data name="WebRemote_Feedback_PortInvalid" xml:space="preserve"><value>Porta non valida: usa un numero tra {0} e {1}.</value></data>
+  <data name="WebRemote_Feedback_CommandsOn" xml:space="preserve"><value>Comandi remoti regia ABILITATI.</value></data>
+  <data name="WebRemote_Feedback_ReadOnlyOn" xml:space="preserve"><value>Modalità Solo Tally Light (sola lettura) attiva.</value></data>
+  <data name="WebRemote_Feedback_UrlCopied" xml:space="preserve"><value>URL copiato negli appunti.</value></data>
+  <data name="WebRemote_Err_PortInUse" xml:space="preserve"><value>Porta {0} già occupata da un'altra applicazione.</value></data>
+  <data name="WebRemote_Err_StartFailed" xml:space="preserve"><value>Impossibile avviare il server sulla porta {0}: {1}</value></data>
+  <data name="WebRemote_Err_StartGeneric" xml:space="preserve"><value>Impossibile avviare il server sulla porta {0}.</value></data>
+  <data name="WebRemote_Err_CueEngineUnavailable" xml:space="preserve"><value>Motore scaletta non disponibile.</value></data>
+  <data name="WebRemote_Err_AppClosing" xml:space="preserve"><value>Applicazione in chiusura.</value></data>
+  <data name="WebRemote_Err_ReadOnly" xml:space="preserve"><value>Modalità sola lettura.</value></data>
+  <data name="WebRemote_Cue_AutoFollowHeld" xml:space="preserve"><value>Auto-Follow in HOLD</value></data>
+  <data name="WebRemote_Cue_AutoFollowActive" xml:space="preserve"><value>Auto-Follow attivo</value></data>
+
+  <!-- Startup Notices Dialog -->
+  <data name="Notices_WindowTitle" xml:space="preserve"><value>KH-Vision — Avvisi Operativi</value></data>
+  <data name="Notices_HeaderTitle" xml:space="preserve"><value>AVVISI OPERATIVI</value></data>
+  <data name="Notices_CountSingle" xml:space="preserve"><value>1 AVVISO</value></data>
+  <data name="Notices_CountMultiple" xml:space="preserve"><value>{0} AVVISI</value></data>
+  <data name="Notices_Empty" xml:space="preserve"><value>Nessun avviso operativo attivo in questo momento.</value></data>
+  <data name="Notices_FooterHint" xml:space="preserve"><value>Gli avvisi restano consultabili dalle Impostazioni o dal badge nella barra superiore.</value></data>
+  <data name="Notices_Severity_Critical" xml:space="preserve"><value>CRITICO</value></data>
+  <data name="Notices_Severity_Warning" xml:space="preserve"><value>AVVISO</value></data>
+  <data name="Notices_Severity_Info" xml:space="preserve"><value>INFO</value></data>
+  <data name="Notices_DefaultTitle_Critical" xml:space="preserve"><value>Avviso critico</value></data>
+  <data name="Notices_DefaultTitle_Warning" xml:space="preserve"><value>Avviso operativo</value></data>
+  <data name="Notices_DefaultTitle_Info" xml:space="preserve"><value>Comunicazione KH-Vision</value></data>
+  <data name="Notices_DontShowAgain" xml:space="preserve"><value>Non mostrare più questo avviso</value></data>
+
+  <!-- Update Notification Dialog & Service -->
+  <data name="Update_WindowTitle_Available" xml:space="preserve"><value>KH-Vision — Aggiornamento Disponibile</value></data>
+  <data name="Update_WindowTitle_Mandatory" xml:space="preserve"><value>KH-Vision — Aggiornamento obbligatorio richiesto</value></data>
+  <data name="Update_WindowTitle_Beta" xml:space="preserve"><value>KH-Vision — Nuova versione Beta disponibile</value></data>
+  <data name="Update_Header_Available" xml:space="preserve"><value>AGGIORNAMENTO DISPONIBILE</value></data>
+  <data name="Update_Header_Mandatory" xml:space="preserve"><value>AGGIORNAMENTO OBBLIGATORIO</value></data>
+  <data name="Update_Header_Beta" xml:space="preserve"><value>AGGIORNAMENTO BETA DISPONIBILE</value></data>
+  <data name="Update_Channel_Stable" xml:space="preserve"><value>STABILE</value></data>
+  <data name="Update_Channel_Beta" xml:space="preserve"><value>BETA</value></data>
+  <data name="Update_Channel_Mandatory" xml:space="preserve"><value>OBBLIGATORIO</value></data>
+  <data name="Update_MandatoryBannerTitle" xml:space="preserve"><value>Aggiornamento obbligatorio richiesto</value></data>
+  <data name="Update_MandatoryDefaultReason" xml:space="preserve"><value>È richiesto l'aggiornamento alla nuova versione minima supportata prima di operare in diretta.</value></data>
+  <data name="Update_MandatoryVersionReason" xml:space="preserve"><value>È richiesta almeno la versione v{0} di KH-Vision per garantire stabilità durante gli eventi live.</value></data>
+  <data name="Update_CurrentVersionLabel" xml:space="preserve"><value>VERSIONE ATTUALE</value></data>
+  <data name="Update_NewVersionLabel" xml:space="preserve"><value>NUOVA VERSIONE</value></data>
+  <data name="Update_ChangelogTitle" xml:space="preserve"><value>NOVITÀ E CORREZIONI</value></data>
+  <data name="Update_ChangelogFallback" xml:space="preserve"><value>Consulta la pagina di rilascio ufficiale per i dettagli completi di questa versione.</value></data>
+  <data name="Update_EmergencyConfirmHint" xml:space="preserve"><value>Modalità emergenza: usa solo se stai per avviare una diretta. Aggiorna appena possibile.</value></data>
+  <data name="Update_ConfirmLaunch" xml:space="preserve"><value>CONFERMA AVVIO</value></data>
+  <data name="Update_CloseApp" xml:space="preserve"><value>CHIUDI KH-VISION</value></data>
+  <data name="Update_DownloadButton" xml:space="preserve"><value>SCARICA AGGIORNAMENTO</value></data>
+  <data name="Update_EmergencyBypassLink" xml:space="preserve"><value>Avvia comunque (emergenza live)</value></data>
+  <data name="Update_Feedback_BrowserOpened" xml:space="preserve"><value>Pagina di download aperta nel browser. Chiudi KH-Vision prima di installare l'aggiornamento.</value></data>
+  <data name="Update_Feedback_BrowserFailed" xml:space="preserve"><value>Impossibile aprire automaticamente il browser di sistema.</value></data>
+  <data name="Update_Summary_NeverChecked" xml:space="preserve"><value>Nessun controllo eseguito in questa sessione</value></data>
+  <data name="Update_Summary_Checking" xml:space="preserve"><value>Verifica aggiornamenti in corso...</value></data>
+  <data name="Update_Summary_Canceled" xml:space="preserve"><value>Verifica aggiornamenti annullata.</value></data>
+  <data name="Update_Summary_FailedAt" xml:space="preserve"><value>Ultimo controllo ({0}): controllo non riuscito.</value></data>
+  <data name="Update_Summary_FailedDetail" xml:space="preserve"><value>Ultimo controllo: {0} · {1}</value></data>
+  <data name="Update_Summary_OfflineOrTimeout" xml:space="preserve"><value>controllo non riuscito (offline o timeout)</value></data>
+  <data name="Update_Summary_Mandatory" xml:space="preserve"><value>Ultimo controllo: {0} · Aggiornamento obbligatorio richiesto (v{1})</value></data>
+  <data name="Update_Summary_NewAvailable" xml:space="preserve"><value>Ultimo controllo: {0} · Nuova versione {1} disponibile (v{2})</value></data>
+  <data name="Update_Summary_ChannelStable" xml:space="preserve"><value>Stabile</value></data>
+  <data name="Update_Summary_ChannelBeta" xml:space="preserve"><value>Beta</value></data>
+  <data name="Update_Summary_UpToDate" xml:space="preserve"><value>Ultimo controllo: {0} · KH-Vision è aggiornato ({1})</value></data>
+  <data name="Update_Err_ServiceClosed" xml:space="preserve"><value>Servizio controllo aggiornamenti chiuso.</value></data>
+  <data name="Update_Err_InvalidLocalVersion" xml:space="preserve"><value>Versione locale non riconosciuta.</value></data>
+  <data name="Update_Err_NotConfigured" xml:space="preserve"><value>Servizio aggiornamenti non configurato.</value></data>
+  <data name="Update_Err_InvalidManifestUrl" xml:space="preserve"><value>Indirizzo manifest aggiornamenti non valido.</value></data>
+  <data name="Update_Err_ServiceUnavailable" xml:space="preserve"><value>Servizio aggiornamenti non disponibile (HTTP {0}).</value></data>
+  <data name="Update_Err_InvalidManifest" xml:space="preserve"><value>Manifest aggiornamenti non valido.</value></data>
+  <data name="Update_Err_UnreadableManifest" xml:space="preserve"><value>Manifest aggiornamenti non leggibile.</value></data>
+  <data name="Update_Err_Timeout" xml:space="preserve"><value>Controllo non riuscito (timeout rete).</value></data>
+  <data name="Update_Err_Offline" xml:space="preserve"><value>Controllo non riuscito (PC offline o server non raggiungibile).</value></data>
+  <data name="Update_Err_Generic" xml:space="preserve"><value>Impossibile verificare gli aggiornamenti in questo momento.</value></data>
+
+  <!-- Main Window Runtime, Contextual Bars & Status Messages -->
+  <data name="Main_Pip_NoSource" xml:space="preserve"><value>— Nessuna sorgente —</value></data>
+  <data name="Main_Dsk_TagNotice" xml:space="preserve"><value>AVV</value></data>
+  <data name="Main_Dsk_OfficialBrandShort" xml:space="preserve"><value>Logo KH-Vision</value></data>
+  <data name="Main_Dsk_OfficialBrandSubtitle" xml:space="preserve"><value>Logo ufficiale</value></data>
+  <data name="Main_Dsk_PresetFallbackName" xml:space="preserve"><value>Preset DSK {0}</value></data>
+  <data name="Main_Transport_NoActiveVideo" xml:space="preserve"><value>NESSUN VIDEO ATTIVO</value></data>
+  <data name="Main_Wgc_StatusOffline" xml:space="preserve"><value>FINESTRA CHIUSA / OFFLINE</value></data>
+  <data name="Main_Wgc_CursorOn" xml:space="preserve"><value>CURSORE ON</value></data>
+  <data name="Main_Wgc_CursorOff" xml:space="preserve"><value>CURSORE OFF</value></data>
+  <data name="Main_Reconnect" xml:space="preserve"><value>RICONNETTI</value></data>
+  <data name="Main_Camera_SignalLost" xml:space="preserve"><value>SEGNALE PERSO</value></data>
+  <data name="Main_Status_ReadyInit" xml:space="preserve"><value>Pronto · Compositor D3D11 + Audio WASAPI attivi</value></data>
+  <data name="Main_Status_ReadyFps" xml:space="preserve"><value>Pronto · Compositor D3D11 ({0} Hz) + Audio WASAPI attivi</value></data>
+  <data name="Main_Status_ImageLoadError" xml:space="preserve"><value>Errore durante il caricamento dell'immagine.</value></data>
+  <data name="Main_Status_ImageAdded" xml:space="preserve"><value>Immagine aggiunta in PREVIEW: {0} ({1}x{2})</value></data>
+  <data name="Main_Status_VideoLoadError" xml:space="preserve"><value>Errore durante il caricamento del video.</value></data>
+  <data name="Main_Status_VideoAdded" xml:space="preserve"><value>Video caricato in PREVIEW: {0} ({1})</value></data>
+  <data name="Main_Status_WgcStartError" xml:space="preserve"><value>Errore durante l'avvio della cattura finestra WGC.</value></data>
+  <data name="Main_Status_WgcAdded" xml:space="preserve"><value>Finestra aggiunta in PREVIEW (WGC 60fps): {0} — {1}</value></data>
+  <data name="Main_Status_CameraStarting" xml:space="preserve"><value>Avvio telecamera '{0}'...</value></data>
+  <data name="Main_Status_CameraOpenError" xml:space="preserve"><value>Errore durante l'apertura della telecamera.</value></data>
+  <data name="Main_Status_CameraAdded" xml:space="preserve"><value>Telecamera aggiunta in PREVIEW: {0} ({1})</value></data>
+  <data name="Main_Status_AudioLoadError" xml:space="preserve"><value>Impossibile caricare '{0}'</value></data>
+  <data name="Main_Status_BgmAddedSingle" xml:space="preserve"><value>Traccia audio aggiunta in AUDIO / BGM: {0}</value></data>
+  <data name="Main_Status_BgmAddedMultiple" xml:space="preserve"><value>Aggiunte {0} tracce audio in AUDIO / BGM</value></data>
+  <data name="Main_Status_BgmError" xml:space="preserve"><value>Audio BGM: {0}</value></data>
+  <data name="Main_Status_BgmRemoved" xml:space="preserve"><value>Traccia audio '{0}' rimossa da AUDIO / BGM</value></data>
+  <data name="Main_Status_BgmFollowFtbOn" xml:space="preserve"><value>Audio BGM: opzione 'Segui FTB' ATTIVA (FTB sfuma anche la musica)</value></data>
+  <data name="Main_Status_BgmFollowFtbOff" xml:space="preserve"><value>Audio BGM: opzione 'Segui FTB' DISATTIVA (musica continua durante FTB)</value></data>
+  <data name="Main_Status_NewProjectReady" xml:space="preserve"><value>Nuovo progetto pronto — sorgenti utente azzerate in sicurezza su SAFE SLATE</value></data>
+  <data name="Main_Status_ProjectSaved" xml:space="preserve"><value>Progetto salvato: {0} ({1} sorgenti utente)</value></data>
+  <data name="Main_Status_ProjectSaveError" xml:space="preserve"><value>Errore salvataggio progetto: {0}</value></data>
+  <data name="Main_Status_ProjectOpenError" xml:space="preserve"><value>Errore apertura progetto: {0}</value></data>
+  <data name="Main_Status_ProjectOpenCanceled" xml:space="preserve"><value>Apertura progetto annullata</value></data>
+  <data name="Main_Status_ProjectLoading" xml:space="preserve"><value>Caricamento progetto '{0}'...</value></data>
+  <data name="Main_Status_ProjectLoaded" xml:space="preserve"><value>Progetto '{0}' caricato ({1} sorgenti utente)</value></data>
+  <data name="Main_Status_ProjectLoadedWarnings" xml:space="preserve"><value>Progetto '{0}' caricato ({1} avvisi: {2})</value></data>
+  <data name="Main_Status_ProjectRenamed" xml:space="preserve"><value>Progetto rinominato: {0}</value></data>
+  <data name="Main_Warn_MissingSkipped" xml:space="preserve"><value>File mancante saltato: '{0}'</value></data>
+  <data name="Main_Warn_ImageNotFound" xml:space="preserve"><value>Immagine non trovata: '{0}'</value></data>
+  <data name="Main_Warn_ImageError" xml:space="preserve"><value>Immagine '{0}': {1}</value></data>
+  <data name="Main_Warn_VideoNotFound" xml:space="preserve"><value>Video non trovato: '{0}'</value></data>
+  <data name="Main_Warn_VideoError" xml:space="preserve"><value>Video '{0}': {1}</value></data>
+  <data name="Main_Warn_WindowUncapturable" xml:space="preserve"><value>Finestra '{0}' non catturabile: caricata come OFFLINE</value></data>
+  <data name="Main_Warn_WindowNotOpen" xml:space="preserve"><value>Finestra non ancora aperta ('{0}'): slot pronto in stato OFFLINE</value></data>
+  <data name="Main_Warn_CameraAudioNotFound" xml:space="preserve"><value>Audio ingresso camera '{0}' non trovato: disabilitato</value></data>
+  <data name="Main_Warn_CameraBusy" xml:space="preserve"><value>Telecamera '{0}' occupata o non avviabile: caricata come OFFLINE</value></data>
+  <data name="Main_Warn_CameraNotConnected" xml:space="preserve"><value>Telecamera non collegata ('{0}'): slot pronto in stato OFFLINE</value></data>
+  <data name="Main_Warn_AudioSkipped" xml:space="preserve"><value>Audio mancante saltato: '{0}'</value></data>
+  <data name="Main_Warn_AudioNotFound" xml:space="preserve"><value>File audio non trovato: '{0}'</value></data>
+  <data name="Main_Warn_AudioOpenError" xml:space="preserve"><value>Audio '{0}': {1}</value></data>
+  <data name="Main_Warn_OpenErrorShort" xml:space="preserve"><value>errore apertura</value></data>
+  <data name="Main_Warn_DskLogoUnloadable" xml:space="preserve"><value>Logo DSK non caricabile: '{0}'</value></data>
+  <data name="Main_Warn_DskLogoNotFound" xml:space="preserve"><value>Logo DSK non trovato: '{0}'</value></data>
+  <data name="Main_Warn_MonitorNotConnected" xml:space="preserve"><value>Monitor preferito '{0}' non collegato: mantenuto display corrente</value></data>
+  <data name="Main_Warn_PgmAudioNotFound" xml:space="preserve"><value>Dispositivo audio PGM '{0}' non trovato: usato dispositivo predefinito</value></data>
+  <data name="Main_Warn_CueAudioNotFound" xml:space="preserve"><value>Dispositivo audio CUE '{0}' non trovato: CUE impostato su Off</value></data>
+  <data name="Main_Status_HdmiDisconnected" xml:space="preserve"><value>Monitor HDMI scollegato — in attesa di riconnessione...</value></data>
+  <data name="Main_Status_HdmiSurfaceLost" xml:space="preserve"><value>Monitor HDMI scollegato / superficie output persa ({0}) — in attesa di riconnessione...</value></data>
+  <data name="Main_Status_GpuOutputError" xml:space="preserve"><value>Errore uscita GPU: {0}</value></data>
+  <data name="Main_Status_HdmiReconnectedConflict" xml:space="preserve"><value>Monitor HDMI riconnesso su Display {0}, ma è in uso da PALCO</value></data>
+  <data name="Main_Status_HdmiReconnected" xml:space="preserve"><value>Monitor HDMI riconnesso — Output LIVE ripristinato su Display {0} ({1})</value></data>
+  <data name="Main_Status_StageDisconnected" xml:space="preserve"><value>Monitor PALCO scollegato — in attesa di riconnessione...</value></data>
+  <data name="Main_Status_StageReconnectedConflict" xml:space="preserve"><value>Monitor PALCO riconnesso su Display {0}, ma occupato da OUTPUT LIVE</value></data>
+  <data name="Main_Status_StageReconnected" xml:space="preserve"><value>Monitor PALCO riconnesso — ripristinato su Display {0} ({1})</value></data>
+  <data name="Main_Status_MonitorsRefreshed" xml:space="preserve"><value>Monitor aggiornati: {0} display rilevati</value></data>
+  <data name="Main_Status_OutputStoppedEsc" xml:space="preserve"><value>Output LIVE interrotto tramite Shift+ESC</value></data>
+  <data name="Main_Status_OutputStopped" xml:space="preserve"><value>Output LIVE disattivato</value></data>
+  <data name="Main_Status_OutputActive" xml:space="preserve"><value>OUTPUT LIVE ATTIVO su Display {0} ({1}) — Premi Shift+ESC per uscire</value></data>
+  <data name="Main_Status_OutputMoved" xml:space="preserve"><value>Output LIVE spostato su Display {0} ({1}) — Shift+ESC per chiudere</value></data>
+  <data name="Main_Status_OutputNoMonitor" xml:space="preserve"><value>Nessun monitor disponibile per Output LIVE</value></data>
+  <data name="Main_Status_OutputConflictStage" xml:space="preserve"><value>Conflitto monitor: PALCO è già attivo su Display {0} — spegni PALCO o scegli un altro monitor per OUTPUT LIVE</value></data>
+  <data name="Main_Status_StageStoppedEsc" xml:space="preserve"><value>Monitor di Palco disattivato tramite Shift+ESC</value></data>
+  <data name="Main_Status_StageStopped" xml:space="preserve"><value>Monitor di Palco disattivato</value></data>
+  <data name="Main_Status_StageActive" xml:space="preserve"><value>MONITOR DI PALCO ATTIVO su Display {0} ({1}) — Shift+ESC per chiudere</value></data>
+  <data name="Main_Status_StageNoMonitor" xml:space="preserve"><value>Nessun monitor disponibile per il Monitor di Palco</value></data>
+  <data name="Main_Status_StageConflictLive" xml:space="preserve"><value>Conflitto monitor: OUTPUT LIVE è già attivo su Display {0} — scegli un monitor diverso per PALCO in Impostazioni &gt; Video</value></data>
+  <data name="Main_Status_StageConflictKept" xml:space="preserve"><value>Conflitto monitor: OUTPUT LIVE è attivo su Display {0} — Monitor PALCO mantenuto sul display corrente</value></data>
+  <data name="Main_Status_NoPhysicalMonitors" xml:space="preserve"><value>Nessun monitor fisico rilevato sul sistema.</value></data>
+  <data name="Main_Status_StagePreferredDisconnected" xml:space="preserve"><value>Monitor Palco configurato ('{0}') non collegato — verifica Impostazioni &gt; Video</value></data>
+  <data name="Main_Status_DskPresetSaved" xml:space="preserve"><value>Preset DSK salvato: '{0}'</value></data>
+  <data name="Main_Status_DskPresetUpdated" xml:space="preserve"><value>Preset DSK aggiornato: '{0}'</value></data>
+  <data name="Main_Status_DskPresetDeleted" xml:space="preserve"><value>Preset DSK eliminato: '{0}'</value></data>
+  <data name="Main_Status_KhTimerNoProgram" xml:space="preserve"><value>Nessun programma KH Timer caricato</value></data>
+  <data name="Main_Status_KhTimerNoValidParts" xml:space="preserve"><value>Il programma KH Timer non contiene parti valide da importare come preset DSK</value></data>
+  <data name="Main_Status_KhTimerImportAddedUpdated" xml:space="preserve"><value>KH Timer -&gt; DSK: {0} nuovi aggiunti, {1} preset aggiornati</value></data>
+  <data name="Main_Status_KhTimerImportAddedSkipped" xml:space="preserve"><value>KH Timer -&gt; DSK: importati {0} nuovi preset ({1} già presenti saltati)</value></data>
+  <data name="Main_Status_KhTimerImportAdded" xml:space="preserve"><value>KH Timer -&gt; DSK: importati {0} preset dalla scaletta del programma</value></data>
+  <data name="Main_Status_KhTimerImportNone" xml:space="preserve"><value>KH Timer -&gt; DSK: nessuna nuova voce ({0} preset già presenti)</value></data>
+  <data name="Main_Status_DskPresetAppliedLive" xml:space="preserve"><value>Preset DSK applicato LIVE: '{0}'</value></data>
+  <data name="Main_Status_DskPresetLoaded" xml:space="preserve"><value>Preset DSK caricato: '{0}' (pronto per DSK ON AIR)</value></data>
+  <data name="Main_Status_DskOnAir" xml:space="preserve"><value>DSK ON AIR ({0}, fade {1}ms) — indipendente da CUT/FADE</value></data>
+  <data name="Main_Status_DskOff" xml:space="preserve"><value>DSK disattivato (fade out)</value></data>
+  <data name="Main_Status_DskFadeSet" xml:space="preserve"><value>Durata dissolvenza DSK impostata a {0}ms</value></data>
+  <data name="Main_Status_DskOfficialLogoSet" xml:space="preserve"><value>DSK Logo Evento impostato sul logo ufficiale KH-Vision</value></data>
+  <data name="Main_Status_DskLogoRemoved" xml:space="preserve"><value>Logo Evento DSK rimosso</value></data>
+  <data name="Main_Status_DskLogoLoadError" xml:space="preserve"><value>Impossibile caricare il logo DSK selezionato</value></data>
+  <data name="Main_Status_DskLogoLoaded" xml:space="preserve"><value>Logo Evento DSK caricato: {0}</value></data>
+  <data name="Main_Status_PipOnAir" xml:space="preserve"><value>PiP / LIS ON AIR ({0}, fade {1}ms) — stabile sotto CUT/FADE</value></data>
+  <data name="Main_Status_PipOff" xml:space="preserve"><value>PiP / LIS disattivato (fade out)</value></data>
+  <data name="Main_Status_PipCropSquare" xml:space="preserve"><value>Ritaglio PiP 1:1 (Quadrato) applicato</value></data>
+  <data name="Main_Status_PipLisPreset" xml:space="preserve"><value>Preset LIS Verticale applicato (Crop SX/DX 25%, Basso DX, Scala 26%, Bordo 2px)</value></data>
+  <data name="Main_Status_PipCropReset" xml:space="preserve"><value>Crop PiP azzerato (0%)</value></data>
+  <data name="Main_Status_SourceRenamed" xml:space="preserve"><value>Sorgente rinominata in '{0}'</value></data>
+  <data name="Main_Status_SourceMoved" xml:space="preserve"><value>Sorgente '{0}' spostata allo slot {1}</value></data>
+  <data name="Main_Status_SourceRemovedSafe" xml:space="preserve"><value>Sorgente '{0}' rimossa — Program riportato in sicurezza su SAFE SLATE</value></data>
+  <data name="Main_Status_SourceRemoved" xml:space="preserve"><value>Sorgente '{0}' rimossa dal deck</value></data>
+  <data name="Main_Status_WebRemotePinRegenerated" xml:space="preserve"><value>PIN e QR Code Web-Remote rigenerati (sessioni precedenti revocate)</value></data>
+  <data name="Main_Status_WebRemoteStartFailed" xml:space="preserve"><value>Web-Remote non avviato: {0}</value></data>
+  <data name="Main_Status_NetworkError" xml:space="preserve"><value>errore di rete</value></data>
+  <data name="Main_Status_WebRemoteStarted" xml:space="preserve"><value>Web-Remote &amp; Tally ATTIVO su {0}</value></data>
+  <data name="Main_Status_WebRemoteStopped" xml:space="preserve"><value>Web-Remote &amp; Tally arrestato</value></data>
+  <data name="Main_Status_WebRemoteStopToChangePort" xml:space="preserve"><value>Disattiva prima il server Web-Remote per cambiare porta</value></data>
+  <data name="Main_Status_WebRemoteCommandsOn" xml:space="preserve"><value>Web-Remote: Comandi Regia ABILITATI</value></data>
+  <data name="Main_Status_WebRemoteCommandsOff" xml:space="preserve"><value>Web-Remote: Modalità Solo Tally Light (sola lettura)</value></data>
+  <data name="Main_Status_WebRemotePgmMuted" xml:space="preserve"><value>PGM Audio MUTO (Web-Remote)</value></data>
+  <data name="Main_Status_WebRemotePgmUnmuted" xml:space="preserve"><value>PGM Audio ATTIVO (Web-Remote)</value></data>
+  <data name="Main_Status_WebRemoteAutoFollowHeld" xml:space="preserve"><value>Auto-Follow in HOLD (Web-Remote)</value></data>
+  <data name="Main_Status_WebRemoteAutoFollowResumed" xml:space="preserve"><value>Auto-Follow ripreso (Web-Remote)</value></data>
+  <data name="Main_Status_UpToDate" xml:space="preserve"><value>KH-Vision è già aggiornato ({0})</value></data>
+  <data name="Main_Status_SettingsSavedRestart" xml:space="preserve"><value>Impostazioni salvate ({0} Hz, Limiter {1} dBFS) — risoluzione canvas {2} applicata al riavvio</value></data>
+  <data name="Main_Status_SettingsSaved" xml:space="preserve"><value>Impostazioni salvate ({0} Hz, Limiter {1} dBFS)</value></data>
+  <data name="Main_Status_KhTimerConnected" xml:space="preserve"><value>KH Timer connesso a {0}</value></data>
+  <data name="Main_Status_KhTimerDisconnected" xml:space="preserve"><value>KH Timer disconnesso</value></data>
+  <data name="Main_Status_KhTimerOverlayOn" xml:space="preserve"><value>Overlay KH Timer su Program ATTIVATO (oscurato automaticamente da FTB)</value></data>
+  <data name="Main_Status_KhTimerOverlayOff" xml:space="preserve"><value>Overlay KH Timer su Program DISATTIVATO (visibile solo in regia)</value></data>
+  <data name="Main_Status_WgcReconnecting" xml:space="preserve"><value>Ricerca finestra '{0}' per riconnessione...</value></data>
+  <data name="Main_Status_WgcReconnected" xml:space="preserve"><value>Finestra '{0}' riconnessa (WGC 60fps)</value></data>
+  <data name="Main_Status_WgcNotOpenYet" xml:space="preserve"><value>Finestra '{0}' non ancora aperta</value></data>
+  <data name="Main_Status_CameraReconnecting" xml:space="preserve"><value>Riconnessione telecamera '{0}' in corso...</value></data>
+  <data name="Main_Status_CameraReconnected" xml:space="preserve"><value>Telecamera '{0}' riconnessa ({1})</value></data>
+  <data name="Main_Status_CameraReconnectFailed" xml:space="preserve"><value>Riconnessione fallita per '{0}'</value></data>
+  <data name="Main_Status_CameraMirrorOn" xml:space="preserve"><value>Specchiatura orizzontale (Flip H) ATTIVATA su '{0}'</value></data>
+  <data name="Main_Status_CameraMirrorOff" xml:space="preserve"><value>Specchiatura orizzontale (Flip H) DISATTIVATA su '{0}'</value></data>
+  <data name="Main_Status_WgcCursorOn" xml:space="preserve"><value>Cursore mouse ATTIVATO su '{0}'</value></data>
+  <data name="Main_Status_WgcCursorOff" xml:space="preserve"><value>Cursore mouse NASCOSTO su '{0}'</value></data>
+  <data name="Main_Status_CutCompletedFade" xml:space="preserve"><value>CUT (FADE completato) -&gt; {0}</value></data>
+  <data name="Main_Status_Cut" xml:space="preserve"><value>CUT -&gt; {0}</value></data>
+  <data name="Main_Status_Fade" xml:space="preserve"><value>FADE ({0}ms) -&gt; {1}</value></data>
+  <data name="Main_Status_FadeDurationSet" xml:space="preserve"><value>Durata transizione FADE impostata a {0}ms</value></data>
+  <data name="Main_Status_FtbOn" xml:space="preserve"><value>FTB ATTIVO — Uscita Program oscurata a nero</value></data>
+  <data name="Main_Status_FtbOff" xml:space="preserve"><value>FTB disattivato — Program ripristinato</value></data>
+  <data name="Main_Status_PreviewSet" xml:space="preserve"><value>PREVIEW impostato su {0}</value></data>
+  <data name="Main_Status_PgmAudioDisabled" xml:space="preserve"><value>Audio PGM OUT (Master) disabilitato</value></data>
+  <data name="Main_Status_PgmAudioSet" xml:space="preserve"><value>Audio PGM OUT (Master): {0} ({1} Hz)</value></data>
+  <data name="Main_Status_CueAudioDisabled" xml:space="preserve"><value>Audio CUE OUT (Monitor/Cuffie) disabilitato</value></data>
+  <data name="Main_Status_CueAudioSet" xml:space="preserve"><value>Audio CUE OUT (Monitor/Cuffie): {0}</value></data>
+  <data name="Main_Status_AudioDevicesRefreshed" xml:space="preserve"><value>Dispositivi audio WASAPI aggiornati: {0} output rilevati</value></data>
+  <data name="Main_Status_ToneOn" xml:space="preserve"><value>1kHz TONE (-20 dBFS) ATTIVO su sorgente TEST BARS</value></data>
+  <data name="Main_Status_ToneOff" xml:space="preserve"><value>1kHz TONE disattivato</value></data>
+  <data name="Main_Status_SafeLockOn" xml:space="preserve"><value>SAFE LOCK ATTIVO — Controlli distruttivi bloccati (CUT/FADE/FTB/DSK/PiP/Fader operativi · Ctrl+L per sbloccare)</value></data>
+  <data name="Main_Status_SafeLockOff" xml:space="preserve"><value>SAFE LOCK disattivato — Controllo completo ripristinato</value></data>
+  <data name="Main_Status_CueExecuted" xml:space="preserve"><value>Cue {0}{1} eseguito</value></data>
+  <data name="Main_Cue_ManualOverrideReason" xml:space="preserve"><value>Modifica manuale dalla console</value></data>
+  <data name="Cue_Bridge_Closed" xml:space="preserve"><value>Bridge Cue chiuso.</value></data>
+  <data name="Cue_Bridge_Canceled" xml:space="preserve"><value>Operazione annullata.</value></data>
+
+  <!-- SAFE LOCK Block Messages -->
+  <data name="SafeLock_BgmRemove" xml:space="preserve"><value>SAFE LOCK attivo — rimozione tracce audio bloccata (Ctrl+L per sbloccare)</value></data>
+  <data name="SafeLock_DskPresetSave" xml:space="preserve"><value>SAFE LOCK attivo — salvataggio preset DSK bloccato</value></data>
+  <data name="SafeLock_DskPresetUpdate" xml:space="preserve"><value>SAFE LOCK attivo — aggiornamento preset DSK bloccato</value></data>
+  <data name="SafeLock_DskPresetDelete" xml:space="preserve"><value>SAFE LOCK attivo — eliminazione preset DSK bloccata</value></data>
+  <data name="SafeLock_KhTimerImport" xml:space="preserve"><value>SAFE LOCK attivo — importazione da KH Timer bloccata</value></data>
+  <data name="SafeLock_SourceRename" xml:space="preserve"><value>SAFE LOCK attivo — rinomina sorgenti bloccata</value></data>
+  <data name="SafeLock_SourceReorder" xml:space="preserve"><value>SAFE LOCK attivo — riordino sorgenti bloccato</value></data>
+  <data name="SafeLock_SourceRemove" xml:space="preserve"><value>SAFE LOCK attivo — rimozione sorgenti bloccata (premi Ctrl+L per sbloccare)</value></data>
+  <data name="SafeLock_SourceAdd" xml:space="preserve"><value>SAFE LOCK attivo — aggiunta sorgenti bloccata</value></data>
+  <data name="SafeLock_AudioAdd" xml:space="preserve"><value>SAFE LOCK attivo — aggiunta tracce audio bloccata</value></data>
+  <data name="SafeLock_WebRemotePin" xml:space="preserve"><value>SAFE LOCK attivo — rigenerazione PIN Web-Remote bloccata</value></data>
+  <data name="SafeLock_WebRemotePower" xml:space="preserve"><value>SAFE LOCK attivo — accensione/spegnimento Web-Remote bloccati</value></data>
+  <data name="SafeLock_WebRemotePort" xml:space="preserve"><value>SAFE LOCK attivo — modifica porta Web-Remote bloccata</value></data>
+  <data name="SafeLock_WebRemoteCommands" xml:space="preserve"><value>SAFE LOCK attivo — modifica permessi comandi remoti bloccata</value></data>
+  <data name="SafeLock_WebRemoteTally" xml:space="preserve"><value>SAFE LOCK attivo — modifica impostazioni Tally bloccata</value></data>
+  <data name="SafeLock_OpenSettings" xml:space="preserve"><value>SAFE LOCK attivo — sblocca la regia (Ctrl+L) per aprire IMPOSTAZIONI</value></data>
+  <data name="SafeLock_OpenAudioSettings" xml:space="preserve"><value>SAFE LOCK attivo — sblocca la regia (Ctrl+L) per aprire Impostazioni Audio</value></data>
+  <data name="SafeLock_OpenVideoSettings" xml:space="preserve"><value>SAFE LOCK attivo — sblocca la regia (Ctrl+L) per aprire Impostazioni Video</value></data>
+  <data name="SafeLock_ProjectRename" xml:space="preserve"><value>SAFE LOCK attivo — rinomina progetto bloccata</value></data>
+  <data name="SafeLock_NewProject" xml:space="preserve"><value>SAFE LOCK attivo — comando NUOVO PROGETTO bloccato</value></data>
+  <data name="SafeLock_OpenProject" xml:space="preserve"><value>SAFE LOCK attivo — comando APRI PROGETTO bloccato</value></data>
+  <data name="SafeLock_PipPosition" xml:space="preserve"><value>SAFE LOCK attivo — modifica posizione PiP bloccata</value></data>
+  <data name="SafeLock_PipCrop" xml:space="preserve"><value>SAFE LOCK attivo — modifica ritaglio PiP bloccata</value></data>
+  <data name="SafeLock_PipPreset" xml:space="preserve"><value>SAFE LOCK attivo — modifica preset PiP/LIS bloccata</value></data>
+  <data name="SafeLock_PipBorder" xml:space="preserve"><value>SAFE LOCK attivo — modifica bordo PiP bloccata</value></data>
+  <data name="SafeLock_PipFade" xml:space="preserve"><value>SAFE LOCK attivo — modifica durata fade PiP bloccata</value></data>
+  <data name="SafeLock_PipSource" xml:space="preserve"><value>SAFE LOCK attivo — modifica sorgente PiP bloccata</value></data>
+  <data name="SafeLock_EditSettings" xml:space="preserve"><value>SAFE LOCK attivo — sblocca (Ctrl+L) per modificare le impostazioni</value></data>
+  <data name="SafeLock_KhTimerConnect" xml:space="preserve"><value>SAFE LOCK attivo — sblocca (Ctrl+L) per connettere KH Timer</value></data>
+  <data name="SafeLock_KhTimerDisconnect" xml:space="preserve"><value>SAFE LOCK attivo — sblocca (Ctrl+L) per disconnettere KH Timer</value></data>
+  <data name="SafeLock_KhTimerOverlay" xml:space="preserve"><value>SAFE LOCK attivo — sblocca (Ctrl+L) per modificare l'overlay KH Timer</value></data>
+  <data name="SafeLock_MonitorRefresh" xml:space="preserve"><value>SAFE LOCK attivo — aggiornamento monitor bloccato</value></data>
+  <data name="SafeLock_AudioDevices" xml:space="preserve"><value>SAFE LOCK attivo — cambio dispositivi audio bloccato</value></data>
+  <data name="SafeLock_OutputLive" xml:space="preserve"><value>SAFE LOCK attivo — sblocca (Ctrl+L) per modificare OUTPUT LIVE</value></data>
+  <data name="SafeLock_StageMonitor" xml:space="preserve"><value>SAFE LOCK attivo — sblocca (Ctrl+L) per modificare il Monitor di Palco</value></data>
+  <data name="SafeLock_TestTone" xml:space="preserve"><value>SAFE LOCK attivo — tono 1kHz bloccato durante l'evento</value></data>
+</root>

@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KHvision.Core.Cues;
+using KHvision.Core.Localization;
 
 namespace KHvision.App.ViewModels;
 
@@ -37,63 +38,13 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     private bool _suppressSheetSettingsCallbacks;
     private bool _disposed;
 
-    public IReadOnlyList<CueEnumOption<CueItemType>> CueTypeOptions { get; } =
-    [
-        new(CueItemType.Standard, "Cue Standard"),
-        new(CueItemType.SectionHeader, "Intestazione Sezione"),
-        new(CueItemType.NoteOnly, "Solo Nota")
-    ];
-
-    public IReadOnlyList<CueEnumOption<CueTransitionMode>> TransitionModeOptions { get; } =
-    [
-        new(CueTransitionMode.NoChange, "Nessun cambio"),
-        new(CueTransitionMode.Cut, "CUT (Taglio)"),
-        new(CueTransitionMode.Fade, "FADE (Dissolvenza)")
-    ];
-
-    public IReadOnlyList<CueEnumOption<CueMediaStartMode>> MediaStartModeOptions { get; } =
-    [
-        new(CueMediaStartMode.NoChange, "Nessun cambio"),
-        new(CueMediaStartMode.PlayFromStart, "Avvia da 00:00"),
-        new(CueMediaStartMode.Resume, "Riprendi"),
-        new(CueMediaStartMode.Pause, "Pausa"),
-        new(CueMediaStartMode.Stop, "Stop")
-    ];
-
-    public IReadOnlyList<CueEnumOption<CueEndOfMediaBehavior>> EndOfMediaOptions { get; } =
-    [
-        new(CueEndOfMediaBehavior.None, "Nessuna azione"),
-        new(CueEndOfMediaBehavior.HoldLastFrame, "Trattieni ultimo frame"),
-        new(CueEndOfMediaBehavior.AutoFollowNextCue, "Auto-Follow prossimo Cue")
-    ];
-
-    public IReadOnlyList<CueEnumOption<CueOverlayMode>> OverlayModeOptions { get; } =
-    [
-        new(CueOverlayMode.NoChange, "Nessun cambio"),
-        new(CueOverlayMode.Show, "Mostra (ON AIR)"),
-        new(CueOverlayMode.Hide, "Nascondi (OFF)"),
-        new(CueOverlayMode.Toggle, "Inverti (Toggle)")
-    ];
-
-    public IReadOnlyList<CueEnumOption<CueBgmMode>> BgmModeOptions { get; } =
-    [
-        new(CueBgmMode.NoChange, "Nessun cambio"),
-        new(CueBgmMode.Play, "Play"),
-        new(CueBgmMode.FadeIn, "Fade In"),
-        new(CueBgmMode.FadeOut, "Fade Out"),
-        new(CueBgmMode.Duck, "Abbassa volume (Duck)"),
-        new(CueBgmMode.RestoreVolume, "Ripristina volume"),
-        new(CueBgmMode.Stop, "Stop")
-    ];
-
-    public IReadOnlyList<CueEnumOption<CueStageTimerCommand>> StageTimerCommandOptions { get; } =
-    [
-        new(CueStageTimerCommand.NoChange, "Nessun cambio"),
-        new(CueStageTimerCommand.StartCountdown, "Avvia countdown locale"),
-        new(CueStageTimerCommand.Pause, "Pausa countdown"),
-        new(CueStageTimerCommand.Reset, "Azzera countdown"),
-        new(CueStageTimerCommand.SyncKhTimer, "Sincronizza KH Timer")
-    ];
+    public ObservableCollection<CueEnumOption<CueItemType>> CueTypeOptions { get; } = [];
+    public ObservableCollection<CueEnumOption<CueTransitionMode>> TransitionModeOptions { get; } = [];
+    public ObservableCollection<CueEnumOption<CueMediaStartMode>> MediaStartModeOptions { get; } = [];
+    public ObservableCollection<CueEnumOption<CueEndOfMediaBehavior>> EndOfMediaOptions { get; } = [];
+    public ObservableCollection<CueEnumOption<CueOverlayMode>> OverlayModeOptions { get; } = [];
+    public ObservableCollection<CueEnumOption<CueBgmMode>> BgmModeOptions { get; } = [];
+    public ObservableCollection<CueEnumOption<CueStageTimerCommand>> StageTimerCommandOptions { get; } = [];
 
     [ObservableProperty]
     private bool _isCueDockVisible;
@@ -108,7 +59,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     private bool _isSafeLocked;
 
     [ObservableProperty]
-    private string _sheetName = ShowCueSheet.DefaultName;
+    private string _sheetName = ShowCueSheet.GetDefaultName();
 
     [ObservableProperty]
     private bool _autoPreviewNextCue = true;
@@ -141,7 +92,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     private string? _lastWarning;
 
     [ObservableProperty]
-    private string _goButtonCaption = "NESSUN CUE";
+    private string _goButtonCaption = LocalizationService.Instance.Get("Cue_Go_NoCues");
 
     [ObservableProperty]
     private string _goButtonSubCaption = string.Empty;
@@ -239,11 +190,13 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         _reportStatus = reportStatus ?? throw new ArgumentNullException(nameof(reportStatus));
         _markProjectDirty = markProjectDirty ?? throw new ArgumentNullException(nameof(markProjectDirty));
 
-        AvailableSources.Add(CueSourceOption.NoChange);
-        AvailablePipSources.Add(CueSourceOption.NoChange);
-        AvailableDskPresets.Add(CueDskPresetOption.Current);
+        RebuildLocalizedEnumOptions(preserveSelection: false);
+        AvailableSources.Add(CueSourceOption.CreateNoChange());
+        AvailablePipSources.Add(CueSourceOption.CreateNoChange());
+        AvailableDskPresets.Add(CueDskPresetOption.CreateCurrent());
 
         _engine.StateChanged += OnEngineStateChanged;
+        LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
         ApplySnapshotOnUiThread(_engine.CurrentSnapshot);
     }
 
@@ -283,7 +236,9 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     public bool IsEngineLive => EngineState is CueEngineState.Running or CueEngineState.AutoFollowArmed;
     public bool IsEngineOverride => EngineState == CueEngineState.Overridden;
 
-    public string TopBarButtonLabel => Cues.Count > 0 ? $"SCALETTA ({Cues.Count})" : "SCALETTA";
+    public string TopBarButtonLabel => Cues.Count > 0
+        ? LocalizationService.Instance.Format("Cue_TopBar_LabelCount", Cues.Count)
+        : LocalizationService.Instance.Get("Cue_TopBar_Label");
 
     public bool IsInspectorColorNoneSelected => string.IsNullOrWhiteSpace(InspectorColorHex);
     public bool IsInspectorColorGreenSelected => string.Equals(InspectorColorHex, "#22C55E", StringComparison.OrdinalIgnoreCase);
@@ -315,7 +270,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     {
         bool isEmptyAndDefault =
             _sheet.Cues.Count == 0 &&
-            string.Equals(_sheet.Name, ShowCueSheet.DefaultName, StringComparison.Ordinal) &&
+            ShowCueSheet.IsDefaultName(_sheet.Name) &&
             _sheet.AutoPreviewNextCue &&
             _sheet.GoDebounceMs == ShowCueSheet.DefaultGoDebounceMs &&
             _sheet.AllowStandbyNavigationInSafeLock;
@@ -394,9 +349,9 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         try
         {
             AvailableSources.Clear();
-            AvailableSources.Add(CueSourceOption.NoChange);
+            AvailableSources.Add(CueSourceOption.CreateNoChange());
             AvailablePipSources.Clear();
-            AvailablePipSources.Add(CueSourceOption.NoChange);
+            AvailablePipSources.Add(CueSourceOption.CreateNoChange());
 
             foreach (SourceTileViewModel tile in sources)
             {
@@ -407,7 +362,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
             }
 
             AvailableDskPresets.Clear();
-            AvailableDskPresets.Add(CueDskPresetOption.Current);
+            AvailableDskPresets.Add(CueDskPresetOption.CreateCurrent());
             foreach (DskPresetViewModel preset in dskPresets)
             {
                 AvailableDskPresets.Add(new CueDskPresetOption(preset.Id, $"[{preset.KindTag}] {preset.DisplayTitle}"));
@@ -514,7 +469,9 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         }
         else if (result.Executed && result.ExecutedCue is not null)
         {
-            _reportStatus($"Re-fire Cue [{result.ExecutedCue.Number}] {result.ExecutedCue.Title}", false);
+            _reportStatus(
+                LocalizationService.Instance.Format("Cue_Status_Refired", result.ExecutedCue.Number, result.ExecutedCue.Title),
+                false);
         }
     }
 
@@ -553,12 +510,12 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     {
         if (IsSafeLocked)
         {
-            _reportStatus("SAFE LOCK attivo — reset scaletta bloccato", true);
+            _reportStatus(LocalizationService.Instance.Get("Cue_Status_ResetBlockedSafeLock"), true);
             return;
         }
 
         _engine.StopAndReset();
-        _reportStatus("Scaletta riportata in stato IDLE sul primo Cue", false);
+        _reportStatus(LocalizationService.Instance.Get("Cue_Status_ResetDone"), false);
     }
 
     /// <summary>
@@ -570,7 +527,9 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         _engine.ToggleAutoFollowHold();
         bool held = _engine.CurrentSnapshot.IsAutoFollowHeld;
         _reportStatus(
-            held ? "Auto-Follow in HOLD (avanzamento automatico sospeso)" : "Auto-Follow ripreso",
+            held
+                ? LocalizationService.Instance.Get("Cue_Status_AutoFollowHeld")
+                : LocalizationService.Instance.Get("Cue_Status_AutoFollowResumed"),
             held);
     }
 
@@ -627,7 +586,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         {
             Number = string.Empty,
             Type = CueItemType.SectionHeader,
-            Title = "NUOVA SEZIONE"
+            Title = LocalizationService.Instance.Get("Cue_New_SectionTitle")
         };
 
         InsertCueAt(header, insertIndex);
@@ -644,8 +603,8 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         {
             Number = number,
             Type = CueItemType.NoteOnly,
-            Title = $"Nota {number}",
-            OperatorNote = "Promemoria operatore"
+            Title = LocalizationService.Instance.Format("Cue_New_NoteTitle", number),
+            OperatorNote = LocalizationService.Instance.Get("Cue_New_OperatorNote")
         };
 
         InsertCueAt(note, insertIndex);
@@ -696,7 +655,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         };
 
         InsertCueAt(cue, insertIndex);
-        _reportStatus($"Cue [{cue.Number}] catturato dallo stato live ({title})", false);
+        _reportStatus(LocalizationService.Instance.Format("Cue_Status_CapturedPgm", cue.Number, title), false);
     }
 
     [RelayCommand(CanExecute = nameof(CanEditSelectedCue))]
@@ -714,7 +673,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
             : CueNumberingHelper.GenerateForInsert(_sheet.Cues, insertIndex);
         if (!string.IsNullOrWhiteSpace(copy.Title))
         {
-            copy.Title = $"{copy.Title} (copia)";
+            copy.Title = LocalizationService.Instance.Format("Cue_New_CopySuffix", copy.Title);
         }
 
         InsertCueAt(copy, insertIndex);
@@ -838,7 +797,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     partial void OnSheetNameChanged(string value)
     {
         if (_suppressSheetSettingsCallbacks) return;
-        _sheet.Name = string.IsNullOrWhiteSpace(value) ? ShowCueSheet.DefaultName : value.Trim();
+        _sheet.Name = string.IsNullOrWhiteSpace(value) ? ShowCueSheet.GetDefaultName() : value.Trim();
         _markProjectDirty();
         SheetContentChanged?.Invoke();
     }
@@ -1226,22 +1185,22 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     {
         if (Cues.Count == 0 || !Cues.Any(c => c.IsExecutable))
         {
-            GoButtonCaption = "NESSUN CUE";
-            GoButtonSubCaption = "Aggiungi un Cue o usa Cattura PGM";
+            GoButtonCaption = LocalizationService.Instance.Get("Cue_Go_NoCues");
+            GoButtonSubCaption = LocalizationService.Instance.Get("Cue_Go_NoCuesSub");
             return;
         }
 
         if (!snapshot.StandbyCueId.HasValue)
         {
-            GoButtonCaption = "FINE SCALETTA";
-            GoButtonSubCaption = "Usa RESET o seleziona un Cue in Standby";
+            GoButtonCaption = LocalizationService.Instance.Get("Cue_Go_EndOfSheet");
+            GoButtonSubCaption = LocalizationService.Instance.Get("Cue_Go_EndOfSheetSub");
             return;
         }
 
         CueItemViewModel? standby = Cues.FirstOrDefault(c => c.Id == snapshot.StandbyCueId.Value);
         if (standby is null)
         {
-            GoButtonCaption = "NESSUN CUE";
+            GoButtonCaption = LocalizationService.Instance.Get("Cue_Go_NoCues");
             GoButtonSubCaption = string.Empty;
             return;
         }
@@ -1262,7 +1221,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         if (standby.HasDskBadge) parts.Add(standby.DskBadgeText);
         if (standby.HasPipBadge) parts.Add(standby.PipBadgeText);
         if (standby.HasBgmBadge) parts.Add(standby.BgmBadgeText);
-        if (standby.IsNoteOnly) parts.Add("NOTA");
+        if (standby.IsNoteOnly) parts.Add(LocalizationService.Instance.Get("Cue_Badge_Note"));
 
         GoButtonSubCaption = parts.Count > 0 ? string.Join("  ·  ", parts) : string.Empty;
     }
@@ -1424,7 +1383,7 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     {
         if (string.IsNullOrWhiteSpace(sourceId))
         {
-            return list.FirstOrDefault() ?? CueSourceOption.NoChange;
+            return list.FirstOrDefault() ?? CueSourceOption.CreateNoChange();
         }
 
         CueSourceOption? found = list.FirstOrDefault(o =>
@@ -1435,7 +1394,9 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         }
 
         // Sorgente salvata nel progetto ma attualmente non nel deck: mostra comunque il suo ID senza perderlo
-        CueSourceOption missingPlaceholder = new(sourceId.Trim(), $"⚠ {sourceId.Trim()} (mancante)");
+        CueSourceOption missingPlaceholder = new(
+            sourceId.Trim(),
+            LocalizationService.Instance.Format("Cue_Source_MissingOption", sourceId.Trim()));
         list.Add(missingPlaceholder);
         return missingPlaceholder;
     }
@@ -1444,13 +1405,197 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
     {
         if (string.IsNullOrWhiteSpace(presetId))
         {
-            return AvailableDskPresets.FirstOrDefault() ?? CueDskPresetOption.Current;
+            return AvailableDskPresets.FirstOrDefault() ?? CueDskPresetOption.CreateCurrent();
         }
 
         return AvailableDskPresets.FirstOrDefault(p =>
             string.Equals(p.PresetId, presetId.Trim(), StringComparison.Ordinal))
             ?? AvailableDskPresets.FirstOrDefault()
-            ?? CueDskPresetOption.Current;
+            ?? CueDskPresetOption.CreateCurrent();
+    }
+
+    private void OnLanguageChanged(object? sender, string languageCode)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            RefreshLocalizedTextsOnUiThread();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(RefreshLocalizedTextsOnUiThread, DispatcherPriority.Normal);
+        }
+    }
+
+    private void RefreshLocalizedTextsOnUiThread()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        // Se la scaletta è vuota e usa ancora il nome predefinito, allinea il nome alla nuova lingua senza sporcare il progetto
+        if (_sheet.Cues.Count == 0 && ShowCueSheet.IsDefaultName(_sheet.Name))
+        {
+            _suppressSheetSettingsCallbacks = true;
+            try
+            {
+                _sheet.Name = ShowCueSheet.GetDefaultName();
+                SheetName = _sheet.Name;
+            }
+            finally
+            {
+                _suppressSheetSettingsCallbacks = false;
+            }
+        }
+
+        RebuildLocalizedEnumOptions(preserveSelection: true);
+
+        // Aggiorna le voci placeholder "(No change)" / "(Current DSK)" mantenendo le selezioni correnti
+        _suppressInspectorCallbacks = true;
+        try
+        {
+            string? videoId = InspectorVideoSource?.SourceId;
+            string? pipId = InspectorPipSource?.SourceId;
+            string? dskId = InspectorDskPreset?.PresetId;
+
+            if (AvailableSources.Count > 0 && AvailableSources[0].SourceId is null)
+            {
+                AvailableSources[0] = CueSourceOption.CreateNoChange();
+            }
+
+            if (AvailablePipSources.Count > 0 && AvailablePipSources[0].SourceId is null)
+            {
+                AvailablePipSources[0] = CueSourceOption.CreateNoChange();
+            }
+
+            if (AvailableDskPresets.Count > 0 && AvailableDskPresets[0].PresetId is null)
+            {
+                AvailableDskPresets[0] = CueDskPresetOption.CreateCurrent();
+            }
+
+            InspectorVideoSource = FindSourceOption(AvailableSources, videoId);
+            InspectorPipSource = FindSourceOption(AvailablePipSources, pipId);
+            InspectorDskPreset = FindDskPresetOption(dskId);
+        }
+        finally
+        {
+            _suppressInspectorCallbacks = false;
+        }
+
+        foreach (CueItemViewModel item in Cues)
+        {
+            item.RefreshLocalizedTexts(_resolveSourceName, _isSourceAvailable);
+        }
+
+        OnPropertyChanged(nameof(TopBarButtonLabel));
+        UpdateGoCaptionFromSnapshot(_engine.CurrentSnapshot);
+    }
+
+    private void RebuildLocalizedEnumOptions(bool preserveSelection)
+    {
+        var loc = LocalizationService.Instance;
+
+        CueItemType selType = InspectorTypeOption?.Value ?? CueItemType.Standard;
+        CueTransitionMode selTrans = InspectorTransitionOption?.Value ?? CueTransitionMode.NoChange;
+        CueMediaStartMode selStart = InspectorMediaStartOption?.Value ?? CueMediaStartMode.NoChange;
+        CueEndOfMediaBehavior selEnd = InspectorEndOfMediaOption?.Value ?? CueEndOfMediaBehavior.None;
+        CueOverlayMode selDsk = InspectorDskModeOption?.Value ?? CueOverlayMode.NoChange;
+        CueOverlayMode selPip = InspectorPipModeOption?.Value ?? CueOverlayMode.NoChange;
+        CueBgmMode selBgm = InspectorBgmModeOption?.Value ?? CueBgmMode.NoChange;
+        CueStageTimerCommand selTimer = InspectorStageTimerCommandOption?.Value ?? CueStageTimerCommand.NoChange;
+
+        bool prevSuppress = _suppressInspectorCallbacks;
+        _suppressInspectorCallbacks = true;
+        try
+        {
+            ReplaceCollection(CueTypeOptions,
+            [
+                new(CueItemType.Standard, loc.Get("Cue_Opt_TypeStandard")),
+                new(CueItemType.SectionHeader, loc.Get("Cue_Opt_TypeSection")),
+                new(CueItemType.NoteOnly, loc.Get("Cue_Opt_TypeNote"))
+            ]);
+
+            ReplaceCollection(TransitionModeOptions,
+            [
+                new(CueTransitionMode.NoChange, loc.Get("Cue_Opt_NoChange")),
+                new(CueTransitionMode.Cut, loc.Get("Cue_Opt_TransCut")),
+                new(CueTransitionMode.Fade, loc.Get("Cue_Opt_TransFade"))
+            ]);
+
+            ReplaceCollection(MediaStartModeOptions,
+            [
+                new(CueMediaStartMode.NoChange, loc.Get("Cue_Opt_NoChange")),
+                new(CueMediaStartMode.PlayFromStart, loc.Get("Cue_Opt_MediaPlayStart")),
+                new(CueMediaStartMode.Resume, loc.Get("Cue_Opt_MediaResume")),
+                new(CueMediaStartMode.Pause, loc.Get("Cue_Opt_MediaPause")),
+                new(CueMediaStartMode.Stop, loc.Get("Cue_Opt_MediaStop"))
+            ]);
+
+            ReplaceCollection(EndOfMediaOptions,
+            [
+                new(CueEndOfMediaBehavior.None, loc.Get("Cue_Opt_EndNone")),
+                new(CueEndOfMediaBehavior.HoldLastFrame, loc.Get("Cue_Opt_EndHold")),
+                new(CueEndOfMediaBehavior.AutoFollowNextCue, loc.Get("Cue_Opt_EndAutoFollow"))
+            ]);
+
+            ReplaceCollection(OverlayModeOptions,
+            [
+                new(CueOverlayMode.NoChange, loc.Get("Cue_Opt_NoChange")),
+                new(CueOverlayMode.Show, loc.Get("Cue_Opt_OverlayShow")),
+                new(CueOverlayMode.Hide, loc.Get("Cue_Opt_OverlayHide")),
+                new(CueOverlayMode.Toggle, loc.Get("Cue_Opt_OverlayToggle"))
+            ]);
+
+            ReplaceCollection(BgmModeOptions,
+            [
+                new(CueBgmMode.NoChange, loc.Get("Cue_Opt_NoChange")),
+                new(CueBgmMode.Play, loc.Get("Cue_Opt_BgmPlay")),
+                new(CueBgmMode.FadeIn, loc.Get("Cue_Opt_BgmFadeIn")),
+                new(CueBgmMode.FadeOut, loc.Get("Cue_Opt_BgmFadeOut")),
+                new(CueBgmMode.Duck, loc.Get("Cue_Opt_BgmDuck")),
+                new(CueBgmMode.RestoreVolume, loc.Get("Cue_Opt_BgmRestore")),
+                new(CueBgmMode.Stop, loc.Get("Cue_Opt_BgmStop"))
+            ]);
+
+            ReplaceCollection(StageTimerCommandOptions,
+            [
+                new(CueStageTimerCommand.NoChange, loc.Get("Cue_Opt_NoChange")),
+                new(CueStageTimerCommand.StartCountdown, loc.Get("Cue_Opt_TimerStart")),
+                new(CueStageTimerCommand.Pause, loc.Get("Cue_Opt_TimerPause")),
+                new(CueStageTimerCommand.Reset, loc.Get("Cue_Opt_TimerReset")),
+                new(CueStageTimerCommand.SyncKhTimer, loc.Get("Cue_Opt_TimerSyncKh"))
+            ]);
+
+            if (preserveSelection)
+            {
+                InspectorTypeOption = FindEnumOption(CueTypeOptions, selType);
+                InspectorTransitionOption = FindEnumOption(TransitionModeOptions, selTrans);
+                InspectorMediaStartOption = FindEnumOption(MediaStartModeOptions, selStart);
+                InspectorEndOfMediaOption = FindEnumOption(EndOfMediaOptions, selEnd);
+                InspectorDskModeOption = FindEnumOption(OverlayModeOptions, selDsk);
+                InspectorPipModeOption = FindEnumOption(OverlayModeOptions, selPip);
+                InspectorBgmModeOption = FindEnumOption(BgmModeOptions, selBgm);
+                InspectorStageTimerCommandOption = FindEnumOption(StageTimerCommandOptions, selTimer);
+            }
+        }
+        finally
+        {
+            _suppressInspectorCallbacks = prevSuppress;
+        }
+    }
+
+    private static void ReplaceCollection<T>(ObservableCollection<T> target, IEnumerable<T> items)
+    {
+        target.Clear();
+        foreach (T item in items)
+        {
+            target.Add(item);
+        }
     }
 
     private static CueEnumOption<T> FindEnumOption<T>(IReadOnlyList<CueEnumOption<T>> list, T value)
@@ -1552,5 +1697,6 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
 
         _disposed = true;
         _engine.StateChanged -= OnEngineStateChanged;
+        LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
     }
 }

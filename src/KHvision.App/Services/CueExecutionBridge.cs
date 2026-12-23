@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using KHvision.Core.Cues;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.App.Services;
@@ -126,7 +127,7 @@ internal sealed class CueExecutionBridge : ICueExecutionBridge, IDisposable
 
         if (_disposed)
         {
-            return new CueExecutionOutcome(Succeeded: false, ErrorMessage: "Bridge Cue chiuso.");
+            return new CueExecutionOutcome(Succeeded: false, ErrorMessage: LocalizationService.Instance.Get("Cue_Bridge_Closed"));
         }
 
         return await RunOnUiThreadAsync(() => ExecuteCueOnUiThread(cue, ct)).ConfigureAwait(false);
@@ -156,7 +157,7 @@ internal sealed class CueExecutionBridge : ICueExecutionBridge, IDisposable
     {
         if (_disposed || ct.IsCancellationRequested)
         {
-            return new CueExecutionOutcome(Succeeded: false, ErrorMessage: "Operazione annullata.");
+            return new CueExecutionOutcome(Succeeded: false, ErrorMessage: LocalizationService.Instance.Get("Cue_Bridge_Canceled"));
         }
 
         using (BeginInternalScope())

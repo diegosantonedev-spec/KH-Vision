@@ -1,3 +1,5 @@
+using KHvision.Core.Localization;
+
 namespace KHvision.Core.Models;
 
 /// <summary>
@@ -10,6 +12,6 @@ public sealed record CameraDeviceInfo(
     CameraFormatOption? RecommendedFormat = null)
 {
     public string SummaryText => RecommendedFormat is not null
-        ? $"Consigliato: {RecommendedFormat.DisplayLabel}"
-        : (SupportedFormats.Count > 0 ? SupportedFormats[0].DisplayLabel : "Formato automatico");
+        ? LocalizationService.Instance.Format("Camera_RecommendedFormat", RecommendedFormat.DisplayLabel)
+        : (SupportedFormats.Count > 0 ? SupportedFormats[0].DisplayLabel : LocalizationService.Instance.Get("Camera_FormatAuto"));
 }

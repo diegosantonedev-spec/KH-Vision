@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using KHvision.App.ViewModels;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.App.Views;
@@ -72,12 +73,16 @@ public partial class WebRemoteDialog : Window
 
         ApplyPortInputIfValid();
         bool enable = EnableServerCheckBox.IsChecked == true;
-        FeedbackText.Text = enable ? "Avvio server Web-Remote..." : "Arresto server Web-Remote...";
+        FeedbackText.Text = enable
+            ? LocalizationService.Instance.Get("Settings_Footer_WebRemoteStarting")
+            : LocalizationService.Instance.Get("Settings_Footer_WebRemoteStopping");
         await _viewModel.SetWebRemoteEnabledAsync(enable);
         SyncControlsFromViewModel();
         FeedbackText.Text = _viewModel.IsWebRemoteRunning
-            ? $"Attivo su {_viewModel.WebRemoteListenUrl}"
-            : (_viewModel.HasWebRemoteError ? _viewModel.WebRemoteErrorMessage : "Server arrestato.");
+            ? LocalizationService.Instance.Format("WebRemote_Feedback_ActiveOn", _viewModel.WebRemoteListenUrl)
+            : (_viewModel.HasWebRemoteError
+                ? _viewModel.WebRemoteErrorMessage
+                : LocalizationService.Instance.Get("WebRemote_Feedback_Stopped"));
     }
 
     private void OnPortLostFocus(object? sender, RoutedEventArgs e)
@@ -103,13 +108,16 @@ public partial class WebRemoteDialog : Window
             if (port != _viewModel.WebRemotePort)
             {
                 _viewModel.SetWebRemotePort(port);
-                FeedbackText.Text = $"Porta impostata su {port}.";
+                FeedbackText.Text = LocalizationService.Instance.Format("WebRemote_Feedback_PortSet", port);
             }
         }
         else
         {
             PortTextBox.Text = _viewModel.WebRemotePort.ToString();
-            FeedbackText.Text = $"Porta non valida: usa un numero tra {WebRemoteSettings.MinPort} e {WebRemoteSettings.MaxPort}.";
+            FeedbackText.Text = LocalizationService.Instance.Format(
+                "WebRemote_Feedback_PortInvalid",
+                WebRemoteSettings.MinPort,
+                WebRemoteSettings.MaxPort);
         }
     }
 
@@ -124,8 +132,8 @@ public partial class WebRemoteDialog : Window
         _viewModel.SetWebRemoteAllowCommands(allow);
         SyncControlsFromViewModel();
         FeedbackText.Text = allow
-            ? "Comandi remoti regia ABILITATI."
-            : "Modalità Solo Tally Light (sola lettura) attiva.";
+            ? LocalizationService.Instance.Get("WebRemote_Feedback_CommandsOn")
+            : LocalizationService.Instance.Get("WebRemote_Feedback_ReadOnlyOn");
     }
 
     private void OnIncludePipChanged(object? sender, RoutedEventArgs e)
@@ -150,7 +158,7 @@ public partial class WebRemoteDialog : Window
         if (Clipboard is not null)
         {
             await Clipboard.SetTextAsync(_viewModel.WebRemoteListenUrl);
-            FeedbackText.Text = "URL copiato negli appunti.";
+            FeedbackText.Text = LocalizationService.Instance.Get("WebRemote_Feedback_UrlCopied");
         }
     }
 

@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using KHvision.App.ViewModels;
 using KHvision.App.Views;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 using KHvision.Engine.Audio;
 using KHvision.Engine.Diagnostics;
@@ -42,6 +43,7 @@ public partial class App : Application
 
             var settingsService = new JsonAppSettingsService(_logger);
             AppSettings appSettings = settingsService.Load();
+            LocalizationService.Instance.SetLanguage(appSettings.UiLanguage);
             var (canvasW, canvasH) = AppSettings.ParseCanvasPreset(appSettings.Video.CanvasPreset);
 
             var sourceProvider = new SystemSourceProvider();

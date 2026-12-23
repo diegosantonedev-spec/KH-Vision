@@ -1,7 +1,9 @@
 using System.Globalization;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KHvision.Core.Interfaces;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.App.ViewModels;
@@ -9,11 +11,12 @@ namespace KHvision.App.ViewModels;
 /// <summary>
 /// ViewModel di una singola traccia solo-audio (BGM / Cantico) nel pannello AUDIO / BGM.
 /// </summary>
-public sealed partial class BgmTrackViewModel : ObservableObject
+public sealed partial class BgmTrackViewModel : ObservableObject, IDisposable
 {
     private readonly IAudioEngine _audioEngine;
     private readonly Action<BgmTrackViewModel> _onRemove;
     private bool _suppressCallbacks;
+    private bool _disposed;
 
     [ObservableProperty]
     private bool _isPlaying;
@@ -71,6 +74,8 @@ public sealed partial class BgmTrackViewModel : ObservableObject
         {
             _suppressCallbacks = false;
         }
+
+        LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
     }
 
     public event Action? UserModified;
@@ -116,6 +121,8 @@ public sealed partial class BgmTrackViewModel : ObservableObject
         {
             _suppressCallbacks = false;
         }
+
+        LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
     }
 
     [RelayCommand]
@@ -171,6 +178,8 @@ public sealed partial class BgmTrackViewModel : ObservableObject
         {
             _suppressCallbacks = false;
         }
+
+        LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
     }
 
     [RelayCommand]
@@ -238,6 +247,40 @@ public sealed partial class BgmTrackViewModel : ObservableObject
         OnPropertyChanged(nameof(IsCuePlaying));
         OnPropertyChanged(nameof(IsFading));
         OnPropertyChanged(nameof(StatusTag));
+    }
+
+    private void OnLanguageChanged(object? sender, string languageCode)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            NotifyStatusComputed();
+            OnPropertyChanged(nameof(VolumeDbLabel));
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_disposed) return;
+                NotifyStatusComputed();
+                OnPropertyChanged(nameof(VolumeDbLabel));
+            }, DispatcherPriority.Normal);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
     }
 
     private static string FormatTime(TimeSpan ts)

@@ -4,7 +4,9 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using KHvision.App.ViewModels;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 using KHvision.Core.Updates;
 
@@ -48,6 +50,7 @@ public partial class SettingsWindow : Window
         // Caricamento istantaneo usando esclusivamente gli elenchi già in cache (zero chiamate WASAPI/I/O bloccanti)
         LoadFromViewModel(viewModel);
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
         Opened += OnSettingsWindowOpened;
         Closed += OnSettingsWindowClosed;
         SelectTab(Math.Clamp(initialTabIndex, 0, 4));
@@ -74,9 +77,64 @@ public partial class SettingsWindow : Window
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         }
 
+        LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
+
         _bgRefreshCts?.Cancel();
         _bgRefreshCts?.Dispose();
         _bgRefreshCts = null;
+    }
+
+    private void OnLanguageChanged(object? sender, string languageCode)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            RefreshDynamicLocalizedTexts();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(RefreshDynamicLocalizedTexts, DispatcherPriority.Normal);
+        }
+    }
+
+    private void RefreshDynamicLocalizedTexts()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        string? selectedMasterId = (DefaultMasterDeviceCombo.SelectedItem as AudioDeviceOption)?.DeviceId;
+        string? selectedCueId = (DefaultCueDeviceCombo.SelectedItem as AudioDeviceOption)?.DeviceId;
+        string? selectedLiveMon = (PreferredMonitorCombo.SelectedItem as MonitorOption)?.DeviceName;
+        string? selectedStageMon = (StageMonitorCombo.SelectedItem as MonitorOption)?.DeviceName;
+
+        _suppressDirtyTracking = true;
+        try
+        {
+            PopulateMonitorCombos(_viewModel, selectedLiveMon, selectedStageMon);
+            PopulateAudioDeviceCombos(_viewModel, selectedMasterId, selectedCueId);
+        }
+        finally
+        {
+            _suppressDirtyTracking = false;
+        }
+
+        if (RefreshAudioDevicesBtn is not null && RefreshAudioDevicesBtn.IsEnabled)
+        {
+            RefreshAudioDevicesBtn.Content = LocalizationService.Instance.Get("Settings_Audio_RefreshDevices");
+        }
+
+        if (CheckUpdatesNowBtn is not null && CheckUpdatesNowBtn.IsEnabled)
+        {
+            CheckUpdatesNowBtn.Content = LocalizationService.Instance.Get("Settings_General_CheckUpdatesNow");
+        }
+
+        if (SaveSettingsBtn is not null)
+        {
+            SaveSettingsBtn.Content = _hasUnsavedChanges
+                ? LocalizationService.Instance.Get("Common_SaveSettings")
+                : LocalizationService.Instance.Get("Common_Saved");
+        }
     }
 
     private async Task RefreshAudioDeviceCombosInBackgroundAsync(CancellationToken ct, bool announceInFooter)
@@ -109,7 +167,9 @@ public partial class SettingsWindow : Window
 
             if (announceInFooter)
             {
-                SetFooterFeedback($"Dispositivi WASAPI aggiornati ({_masterDeviceOptions.Count - 1} rilevati).", isAccent: false);
+                SetFooterFeedback(
+                    LocalizationService.Instance.Format("Settings_Footer_WasapiRefreshed", _masterDeviceOptions.Count - 1),
+                    isAccent: false);
             }
         }
         finally
@@ -117,14 +177,14 @@ public partial class SettingsWindow : Window
             if (RefreshAudioDevicesBtn is not null)
             {
                 RefreshAudioDevicesBtn.IsEnabled = true;
-                RefreshAudioDevicesBtn.Content = "Aggiorna Dispositivi";
+                RefreshAudioDevicesBtn.Content = LocalizationService.Instance.Get("Settings_Audio_RefreshDevices");
             }
         }
     }
 
     private void PopulateAudioDeviceCombos(MainWindowViewModel vm, string? selectedMasterId, string? selectedCueId)
     {
-        var masterOptions = new List<AudioDeviceOption> { new(null, "Predefinito Windows") };
+        var masterOptions = new List<AudioDeviceOption> { new(null, LocalizationService.Instance.Get("Settings_Option_WindowsDefault")) };
         foreach (AudioDeviceInfo d in vm.MasterAudioDevices)
         {
             if (d.IsDisabled) continue;
@@ -139,7 +199,7 @@ public partial class SettingsWindow : Window
             string.Equals(o.DeviceId, selectedMasterId, StringComparison.OrdinalIgnoreCase))
             ?? _masterDeviceOptions[0];
 
-        var cueOptions = new List<AudioDeviceOption> { new(null, "Disabilitato (Off)") };
+        var cueOptions = new List<AudioDeviceOption> { new(null, LocalizationService.Instance.Get("Settings_Option_DisabledOff")) };
         foreach (AudioDeviceInfo d in vm.CueAudioDevices)
         {
             if (d.IsDisabled) continue;
@@ -158,7 +218,7 @@ public partial class SettingsWindow : Window
     private void PopulateMonitorCombos(MainWindowViewModel vm, string? preferredLiveName, string? preferredStageName)
     {
         _monitorOptions.Clear();
-        _monitorOptions.Add(new MonitorOption(null, "Automatico (Monitor Secondario)"));
+        _monitorOptions.Add(new MonitorOption(null, LocalizationService.Instance.Get("Settings_Option_AutoSecondaryMonitor")));
         foreach (MonitorInfo m in vm.AvailableMonitors)
         {
             _monitorOptions.Add(new MonitorOption(m.DeviceName, m.DisplayLabel));
@@ -167,7 +227,9 @@ public partial class SettingsWindow : Window
         if (!string.IsNullOrWhiteSpace(preferredLiveName) &&
             !_monitorOptions.Any(o => string.Equals(o.DeviceName, preferredLiveName, StringComparison.OrdinalIgnoreCase)))
         {
-            _monitorOptions.Add(new MonitorOption(preferredLiveName, $"{preferredLiveName} (non collegato)"));
+            _monitorOptions.Add(new MonitorOption(
+                preferredLiveName,
+                LocalizationService.Instance.Format("Settings_Option_MonitorDisconnected", preferredLiveName)));
         }
 
         PreferredMonitorCombo.ItemsSource = null;
@@ -177,7 +239,7 @@ public partial class SettingsWindow : Window
             ?? _monitorOptions[0];
 
         _stageMonitorOptions.Clear();
-        _stageMonitorOptions.Add(new MonitorOption(null, "Automatico (Monitor Libero)"));
+        _stageMonitorOptions.Add(new MonitorOption(null, LocalizationService.Instance.Get("Settings_Option_AutoFreeMonitor")));
         foreach (MonitorInfo m in vm.AvailableMonitors)
         {
             _stageMonitorOptions.Add(new MonitorOption(m.DeviceName, m.DisplayLabel));
@@ -186,7 +248,9 @@ public partial class SettingsWindow : Window
         if (!string.IsNullOrWhiteSpace(preferredStageName) &&
             !_stageMonitorOptions.Any(o => string.Equals(o.DeviceName, preferredStageName, StringComparison.OrdinalIgnoreCase)))
         {
-            _stageMonitorOptions.Add(new MonitorOption(preferredStageName, $"{preferredStageName} (non collegato)"));
+            _stageMonitorOptions.Add(new MonitorOption(
+                preferredStageName,
+                LocalizationService.Instance.Format("Settings_Option_MonitorDisconnected", preferredStageName)));
         }
 
         StageMonitorCombo.ItemsSource = null;
@@ -255,7 +319,9 @@ public partial class SettingsWindow : Window
             // Tab 4: Web Remote & Tally
             SyncWebRemoteControlsFromViewModel();
 
-            // Tab 5: Generale & Aggiornamenti
+            // Tab 5: Generale, Lingua & Aggiornamenti
+            LanguageCombo.ItemsSource = SupportedLanguages.All;
+            LanguageCombo.SelectedItem = SupportedLanguages.GetOption(settings.UiLanguage);
             CheckUpdatesOnStartupSwitch.IsChecked = settings.CheckUpdatesOnStartup;
             IncludeBetaUpdatesSwitch.IsChecked = settings.IncludeBetaUpdates;
             ConfirmOnCloseCheckBox.IsChecked = settings.General.ConfirmOnCloseIfDirty;
@@ -319,7 +385,8 @@ public partial class SettingsWindow : Window
         ConfirmOnClose: ConfirmOnCloseCheckBox.IsChecked == true,
         DefaultProjectsFolder: (DefaultProjectsFolderTextBox.Text ?? string.Empty).Trim(),
         CheckUpdatesOnStartup: CheckUpdatesOnStartupSwitch.IsChecked == true,
-        IncludeBetaUpdates: IncludeBetaUpdatesSwitch.IsChecked == true);
+        IncludeBetaUpdates: IncludeBetaUpdatesSwitch.IsChecked == true,
+        UiLanguage: SupportedLanguages.Normalize((LanguageCombo.SelectedItem as LanguageOption)?.Code));
 
     private void EvaluateUnsavedChanges()
     {
@@ -339,7 +406,9 @@ public partial class SettingsWindow : Window
         if (SaveSettingsBtn is not null)
         {
             SaveSettingsBtn.IsEnabled = dirty;
-            SaveSettingsBtn.Content = dirty ? "Salva Impostazioni" : "Salvato";
+            SaveSettingsBtn.Content = dirty
+                ? LocalizationService.Instance.Get("Common_SaveSettings")
+                : LocalizationService.Instance.Get("Common_Saved");
             SaveSettingsBtn.Classes.Set("bc-btn-confirm", dirty);
             SaveSettingsBtn.Classes.Set("bc-btn", !dirty);
         }
@@ -348,12 +417,12 @@ public partial class SettingsWindow : Window
         {
             if (dirty)
             {
-                FooterInfoText.Text = "Modifiche pendenti — clicca Salva Impostazioni per applicare.";
+                FooterInfoText.Text = LocalizationService.Instance.Get("Settings_Footer_PendingChanges");
                 FooterInfoText.Foreground = new SolidColorBrush(Color.Parse("#F59E0B"));
             }
             else
             {
-                FooterInfoText.Text = "✓ Tutte le modifiche salvate";
+                FooterInfoText.Text = LocalizationService.Instance.Get("Settings_Footer_AllSaved");
                 FooterInfoText.Foreground = new SolidColorBrush(Color.Parse("#8E95A2"));
             }
         }
@@ -440,14 +509,16 @@ public partial class SettingsWindow : Window
             _suppressDirtyTracking = false;
         }
 
-        SetFooterFeedback($"Elenco display aggiornato ({_viewModel.AvailableMonitors.Count} rilevati).", isAccent: false);
+        SetFooterFeedback(
+            LocalizationService.Instance.Format("Settings_Footer_DisplaysRefreshed", _viewModel.AvailableMonitors.Count),
+            isAccent: false);
     }
 
     private void OnIdentifyMonitorsClick(object? sender, RoutedEventArgs e)
     {
         if (_viewModel is null || _viewModel.AvailableMonitors.Count == 0)
         {
-            SetFooterFeedback("Nessun monitor fisico rilevato da identificare.", isAccent: false);
+            SetFooterFeedback(LocalizationService.Instance.Get("Settings_Footer_NoMonitorsToIdentify"), isAccent: false);
             return;
         }
 
@@ -457,7 +528,9 @@ public partial class SettingsWindow : Window
             overlay.Show();
         }
 
-        SetFooterFeedback($"Identificazione visualizzata su {_viewModel.AvailableMonitors.Count} monitor (2.4s).", isAccent: true);
+        SetFooterFeedback(
+            LocalizationService.Instance.Format("Settings_Footer_MonitorsIdentified", _viewModel.AvailableMonitors.Count),
+            isAccent: true);
     }
 
     private void OnSelectDskFade200(object? sender, RoutedEventArgs e) { _selectedDskFadeMs = 200; UpdateGraphicsSelectionStyles(); EvaluateUnsavedChanges(); }
@@ -526,7 +599,7 @@ public partial class SettingsWindow : Window
         }
 
         RefreshAudioDevicesBtn.IsEnabled = false;
-        RefreshAudioDevicesBtn.Content = "Aggiornamento...";
+        RefreshAudioDevicesBtn.Content = LocalizationService.Instance.Get("Settings_Audio_RefreshingDevices");
 
         _bgRefreshCts?.Cancel();
         _bgRefreshCts?.Dispose();
@@ -556,7 +629,7 @@ public partial class SettingsWindow : Window
 
         string url = KhTimerUrlTextBox.Text?.Trim() ?? string.Empty;
         string pin = KhTimerPinTextBox.Text ?? string.Empty;
-        SetFooterFeedback("Connessione a KH Timer in corso...", isAccent: false);
+        SetFooterFeedback(LocalizationService.Instance.Get("Settings_Footer_KhTimerConnecting"), isAccent: false);
 
         KhTimerConnectResult res = await _viewModel.ConnectKhTimerAsync(url, pin);
         KhTimerPinTextBox.Text = string.Empty; // Azzera subito il campo PIN dalla UI
@@ -575,7 +648,9 @@ public partial class SettingsWindow : Window
         }
 
         SetFooterFeedback(
-            res.Success ? $"✓ KH Timer connesso: {res.NormalizedServerUrl}" : $"KH Timer: {res.Message}",
+            res.Success
+                ? LocalizationService.Instance.Format("Settings_Footer_KhTimerConnected", res.NormalizedServerUrl ?? string.Empty)
+                : LocalizationService.Instance.Format("Settings_Footer_KhTimerError", res.Message ?? string.Empty),
             isAccent: res.Success);
     }
 
@@ -587,7 +662,7 @@ public partial class SettingsWindow : Window
         }
 
         await _viewModel.DisconnectKhTimerAsync();
-        SetFooterFeedback("KH Timer disconnesso.", isAccent: false);
+        SetFooterFeedback(LocalizationService.Instance.Get("Settings_Footer_KhTimerDisconnected"), isAccent: false);
     }
 
     private async void OnWebRemoteEnableChanged(object? sender, RoutedEventArgs e)
@@ -599,13 +674,17 @@ public partial class SettingsWindow : Window
 
         ApplyWebRemotePortIfValid();
         bool enable = WebRemoteEnableSwitch.IsChecked == true;
-        SetFooterFeedback(enable ? "Avvio server Web-Remote..." : "Arresto server Web-Remote...", isAccent: false);
+        SetFooterFeedback(
+            enable
+                ? LocalizationService.Instance.Get("Settings_Footer_WebRemoteStarting")
+                : LocalizationService.Instance.Get("Settings_Footer_WebRemoteStopping"),
+            isAccent: false);
         await _viewModel.SetWebRemoteEnabledAsync(enable);
         SyncWebRemoteControlsFromViewModel();
         SetFooterFeedback(
             _viewModel.IsWebRemoteRunning
-                ? $"✓ Web-Remote attivo su {_viewModel.WebRemoteListenUrl}"
-                : (_viewModel.HasWebRemoteError ? _viewModel.WebRemoteErrorMessage : "Web-Remote arrestato."),
+                ? LocalizationService.Instance.Format("Settings_Footer_WebRemoteActive", _viewModel.WebRemoteListenUrl)
+                : (_viewModel.HasWebRemoteError ? _viewModel.WebRemoteErrorMessage : LocalizationService.Instance.Get("Settings_Footer_WebRemoteStopped")),
             isAccent: _viewModel.IsWebRemoteRunning);
     }
 
@@ -632,13 +711,15 @@ public partial class SettingsWindow : Window
             if (port != _viewModel.WebRemotePort)
             {
                 _viewModel.SetWebRemotePort(port);
-                SetFooterFeedback($"Porta Web-Remote impostata su {port}.", isAccent: false);
+                SetFooterFeedback(LocalizationService.Instance.Format("Settings_Footer_WebRemotePortSet", port), isAccent: false);
             }
         }
         else
         {
             WebRemotePortTextBox.Text = _viewModel.WebRemotePort.ToString();
-            SetFooterFeedback($"Porta non valida: usa un valore tra {WebRemoteSettings.MinPort} e {WebRemoteSettings.MaxPort}.", isAccent: false);
+            SetFooterFeedback(
+                LocalizationService.Instance.Format("Settings_Footer_WebRemotePortInvalid", WebRemoteSettings.MinPort, WebRemoteSettings.MaxPort),
+                isAccent: false);
         }
     }
 
@@ -653,7 +734,9 @@ public partial class SettingsWindow : Window
         _viewModel.SetWebRemoteAllowCommands(allow);
         SyncWebRemoteControlsFromViewModel();
         SetFooterFeedback(
-            allow ? "Web-Remote: Comandi Regia abilitati." : "Web-Remote: Solo Tally Light (sola lettura).",
+            allow
+                ? LocalizationService.Instance.Get("Settings_Footer_WebRemoteCommandsOn")
+                : LocalizationService.Instance.Get("Settings_Footer_WebRemoteCommandsOff"),
             isAccent: false);
     }
 
@@ -678,7 +761,7 @@ public partial class SettingsWindow : Window
         if (Clipboard is not null)
         {
             await Clipboard.SetTextAsync(_viewModel.WebRemoteListenUrl);
-            SetFooterFeedback("✓ URL Web-Remote copiato negli appunti.", isAccent: true);
+            SetFooterFeedback(LocalizationService.Instance.Get("Settings_Footer_WebRemoteUrlCopied"), isAccent: true);
         }
     }
 
@@ -690,8 +773,8 @@ public partial class SettingsWindow : Window
         }
 
         CheckUpdatesNowBtn.IsEnabled = false;
-        CheckUpdatesNowBtn.Content = "VERIFICA IN CORSO...";
-        SetFooterFeedback("Controllo aggiornamenti in corso...", isAccent: false);
+        CheckUpdatesNowBtn.Content = LocalizationService.Instance.Get("Settings_General_CheckingUpdates");
+        SetFooterFeedback(LocalizationService.Instance.Get("Settings_Footer_CheckingUpdates"), isAccent: false);
 
         try
         {
@@ -708,7 +791,9 @@ public partial class SettingsWindow : Window
 
             if (!result.Succeeded)
             {
-                SetFooterFeedback(result.ErrorMessage ?? "Controllo aggiornamenti non riuscito.", isAccent: false);
+                SetFooterFeedback(
+                    result.ErrorMessage ?? LocalizationService.Instance.Get("Settings_Footer_UpdateCheckFailed"),
+                    isAccent: false);
                 return;
             }
 
@@ -716,15 +801,17 @@ public partial class SettingsWindow : Window
             {
                 SetFooterFeedback(
                     result.IsMandatoryUpdate
-                        ? $"Aggiornamento obbligatorio richiesto: v{result.TargetVersion}."
-                        : $"Nuova versione disponibile: v{result.TargetVersion}.",
+                        ? LocalizationService.Instance.Format("Settings_Footer_MandatoryUpdate", result.TargetVersion?.ToString() ?? string.Empty)
+                        : LocalizationService.Instance.Format("Settings_Footer_OptionalUpdate", result.TargetVersion?.ToString() ?? string.Empty),
                     isAccent: !result.IsMandatoryUpdate);
 
                 await ShowUpdateDialogFromSettingsAsync(result);
             }
             else
             {
-                SetFooterFeedback($"✓ KHvision è aggiornato ({_viewModel.AppVersionBadge}).", isAccent: true);
+                SetFooterFeedback(
+                    LocalizationService.Instance.Format("Settings_Footer_UpToDate", _viewModel.AppVersionBadge),
+                    isAccent: true);
             }
         }
         finally
@@ -732,7 +819,7 @@ public partial class SettingsWindow : Window
             if (CheckUpdatesNowBtn is not null)
             {
                 CheckUpdatesNowBtn.IsEnabled = true;
-                CheckUpdatesNowBtn.Content = "VERIFICA AGGIORNAMENTI ORA";
+                CheckUpdatesNowBtn.Content = LocalizationService.Instance.Get("Settings_General_CheckUpdatesNow");
             }
         }
     }
@@ -783,7 +870,7 @@ public partial class SettingsWindow : Window
 
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            Title = "Seleziona cartella predefinita progetti KHvision",
+            Title = LocalizationService.Instance.Get("Settings_Dialog_SelectProjectsFolderTitle"),
             AllowMultiple = false
         });
 
@@ -870,6 +957,7 @@ public partial class SettingsWindow : Window
             },
             CheckUpdatesOnStartup = CheckUpdatesOnStartupSwitch.IsChecked == true,
             IncludeBetaUpdates = IncludeBetaUpdatesSwitch.IsChecked == true,
+            UiLanguage = SupportedLanguages.Normalize((LanguageCombo.SelectedItem as LanguageOption)?.Code),
             DismissedNoticeIds = new List<string>(_viewModel.GetCurrentAppSettings().DismissedNoticeIds)
         };
 
@@ -880,8 +968,8 @@ public partial class SettingsWindow : Window
         SetHasUnsavedChanges(false, updateFooter: false);
         SetFooterFeedback(
             restartNeeded
-                ? "✓ Impostazioni salvate — la risoluzione canvas sarà applicata al riavvio."
-                : "✓ Impostazioni salvate e applicate.",
+                ? LocalizationService.Instance.Get("Settings_Footer_SavedRestartCanvas")
+                : LocalizationService.Instance.Get("Settings_Footer_SavedApplied"),
             isAccent: true);
     }
 
@@ -965,5 +1053,6 @@ public partial class SettingsWindow : Window
         bool ConfirmOnClose,
         string DefaultProjectsFolder,
         bool CheckUpdatesOnStartup,
-        bool IncludeBetaUpdates);
+        bool IncludeBetaUpdates,
+        string UiLanguage);
 }

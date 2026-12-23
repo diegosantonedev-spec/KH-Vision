@@ -1,3 +1,5 @@
+using KHvision.Core.Localization;
+
 namespace KHvision.Core.Models;
 
 /// <summary>
@@ -12,5 +14,5 @@ public sealed record CameraFormatOption(
 {
     public string DisplayLabel => Width > 0 && Height > 0
         ? $"{Width}x{Height} @ {Math.Round(Fps):0} fps"
-        : "Formato automatico";
+        : LocalizationService.Instance.Get("Camera_FormatAuto");
 }

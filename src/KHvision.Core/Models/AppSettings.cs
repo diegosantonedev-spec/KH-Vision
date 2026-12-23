@@ -1,3 +1,5 @@
+using KHvision.Core.Localization;
+
 namespace KHvision.Core.Models;
 
 /// <summary>
@@ -16,6 +18,11 @@ public sealed class AppSettings
     public GeneralAppSettings General { get; set; } = new();
     public StageMonitorConfig StageMonitor { get; set; } = new();
     public WebRemoteSettings WebRemote { get; set; } = new();
+
+    /// <summary>
+    /// Lingua dell'interfaccia utente ("en" predefinito, "it" Italiano).
+    /// </summary>
+    public string UiLanguage { get; set; } = SupportedLanguages.English;
 
     /// <summary>
     /// Esegue una sola verifica silenziosa in background all'avvio di KHvision (default: true).
@@ -45,6 +52,7 @@ public sealed class AppSettings
         StageMonitor.Normalize();
         WebRemote ??= new WebRemoteSettings();
         WebRemote.Normalize();
+        UiLanguage = SupportedLanguages.Normalize(UiLanguage);
 
         Video.TargetFps = Video.TargetFps == 60 ? 60 : 50;
         Video.CanvasPreset = string.Equals(Video.CanvasPreset, Canvas720p, StringComparison.OrdinalIgnoreCase)
@@ -122,6 +130,7 @@ public sealed class AppSettings
         },
         StageMonitor = StageMonitor.Clone(),
         WebRemote = WebRemote.Clone(),
+        UiLanguage = SupportedLanguages.Normalize(UiLanguage),
         CheckUpdatesOnStartup = CheckUpdatesOnStartup,
         IncludeBetaUpdates = IncludeBetaUpdates,
         DismissedNoticeIds = DismissedNoticeIds is null ? [] : new List<string>(DismissedNoticeIds)

@@ -1,80 +1,181 @@
+using System.Globalization;
 using System.Net;
+using KHvision.Core.Localization;
 
 namespace KHvision.Engine.Network;
 
 /// <summary>
 /// Risorse HTML/CSS/JS embedded 100% offline per il micro-server Web-Remote &amp; Tally Light.
-/// Estetica Broadcast Dark Matte coerente con KHvision, zero CDN o font esterni.
+/// Estetica Broadcast Dark Matte coerente con KH-Vision, zero CDN o font esterni,
+/// con dizionario JS inline <c>I18N</c> (EN default + IT) sincronizzato con <c>state.uiLanguage</c>.
 /// </summary>
 internal static class WebRemoteHtmlAssets
 {
-    public static string BuildLoginHtml(string? errorMessage = null)
+    public static string BuildLoginHtml(
+        string? uiLanguage = null,
+        string? errorCode = null,
+        int retryAfterSec = 0)
     {
-        string errorBlock = string.IsNullOrWhiteSpace(errorMessage)
+        string lang = SupportedLanguages.Normalize(uiLanguage);
+        bool isIt = string.Equals(lang, SupportedLanguages.Italian, StringComparison.Ordinal);
+
+        string safeErrCode = WebUtility.HtmlEncode(errorCode ?? string.Empty);
+        string safeRetry = Math.Max(0, retryAfterSec).ToString(CultureInfo.InvariantCulture);
+
+        string initialErrorText = (errorCode ?? string.Empty) switch
+        {
+            "invalid_pin" => isIt
+                ? "PIN non valido. Controlla il PIN a 6 cifre mostrato su KH-Vision."
+                : "Invalid PIN. Check the 6-digit PIN shown on KH-Vision.",
+            "invalid_qr" => isIt
+                ? "QR Code non valido o scaduto. Inserisci il PIN corrente."
+                : "Invalid or expired QR Code. Enter the current PIN.",
+            "rate_limited" => isIt
+                ? $"Troppi tentativi falliti. Riprova tra {safeRetry} secondi."
+                : $"Too many failed attempts. Try again in {safeRetry} seconds.",
+            _ => string.Empty
+        };
+
+        string errorBlock = string.IsNullOrWhiteSpace(initialErrorText)
             ? string.Empty
-            : $"<div class=\"err\" role=\"alert\">{WebUtility.HtmlEncode(errorMessage)}</div>";
+            : $"<div id=\"errBox\" class=\"err\" role=\"alert\" data-err-code=\"{safeErrCode}\" data-retry=\"{safeRetry}\">{WebUtility.HtmlEncode(initialErrorText)}</div>";
+
+        string initialTitle = isIt ? "KH-Vision · Accesso Web Remote" : "KH-Vision · Web Remote Sign In";
+        string initialHint = isIt
+            ? "Inserisci il PIN a 6 cifre mostrato su KH-Vision oppure scansiona il QR Code dalla console di regia."
+            : "Enter the 6-digit PIN shown on KH-Vision or scan the QR Code from the control console.";
+        string initialPinLabel = isIt ? "PIN Sessione (6 cifre)" : "Session PIN (6 digits)";
+        string initialSubmit = isIt ? "ACCEDI" : "SIGN IN";
+        string initialFoot = isIt ? "Rete Locale (LAN) · Sessione protetta in RAM" : "Local Network (LAN) · RAM-only protected session";
+        string langBtnText = isIt ? "EN" : "IT";
 
         return """
 <!DOCTYPE html>
-<html lang="it">
+<html lang="__LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#111214">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>KHvision · Accesso Web Remote</title>
+<title>__TITLE__</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;background:#111214;color:#E6E8EC;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
 body{display:flex;align-items:center;justify-content:center;padding:20px}
 .card{width:100%;max-width:360px;background:#181A1E;border:1px solid #2E323B;border-radius:4px;padding:24px 20px}
-.brand{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid #2E323B}
+.brand{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid #2E323B}
 .logo{font-weight:800;font-size:18px;letter-spacing:.06em;color:#E6E8EC}
+.brand-right{display:flex;align-items:center;gap:6px}
 .badge{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;font-weight:700;letter-spacing:.08em;color:#8E95A2;background:#22252B;border:1px solid #2E323B;border-radius:2px;padding:4px 7px}
+.lang-btn{height:24px;padding:0 7px;background:#22252B;color:#E6E8EC;border:1px solid #2E323B;border-radius:2px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;font-weight:800;cursor:pointer;touch-action:manipulation}
+.lang-btn:active{background:#2B2F37}
 .hint{font-size:13px;color:#8E95A2;line-height:1.45;margin-bottom:16px}
 .err{background:#351618;border:1px solid #EF4444;color:#FCA5A5;border-radius:3px;padding:10px 12px;font-size:13px;font-weight:600;margin-bottom:14px}
 label{display:block;font-size:11px;font-weight:700;letter-spacing:.08em;color:#8E95A2;margin-bottom:6px;text-transform:uppercase}
 input[name="pin"]{width:100%;height:52px;background:#111214;color:#E6E8EC;border:1px solid #2E323B;border-radius:3px;text-align:center;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:26px;font-weight:700;letter-spacing:.35em;padding:0 12px;outline:none}
 input[name="pin"]:focus{border-color:#22C55E}
-button{width:100%;height:50px;margin-top:16px;background:#132A1C;color:#22C55E;border:1px solid #22C55E;border-radius:3px;font-size:15px;font-weight:800;letter-spacing:.1em;cursor:pointer;touch-action:manipulation}
-button:active{background:#22C55E;color:#111214}
+.submit-btn{width:100%;height:50px;margin-top:16px;background:#132A1C;color:#22C55E;border:1px solid #22C55E;border-radius:3px;font-size:15px;font-weight:800;letter-spacing:.1em;cursor:pointer;touch-action:manipulation}
+.submit-btn:active{background:#22C55E;color:#111214}
 .foot{margin-top:14px;font-size:11px;color:#8E95A2;text-align:center}
 </style>
 </head>
 <body>
 <main class="card">
   <div class="brand">
-    <span class="logo">KHvision</span>
-    <span class="badge">WEB REMOTE · TALLY</span>
+    <span class="logo">KH-Vision</span>
+    <div class="brand-right">
+      <span class="badge">WEB REMOTE · TALLY</span>
+      <button id="langToggleBtn" class="lang-btn" type="button" title="Language">__LANG_BTN__</button>
+    </div>
   </div>
-  <p class="hint">Inserisci il PIN a 6 cifre mostrato su KHvision oppure scansiona il QR Code dalla console di regia.</p>
+  <p id="hintText" class="hint">__HINT__</p>
   __ERROR_BLOCK__
   <form method="POST" action="/login" autocomplete="off">
-    <label for="pin">PIN Sessione (6 cifre)</label>
+    <label id="pinLabel" for="pin">__PIN_LABEL__</label>
     <input id="pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="••••••" required autofocus>
-    <button type="submit">ACCEDI</button>
+    <button id="submitBtn" class="submit-btn" type="submit">__SUBMIT__</button>
   </form>
-  <p class="foot">Rete Locale (LAN) · Sessione protetta in RAM</p>
+  <p id="footText" class="foot">__FOOT__</p>
 </main>
+<script>
+(function(){
+  "use strict";
+  var I18N = {
+    en: {
+      title: "KH-Vision · Web Remote Sign In",
+      hint: "Enter the 6-digit PIN shown on KH-Vision or scan the QR Code from the control console.",
+      pinLabel: "Session PIN (6 digits)",
+      submit: "SIGN IN",
+      foot: "Local Network (LAN) · RAM-only protected session",
+      invalid_pin: "Invalid PIN. Check the 6-digit PIN shown on KH-Vision.",
+      invalid_qr: "Invalid or expired QR Code. Enter the current PIN.",
+      rate_limited: "Too many failed attempts. Try again in {0} seconds."
+    },
+    it: {
+      title: "KH-Vision · Accesso Web Remote",
+      hint: "Inserisci il PIN a 6 cifre mostrato su KH-Vision oppure scansiona il QR Code dalla console di regia.",
+      pinLabel: "PIN Sessione (6 cifre)",
+      submit: "ACCEDI",
+      foot: "Rete Locale (LAN) · Sessione protetta in RAM",
+      invalid_pin: "PIN non valido. Controlla il PIN a 6 cifre mostrato su KH-Vision.",
+      invalid_qr: "QR Code non valido o scaduto. Inserisci il PIN corrente.",
+      rate_limited: "Troppi tentativi falliti. Riprova tra {0} secondi."
+    }
+  };
+  var lang = "__LANG__";
+  var btn = document.getElementById("langToggleBtn");
+  function applyLang(next){
+    lang = (next === "it") ? "it" : "en";
+    var d = I18N[lang];
+    document.documentElement.lang = lang;
+    document.title = d.title;
+    document.getElementById("hintText").textContent = d.hint;
+    document.getElementById("pinLabel").textContent = d.pinLabel;
+    document.getElementById("submitBtn").textContent = d.submit;
+    document.getElementById("footText").textContent = d.foot;
+    btn.textContent = lang === "it" ? "EN" : "IT";
+    var err = document.getElementById("errBox");
+    if (err){
+      var code = err.getAttribute("data-err-code") || "";
+      var retry = err.getAttribute("data-retry") || "0";
+      if (code === "rate_limited") err.textContent = d.rate_limited.replace("{0}", retry);
+      else if (d[code]) err.textContent = d[code];
+    }
+  }
+  btn.addEventListener("click", function(){
+    applyLang(lang === "it" ? "en" : "it");
+  });
+})();
+</script>
 </body>
 </html>
-""".Replace("__ERROR_BLOCK__", errorBlock, StringComparison.Ordinal);
+"""
+            .Replace("__LANG__", lang, StringComparison.Ordinal)
+            .Replace("__TITLE__", WebUtility.HtmlEncode(initialTitle), StringComparison.Ordinal)
+            .Replace("__HINT__", WebUtility.HtmlEncode(initialHint), StringComparison.Ordinal)
+            .Replace("__PIN_LABEL__", WebUtility.HtmlEncode(initialPinLabel), StringComparison.Ordinal)
+            .Replace("__SUBMIT__", WebUtility.HtmlEncode(initialSubmit), StringComparison.Ordinal)
+            .Replace("__FOOT__", WebUtility.HtmlEncode(initialFoot), StringComparison.Ordinal)
+            .Replace("__LANG_BTN__", langBtnText, StringComparison.Ordinal)
+            .Replace("__ERROR_BLOCK__", errorBlock, StringComparison.Ordinal);
     }
 
-    public static string BuildMainAppHtml(string csrfToken)
+    public static string BuildMainAppHtml(string csrfToken, string? uiLanguage = null)
     {
         string safeCsrf = WebUtility.HtmlEncode(csrfToken);
+        string initialLang = SupportedLanguages.Normalize(uiLanguage);
 
         return """
 <!DOCTYPE html>
-<html lang="it">
+<html lang="__INIT_LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#111214">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="khv-csrf" content="__CSRF_TOKEN__">
-<title>KHvision · Tally &amp; Regia</title>
+<meta name="khv-lang" content="__INIT_LANG__">
+<title>KH-Vision · Tally &amp; Control</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;height:100dvh;background:#111214;color:#E6E8EC;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
@@ -88,6 +189,8 @@ button,select{font-family:inherit;touch-action:manipulation}
 .conn.warn{background:#35250D;border-color:#F59E0B;color:#F59E0B}
 .conn.err{background:#351618;border-color:#EF4444;color:#FCA5A5}
 .top-right{display:flex;align-items:center;gap:6px}
+.lang-btn{height:28px;padding:0 8px;background:#22252B;color:#E6E8EC;border:1px solid #2E323B;border-radius:2px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10.5px;font-weight:800;cursor:pointer}
+.lang-btn:active{background:#2B2F37}
 .logout-btn{height:28px;padding:0 10px;background:#22252B;color:#8E95A2;border:1px solid #2E323B;border-radius:2px;font-size:11px;font-weight:700;cursor:pointer}
 .logout-btn:active{background:#2B2F37;color:#E6E8EC}
 
@@ -123,7 +226,7 @@ button,select{font-family:inherit;touch-action:manipulation}
 .wl-pill{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;font-weight:700;color:#8E95A2;padding:5px 8px;background:#111214;border:1px solid #2E323B;border-radius:2px;white-space:nowrap}
 .wl-pill.on{color:#22C55E;border-color:#22C55E;background:#132A1C}
 
-/* TAB REGIA */
+/* TAB CONTROL / REGIA */
 .regia-scroll{flex:1;overflow-y:auto;padding:10px 12px 14px;display:flex;flex-direction:column;gap:10px}
 .readonly-banner{display:none;background:#35250D;border:1px solid #F59E0B;border-radius:3px;padding:10px 12px;color:#F59E0B}
 .readonly-banner.show{display:block}
@@ -192,7 +295,7 @@ button,select{font-family:inherit;touch-action:manipulation}
 .cmd-toast{display:none;font-size:11px;font-weight:700;color:#F59E0B;text-align:center}
 .cmd-toast.show{display:block}
 
-/* TAB SCALETTA (CUE ENGINE) */
+/* TAB CUES / SCALETTA (CUE ENGINE) */
 .cue-scroll{flex:1;overflow-y:auto;padding:10px 12px 14px;display:flex;flex-direction:column;gap:9px}
 .cue-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px 18px;color:#8E95A2;gap:8px}
 .cue-empty-title{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;font-weight:800;letter-spacing:.08em;color:#E6E8EC}
@@ -267,49 +370,50 @@ button,select{font-family:inherit;touch-action:manipulation}
 <div class="app">
   <header class="topbar">
     <div class="brand">
-      <span class="brand-name">KHvision</span>
-      <span id="connBadge" class="conn">CONNESSIONE...</span>
+      <span class="brand-name">KH-Vision</span>
+      <span id="connBadge" class="conn">CONNECTING...</span>
     </div>
     <div class="top-right">
-      <button id="logoutBtn" class="logout-btn" type="button">ESCI</button>
+      <button id="langToggleBtn" class="lang-btn" type="button" title="Language">EN</button>
+      <button id="logoutBtn" class="logout-btn" type="button">LOGOUT</button>
     </div>
   </header>
 
   <nav class="tabs" role="tablist">
     <button id="tabTallyBtn" class="tab active" type="button" role="tab">TALLY</button>
-    <button id="tabRegiaBtn" class="tab" type="button" role="tab">REGIA</button>
-    <button id="tabCuesBtn" class="tab" type="button" role="tab">SCALETTA</button>
+    <button id="tabRegiaBtn" class="tab" type="button" role="tab">CONTROL</button>
+    <button id="tabCuesBtn" class="tab" type="button" role="tab">CUES</button>
   </nav>
 
   <div id="expiredBar" class="expired-bar">
-    <span>Sessione scaduta o PIN rigenerato.</span>
-    <a href="/login">ACCEDI</a>
+    <span id="expiredText">Session expired or PIN regenerated.</span>
+    <a id="expiredLoginLink" href="/login">SIGN IN</a>
   </div>
 
   <!-- TAB TALLY -->
   <section id="tallyPanel" class="panel active">
     <div class="tally-controls">
-      <label for="tallySelect">CAMERA / SORGENTE</label>
+      <label id="tallySelectLabel" for="tallySelect">CAMERA / SOURCE</label>
       <select id="tallySelect" class="tally-select"></select>
     </div>
     <div id="tallyScreen" class="tally-screen state-standby">
       <div id="tallyMain" class="tally-main">STAND-BY</div>
       <div id="tallySub" class="tally-sub"></div>
-      <div id="tallySrcName" class="tally-src">Seleziona sorgente</div>
-      <div id="tallyWarn" class="tally-warn">SEGNALE PERSO</div>
+      <div id="tallySrcName" class="tally-src">Select source</div>
+      <div id="tallyWarn" class="tally-warn">SIGNAL LOST</div>
     </div>
     <div class="tally-footer">
-      <button id="fsBtn" class="fs-btn" type="button">SCHERMO INTERO</button>
+      <button id="fsBtn" class="fs-btn" type="button">FULLSCREEN</button>
       <span id="wlBadge" class="wl-pill">WAKE LOCK: ...</span>
     </div>
   </section>
 
-  <!-- TAB REGIA -->
+  <!-- TAB CONTROL / REGIA -->
   <section id="regiaPanel" class="panel">
     <div class="regia-scroll">
       <div id="readonlyBanner" class="readonly-banner">
-        <div class="readonly-title">Modalità Sola Lettura — Solo Tally attivo</div>
-        <div class="readonly-desc">I comandi remoti sono disabilitati su KHvision. Abilita "Consenti Comandi Regia" dalla console per sbloccare il telecomando.</div>
+        <div id="readonlyTitle" class="readonly-title">Read-Only Mode — Tally Only Active</div>
+        <div id="readonlyDesc" class="readonly-desc">Remote commands are disabled on KH-Vision. Enable "Allow Switcher Commands" from the console to unlock remote control.</div>
       </div>
 
       <div class="bus-strip">
@@ -328,7 +432,7 @@ button,select{font-family:inherit;touch-action:manipulation}
         <span id="khtPart" class="kht-part"></span>
       </div>
 
-      <div class="sec-title">Invia Sorgente in Preview</div>
+      <div id="sendPreviewTitle" class="sec-title">Send Source to Preview</div>
       <div id="srcGrid" class="src-grid"></div>
 
       <div id="mediaBar" class="media-bar">
@@ -346,7 +450,7 @@ button,select{font-family:inherit;touch-action:manipulation}
     <div class="action-dock">
       <div id="cmdToast" class="cmd-toast"></div>
       <div class="row-primary">
-        <button id="btnCut" class="act-btn act-big" type="button">CUT<small>TAGLIO</small></button>
+        <button id="btnCut" class="act-btn act-big" type="button">CUT<small id="cutSubLbl">INSTANT</small></button>
         <button id="btnFade" class="act-btn act-big" type="button">FADE<small id="fadeMsLbl">500ms</small></button>
       </div>
       <div class="row-secondary">
@@ -358,18 +462,18 @@ button,select{font-family:inherit;touch-action:manipulation}
     </div>
   </section>
 
-  <!-- TAB SCALETTA (CUE-DRIVEN) -->
+  <!-- TAB CUES / SCALETTA (CUE-DRIVEN) -->
   <section id="cuesPanel" class="panel">
     <div id="cueEmpty" class="cue-empty">
-      <div class="cue-empty-title">NESSUNA SCALETTA ATTIVA</div>
-      <div class="cue-empty-desc">Carica un progetto con scaletta su KHvision oppure aggiungi un Cue nel pannello SCALETTA.</div>
+      <div id="cueEmptyTitle" class="cue-empty-title">NO ACTIVE CUE SHEET</div>
+      <div id="cueEmptyDesc" class="cue-empty-desc">Load a project with a cue sheet on KH-Vision or add a Cue in the CUE SHEET panel.</div>
     </div>
 
     <div id="cueScroll" class="cue-scroll" style="display:none">
       <div class="cue-head">
-        <span id="cueSheetName" class="cue-sheet-name">Scaletta</span>
+        <span id="cueSheetName" class="cue-sheet-name">Cue Sheet</span>
         <div class="cue-head-badges">
-          <span id="cueReadonlyPill" class="cue-st ro" style="display:none">SOLA LETTURA</span>
+          <span id="cueReadonlyPill" class="cue-st ro" style="display:none">READ-ONLY</span>
           <span id="cueEngineBadge" class="cue-st">IDLE</span>
         </div>
       </div>
@@ -377,7 +481,7 @@ button,select{font-family:inherit;touch-action:manipulation}
       <div class="cue-cards">
         <div id="cueNowCard" class="cue-card now">
           <div class="cue-card-top">
-            <span id="cueNowLabel" class="cue-card-lbl">NOW · IN ATTESA</span>
+            <span id="cueNowLabel" class="cue-card-lbl">NOW · WAITING</span>
             <span id="cueAutoPill" class="cue-auto-pill">AUTO</span>
           </div>
           <div id="cueNowVal" class="cue-card-val">—</div>
@@ -385,7 +489,7 @@ button,select{font-family:inherit;touch-action:manipulation}
 
         <div class="cue-card next">
           <div class="cue-card-top">
-            <span class="cue-card-lbl">NEXT · PROSSIMO</span>
+            <span id="cueNextLabel" class="cue-card-lbl">NEXT</span>
           </div>
           <div id="cueNextVal" class="cue-card-val">—</div>
         </div>
@@ -398,7 +502,7 @@ button,select{font-family:inherit;touch-action:manipulation}
 
       <div id="cueWarnBox" class="cue-warn"></div>
 
-      <div class="sec-title">Scaletta Evento</div>
+      <div id="cueListTitle" class="sec-title">Show Cue Sheet</div>
       <div id="cueList" class="cue-list"></div>
     </div>
 
@@ -415,10 +519,147 @@ button,select{font-family:inherit;touch-action:manipulation}
 <script>
 (function(){
   "use strict";
+  var I18N = {
+    en: {
+      pageTitle: "KH-Vision · Tally & Control",
+      connConnecting: "CONNECTING...",
+      connConnected: "CONNECTED",
+      connReconnecting: "RECONNECTING...",
+      connExpired: "SESSION EXPIRED",
+      logout: "LOGOUT",
+      tabTally: "TALLY",
+      tabControl: "CONTROL",
+      tabCues: "CUES",
+      expiredMsg: "Session expired or PIN regenerated.",
+      signIn: "SIGN IN",
+      tallyLabel: "CAMERA / SOURCE",
+      tallySelectPlaceholder: "— Select source —",
+      tallySelectPrompt: "Select source from menu",
+      tallyStandby: "STAND-BY",
+      tallyOnAir: "ON AIR",
+      tallyPreview: "PREVIEW",
+      tallyFtbBlack: "FTB · BLACK",
+      tallyFtbSub: "PROGRAM BLACKED OUT",
+      tallyFtbSubPip: "PROGRAM BLACKED OUT · PiP",
+      tallyFtbActivePgm: "FTB ACTIVE ON PGM",
+      tallyFtbBlackPgm: "FTB · BLACK ON PGM",
+      tallySignalLost: "SIGNAL LOST",
+      fsEnter: "FULLSCREEN",
+      fsExit: "EXIT FULLSCREEN",
+      wlNa: "WAKE LOCK: N/A",
+      wlOn: "SCREEN AWAKE",
+      wlOff: "WAKE LOCK: OFF",
+      roTitle: "Read-Only Mode — Tally Only Active",
+      roDesc: "Remote commands are disabled on KH-Vision. Enable \"Allow Switcher Commands\" from the console to unlock remote control.",
+      pgmFtbLabel: "PROGRAM · FTB BLACK",
+      pgmLabel: "PROGRAM (PGM)",
+      sendPreviewTitle: "Send Source to Preview",
+      cutSub: "INSTANT",
+      mutePgm: "MUTE PGM",
+      pgmMuted: "PGM MUTED",
+      cueEmptyTitle: "NO ACTIVE CUE SHEET",
+      cueEmptyDesc: "Load a project with a cue sheet on KH-Vision or add a Cue in the CUE SHEET panel.",
+      cueDefaultSheet: "Cue Sheet",
+      cueReadOnly: "READ-ONLY",
+      cueNowWaiting: "NOW · WAITING",
+      cueNowOnAir: "NOW · ON AIR",
+      cueNowOverride: "NOW · OVERRIDE",
+      cueWaitingStart: "Waiting to start",
+      cueNextLabel: "NEXT",
+      cueEndOfShow: "END OF SHOW",
+      cueListTitle: "Show Cue Sheet",
+      cueSectionFallback: "SECTION",
+      cueNoteBadge: "NOTE",
+      errReadOnlyLocal: "Read-only mode: commands are disabled on KH-Vision",
+      errReadOnlyServer: "Remote commands not allowed (read-only mode)",
+      errRateLimited: "Too many rapid commands: please wait a moment",
+      errInvalidCsrf: "Security token mismatch: refresh the page",
+      errUnsupported: "Unsupported command",
+      errRejected: "Command rejected ({0})",
+      errNetwork: "Network error while sending command"
+    },
+    it: {
+      pageTitle: "KH-Vision · Tally & Regia",
+      connConnecting: "CONNESSIONE...",
+      connConnected: "CONNESSO",
+      connReconnecting: "RICONNESSIONE...",
+      connExpired: "SESSIONE SCADUTA",
+      logout: "ESCI",
+      tabTally: "TALLY",
+      tabControl: "REGIA",
+      tabCues: "SCALETTA",
+      expiredMsg: "Sessione scaduta o PIN rigenerato.",
+      signIn: "ACCEDI",
+      tallyLabel: "CAMERA / SORGENTE",
+      tallySelectPlaceholder: "— Seleziona sorgente —",
+      tallySelectPrompt: "Seleziona sorgente dal menu",
+      tallyStandby: "STAND-BY",
+      tallyOnAir: "IN ONDA",
+      tallyPreview: "ANTEPRIMA",
+      tallyFtbBlack: "FTB · NERO",
+      tallyFtbSub: "PROGRAM OSCURATO",
+      tallyFtbSubPip: "PROGRAM OSCURATO · PiP",
+      tallyFtbActivePgm: "FTB ATTIVO SU PGM",
+      tallyFtbBlackPgm: "FTB · NERO SU PGM",
+      tallySignalLost: "SEGNALE PERSO",
+      fsEnter: "SCHERMO INTERO",
+      fsExit: "ESCI SCHERMO INTERO",
+      wlNa: "WAKE LOCK: N/D",
+      wlOn: "SCHERMO ATTIVO",
+      wlOff: "WAKE LOCK: OFF",
+      roTitle: "Modalità Sola Lettura — Solo Tally attivo",
+      roDesc: "I comandi remoti sono disabilitati su KH-Vision. Abilita \"Consenti Comandi Regia\" dalla console per sbloccare il telecomando.",
+      pgmFtbLabel: "PROGRAM · FTB NERO",
+      pgmLabel: "PROGRAM (PGM)",
+      sendPreviewTitle: "Invia Sorgente in Preview",
+      cutSub: "TAGLIO",
+      mutePgm: "MUTE PGM",
+      pgmMuted: "PGM MUTO",
+      cueEmptyTitle: "NESSUNA SCALETTA ATTIVA",
+      cueEmptyDesc: "Carica un progetto con scaletta su KH-Vision oppure aggiungi un Cue nel pannello SCALETTA.",
+      cueDefaultSheet: "Scaletta",
+      cueReadOnly: "SOLA LETTURA",
+      cueNowWaiting: "NOW · IN ATTESA",
+      cueNowOnAir: "NOW · ON AIR",
+      cueNowOverride: "NOW · OVERRIDE",
+      cueWaitingStart: "In attesa di avvio",
+      cueNextLabel: "NEXT · PROSSIMO",
+      cueEndOfShow: "FINE SCALETTA",
+      cueListTitle: "Scaletta Evento",
+      cueSectionFallback: "SEZIONE",
+      cueNoteBadge: "NOTA",
+      errReadOnlyLocal: "Modalità sola lettura: comandi disabilitati su KH-Vision",
+      errReadOnlyServer: "Comandi remoti non consentiti (modalità sola lettura)",
+      errRateLimited: "Troppi comandi ravvicinati: attendi un istante",
+      errInvalidCsrf: "Token di sicurezza non valido: ricarica la pagina",
+      errUnsupported: "Comando non supportato",
+      errRejected: "Comando rifiutato ({0})",
+      errNetwork: "Errore di rete durante l'invio del comando"
+    }
+  };
+
+  function normalizeLang(code){
+    if (!code || typeof code !== 'string') return 'en';
+    var low = code.trim().toLowerCase();
+    return (low === 'it' || low.indexOf('it-') === 0) ? 'it' : 'en';
+  }
+
   var csrfMeta = document.querySelector('meta[name="khv-csrf"]');
+  var langMeta = document.querySelector('meta[name="khv-lang"]');
   var CSRF = csrfMeta ? csrfMeta.getAttribute('content') || '' : '';
   var STORAGE_SRC = 'khv_tally_source_id';
   var STORAGE_TAB = 'khv_active_tab';
+
+  var currentLang = normalizeLang(langMeta ? langMeta.getAttribute('content') : 'en');
+  var lastServerLang = currentLang;
+  var connStateKind = '';
+  var connStateKey = 'connConnecting';
+  var wlState = 'unknown';
+
+  function t(key){
+    var d = I18N[currentLang] || I18N.en;
+    return (d && d[key]) || I18N.en[key] || key;
+  }
 
   var lastEtag = null;
   var lastCuesEtag = null;
@@ -439,7 +680,11 @@ button,select{font-family:inherit;touch-action:manipulation}
   var cueCmdBusy = false;
 
   var connBadge = document.getElementById('connBadge');
+  var langToggleBtn = document.getElementById('langToggleBtn');
+  var logoutBtn = document.getElementById('logoutBtn');
   var expiredBar = document.getElementById('expiredBar');
+  var expiredText = document.getElementById('expiredText');
+  var expiredLoginLink = document.getElementById('expiredLoginLink');
   var tabTallyBtn = document.getElementById('tabTallyBtn');
   var tabRegiaBtn = document.getElementById('tabRegiaBtn');
   var tabCuesBtn = document.getElementById('tabCuesBtn');
@@ -448,24 +693,29 @@ button,select{font-family:inherit;touch-action:manipulation}
   var cuesPanel = document.getElementById('cuesPanel');
 
   var cueEmpty = document.getElementById('cueEmpty');
+  var cueEmptyTitle = document.getElementById('cueEmptyTitle');
+  var cueEmptyDesc = document.getElementById('cueEmptyDesc');
   var cueScroll = document.getElementById('cueScroll');
   var cueSheetName = document.getElementById('cueSheetName');
   var cueReadonlyPill = document.getElementById('cueReadonlyPill');
   var cueEngineBadge = document.getElementById('cueEngineBadge');
   var cueNowCard = document.getElementById('cueNowCard');
   var cueNowLabel = document.getElementById('cueNowLabel');
+  var cueNextLabel = document.getElementById('cueNextLabel');
   var cueAutoPill = document.getElementById('cueAutoPill');
   var cueNowVal = document.getElementById('cueNowVal');
   var cueNextVal = document.getElementById('cueNextVal');
   var cueStageNote = document.getElementById('cueStageNote');
   var cueStageNoteTxt = document.getElementById('cueStageNoteTxt');
   var cueWarnBox = document.getElementById('cueWarnBox');
+  var cueListTitle = document.getElementById('cueListTitle');
   var cueList = document.getElementById('cueList');
   var cueDock = document.getElementById('cueDock');
   var cueToast = document.getElementById('cueToast');
   var btnCueGo = document.getElementById('btnCueGo');
   var btnCueHoldAuto = document.getElementById('btnCueHoldAuto');
 
+  var tallySelectLabel = document.getElementById('tallySelectLabel');
   var tallySelect = document.getElementById('tallySelect');
   var tallyScreen = document.getElementById('tallyScreen');
   var tallyMain = document.getElementById('tallyMain');
@@ -476,6 +726,8 @@ button,select{font-family:inherit;touch-action:manipulation}
   var wlBadge = document.getElementById('wlBadge');
 
   var readonlyBanner = document.getElementById('readonlyBanner');
+  var readonlyTitle = document.getElementById('readonlyTitle');
+  var readonlyDesc = document.getElementById('readonlyDesc');
   var pvwName = document.getElementById('pvwName');
   var pgmBox = document.getElementById('pgmBox');
   var pgmLbl = document.getElementById('pgmLbl');
@@ -483,6 +735,7 @@ button,select{font-family:inherit;touch-action:manipulation}
   var khtStrip = document.getElementById('khtStrip');
   var khtTime = document.getElementById('khtTime');
   var khtPart = document.getElementById('khtPart');
+  var sendPreviewTitle = document.getElementById('sendPreviewTitle');
   var srcGrid = document.getElementById('srcGrid');
   var mediaBar = document.getElementById('mediaBar');
   var mediaName = document.getElementById('mediaName');
@@ -490,6 +743,7 @@ button,select{font-family:inherit;touch-action:manipulation}
   var mediaPlayBtn = document.getElementById('mediaPlayBtn');
   var mediaStopBtn = document.getElementById('mediaStopBtn');
   var btnCut = document.getElementById('btnCut');
+  var cutSubLbl = document.getElementById('cutSubLbl');
   var btnFade = document.getElementById('btnFade');
   var fadeMsLbl = document.getElementById('fadeMsLbl');
   var btnFtb = document.getElementById('btnFtb');
@@ -497,6 +751,54 @@ button,select{font-family:inherit;touch-action:manipulation}
   var btnPip = document.getElementById('btnPip');
   var btnMute = document.getElementById('btnMute');
   var cmdToast = document.getElementById('cmdToast');
+
+  function applyStaticTranslations(){
+    document.documentElement.lang = currentLang;
+    document.title = t('pageTitle');
+    langToggleBtn.textContent = currentLang === 'it' ? 'EN' : 'IT';
+    logoutBtn.textContent = t('logout');
+    tabTallyBtn.textContent = t('tabTally');
+    tabRegiaBtn.textContent = t('tabControl');
+    tabCuesBtn.textContent = t('tabCues');
+    expiredText.textContent = t('expiredMsg');
+    expiredLoginLink.textContent = t('signIn');
+    tallySelectLabel.textContent = t('tallyLabel');
+    tallyWarn.textContent = t('tallySignalLost');
+    readonlyTitle.textContent = t('roTitle');
+    readonlyDesc.textContent = t('roDesc');
+    sendPreviewTitle.textContent = t('sendPreviewTitle');
+    cutSubLbl.textContent = t('cutSub');
+    cueEmptyTitle.textContent = t('cueEmptyTitle');
+    cueEmptyDesc.textContent = t('cueEmptyDesc');
+    cueReadonlyPill.textContent = t('cueReadOnly');
+    cueNextLabel.textContent = t('cueNextLabel');
+    cueListTitle.textContent = t('cueListTitle');
+    connBadge.className = connStateKind ? ('conn ' + connStateKind) : 'conn';
+    connBadge.textContent = t(connStateKey);
+    updateFullscreenButton();
+    renderWakeLockBadge();
+  }
+
+  function setLanguage(langCode){
+    var next = normalizeLang(langCode);
+    if (next === currentLang) return;
+    currentLang = next;
+    sourceListSig = '';
+    regiaGridSig = '';
+    cueListSig = '';
+    applyStaticTranslations();
+    if (lastState){
+      renderTally(lastState);
+      renderRegia(lastState);
+    }
+    if (lastCuesState){
+      renderCues(lastCuesState);
+    }
+  }
+
+  langToggleBtn.addEventListener('click', function(){
+    setLanguage(currentLang === 'it' ? 'en' : 'it');
+  });
 
   function setTab(name){
     if (name !== 'regia' && name !== 'scaletta') name = 'tally';
@@ -528,7 +830,7 @@ button,select{font-family:inherit;touch-action:manipulation}
     requestWakeLock();
   });
 
-  document.getElementById('logoutBtn').addEventListener('click', function(){
+  logoutBtn.addEventListener('click', function(){
     fetch('/logout', { method: 'POST', credentials: 'same-origin' })
       .finally(function(){ window.location.href = '/login'; });
   });
@@ -538,7 +840,7 @@ button,select{font-family:inherit;touch-action:manipulation}
       fsBtn.style.display = 'none';
       return;
     }
-    fsBtn.textContent = document.fullscreenElement ? 'ESCI SCHERMO INTERO' : 'SCHERMO INTERO';
+    fsBtn.textContent = document.fullscreenElement ? t('fsExit') : t('fsEnter');
   }
   if (!document.documentElement.requestFullscreen){
     fsBtn.style.display = 'none';
@@ -554,14 +856,22 @@ button,select{font-family:inherit;touch-action:manipulation}
     document.addEventListener('fullscreenchange', updateFullscreenButton);
   }
 
-  function updateWakeLockBadge(active, unsupported){
-    if (unsupported){
-      wlBadge.textContent = 'WAKE LOCK: N/D';
+  function renderWakeLockBadge(){
+    if (wlState === 'na'){
+      wlBadge.textContent = t('wlNa');
       wlBadge.classList.remove('on');
-      return;
+    } else if (wlState === 'on'){
+      wlBadge.textContent = t('wlOn');
+      wlBadge.classList.add('on');
+    } else if (wlState === 'off'){
+      wlBadge.textContent = t('wlOff');
+      wlBadge.classList.remove('on');
     }
-    wlBadge.textContent = active ? 'SCHERMO ATTIVO' : 'WAKE LOCK: OFF';
-    wlBadge.classList.toggle('on', !!active);
+  }
+
+  function updateWakeLockBadge(active, unsupported){
+    wlState = unsupported ? 'na' : (active ? 'on' : 'off');
+    renderWakeLockBadge();
   }
 
   function requestWakeLock(){
@@ -587,9 +897,21 @@ button,select{font-family:inherit;touch-action:manipulation}
   document.addEventListener('click', function(){ requestWakeLock(); }, { passive: true });
   requestWakeLock();
 
-  function setConnState(kind, text){
-    connBadge.className = 'conn ' + kind;
-    connBadge.textContent = text;
+  function setConnState(kind, key){
+    connStateKind = kind;
+    connStateKey = key;
+    connBadge.className = kind ? ('conn ' + kind) : 'conn';
+    connBadge.textContent = t(key);
+  }
+
+  function mapErrorCode(errCode, status){
+    if (errCode === 'read_only_mode') return t('errReadOnlyServer');
+    if (errCode === 'rate_limited') return t('errRateLimited');
+    if (errCode === 'invalid_csrf') return t('errInvalidCsrf');
+    if (errCode === 'unsupported_command' || errCode === 'missing_source_id' || errCode === 'invalid_json') return t('errUnsupported');
+    if (status === 403) return t('errReadOnlyServer');
+    if (status === 429) return t('errRateLimited');
+    return t('errRejected').replace('{0}', String(status || ''));
   }
 
   function showToast(msg){
@@ -602,7 +924,7 @@ button,select{font-family:inherit;touch-action:manipulation}
   function sendCmd(cmd, sourceId){
     if (sessionExpired) return;
     if (!lastState || !lastState.allowRemoteCommands){
-      showToast('Modalità sola lettura: comandi disabilitati su KHvision');
+      showToast(t('errReadOnlyLocal'));
       return;
     }
     var payload = sourceId ? { cmd: cmd, sourceId: sourceId } : { cmd: cmd };
@@ -617,19 +939,17 @@ button,select{font-family:inherit;touch-action:manipulation}
     }).then(function(res){
       if (res.status === 401){
         markSessionExpired();
-        return;
-      }
-      if (res.status === 403){
-        showToast('Comandi remoti non consentiti (modalità sola lettura)');
-        return;
+        return null;
       }
       if (!res.ok){
-        showToast('Comando rifiutato (' + res.status + ')');
-        return;
+        return res.json().catch(function(){ return null; }).then(function(body){
+          showToast(mapErrorCode(body && body.error, res.status));
+        });
       }
       schedulePoll(40);
+      return null;
     }).catch(function(){
-      showToast('Errore di rete durante l\'invio del comando');
+      showToast(t('errNetwork'));
     });
   }
 
@@ -670,7 +990,7 @@ button,select{font-family:inherit;touch-action:manipulation}
     if (sessionExpired || cueCmdBusy) return;
     var canWrite = (lastCuesState && lastCuesState.allowRemoteCommands) || (lastState && lastState.allowRemoteCommands);
     if (!canWrite){
-      showCueToast('Modalità sola lettura: comandi disabilitati su KHvision');
+      showCueToast(t('errReadOnlyLocal'));
       return;
     }
     cueCmdBusy = true;
@@ -687,23 +1007,21 @@ button,select{font-family:inherit;touch-action:manipulation}
         markSessionExpired();
         return null;
       }
-      if (res.status === 403){
-        showCueToast('Comandi remoti non consentiti (modalità sola lettura)');
-        return null;
-      }
-      if (res.status === 429){
-        showCueToast('Troppi comandi ravvicinati: attendi un istante');
-        return null;
+      if (!res.ok){
+        return res.json().catch(function(){ return null; }).then(function(body){
+          showCueToast(mapErrorCode(body && body.error, res.status));
+          return null;
+        });
       }
       return res.json().catch(function(){ return null; });
     }).then(function(data){
       if (data && !data.executed && data.message && data.blockReason !== 'Debounced'){
-        showCueToast(data.message);
+        showCueToast(data.blockReason === 'ReadOnly' ? t('errReadOnlyServer') : data.message);
       }
       pollCuesState(true);
       schedulePoll(50);
     }).catch(function(){
-      showCueToast('Errore di rete durante l\'invio del comando');
+      showCueToast(t('errNetwork'));
     }).finally(function(){
       cueCmdBusy = false;
     });
@@ -729,7 +1047,7 @@ button,select{font-family:inherit;touch-action:manipulation}
       if (cs.standbyCueId && cues[i].id === cs.standbyCueId) standbyCue = cues[i];
     }
 
-    cueSheetName.textContent = cs.sheetName || 'Scaletta';
+    cueSheetName.textContent = cs.sheetName || t('cueDefaultSheet');
     cueReadonlyPill.style.display = canCmd ? 'none' : 'inline-block';
 
     var eng = cs.engineState || 'Idle';
@@ -741,8 +1059,8 @@ button,select{font-family:inherit;touch-action:manipulation}
     cueEngineBadge.className = 'cue-st' + (isOvr ? ' ovr' : (isLive ? ' live' : ''));
 
     cueNowCard.classList.toggle('ovr', isOvr);
-    cueNowLabel.textContent = isOvr ? 'NOW · OVERRIDE' : (activeCue ? 'NOW · ON AIR' : 'NOW · IN ATTESA');
-    cueNowVal.textContent = activeCue ? formatCueLabel(activeCue) : 'In attesa di avvio';
+    cueNowLabel.textContent = isOvr ? t('cueNowOverride') : (activeCue ? t('cueNowOnAir') : t('cueNowWaiting'));
+    cueNowVal.textContent = activeCue ? formatCueLabel(activeCue) : t('cueWaitingStart');
 
     if (isAuto){
       cueAutoPill.classList.add('show');
@@ -756,7 +1074,7 @@ button,select{font-family:inherit;touch-action:manipulation}
       cueAutoPill.classList.remove('show','held','warn','crit');
     }
 
-    cueNextVal.textContent = standbyCue ? formatCueLabel(standbyCue) : 'FINE SCALETTA';
+    cueNextVal.textContent = standbyCue ? formatCueLabel(standbyCue) : t('cueEndOfShow');
 
     if (cs.stageMessage){
       cueStageNote.classList.add('show');
@@ -776,13 +1094,13 @@ button,select{font-family:inherit;touch-action:manipulation}
 
     if (canCmd){
       btnCueGo.disabled = !standbyCue;
-      btnCueGo.textContent = standbyCue ? ('GO → ' + formatCueLabel(standbyCue)) : 'FINE SCALETTA';
+      btnCueGo.textContent = standbyCue ? ('GO → ' + formatCueLabel(standbyCue)) : t('cueEndOfShow');
       btnCueHoldAuto.classList.toggle('show', isAuto);
       btnCueHoldAuto.classList.toggle('held', isAuto && !!cs.isAutoFollowHeld);
       btnCueHoldAuto.textContent = cs.isAutoFollowHeld ? 'AUTO HOLD' : 'HOLD AUTO';
     }
 
-    var nextSig = (cs.activeCueId || '') + '|' + (cs.standbyCueId || '') + '|' + eng + '|' +
+    var nextSig = currentLang + '|' + (cs.activeCueId || '') + '|' + (cs.standbyCueId || '') + '|' + eng + '|' +
       cues.map(function(c){
         return c.id + ':' + (c.number || '') + ':' + c.type + ':' + (c.title || '') + ':' + (c.operatorNote || '') + ':' + (c.colorHex || '') + ':' + (c.isSourceMissing ? 1 : 0);
       }).join(';');
@@ -801,7 +1119,7 @@ button,select{font-family:inherit;touch-action:manipulation}
           if (c.colorHex) sbar.style.background = c.colorHex;
           var stitle = document.createElement('div');
           stitle.className = 'cue-sec-title';
-          stitle.textContent = c.title || 'SEZIONE';
+          stitle.textContent = c.title || t('cueSectionFallback');
           sec.appendChild(sbar);
           sec.appendChild(stitle);
           cueList.appendChild(sec);
@@ -844,7 +1162,7 @@ button,select{font-family:inherit;touch-action:manipulation}
         if (c.type === 'NoteOnly'){
           var nt = document.createElement('span');
           nt.className = 'cue-tag note';
-          nt.textContent = 'NOTA';
+          nt.textContent = t('cueNoteBadge');
           right.appendChild(nt);
         }
         if (c.isSourceMissing){
@@ -928,7 +1246,7 @@ button,select{font-family:inherit;touch-action:manipulation}
   }
 
   function syncTallySelector(sources){
-    var sig = sources.map(function(s){ return s.id + '|' + s.name; }).join(';');
+    var sig = currentLang + '|' + sources.map(function(s){ return s.id + '|' + s.name; }).join(';');
     if (sig === sourceListSig) return;
     sourceListSig = sig;
 
@@ -936,7 +1254,7 @@ button,select{font-family:inherit;touch-action:manipulation}
     tallySelect.innerHTML = '';
     var emptyOpt = document.createElement('option');
     emptyOpt.value = '';
-    emptyOpt.textContent = '— Seleziona sorgente —';
+    emptyOpt.textContent = t('tallySelectPlaceholder');
     tallySelect.appendChild(emptyOpt);
 
     var foundPrev = false;
@@ -985,12 +1303,12 @@ button,select{font-family:inherit;touch-action:manipulation}
 
     if (st.isFtbActive && isOnAir){
       tallyScreen.classList.add('state-ftb');
-      tallyMain.textContent = 'FTB · NERO';
-      tallySub.textContent = isPipLive && !isPgm ? 'PROGRAM OSCURATO · PiP' : 'PROGRAM OSCURATO';
+      tallyMain.textContent = t('tallyFtbBlack');
+      tallySub.textContent = isPipLive && !isPgm ? t('tallyFtbSubPip') : t('tallyFtbSub');
       tallySub.classList.add('show');
     } else if (isOnAir){
       tallyScreen.classList.add('state-live');
-      tallyMain.textContent = 'IN ONDA';
+      tallyMain.textContent = t('tallyOnAir');
       if (isPipLive && isPgm){
         tallySub.textContent = 'LIVE · PGM + PiP';
         tallySub.classList.add('show');
@@ -1000,21 +1318,21 @@ button,select{font-family:inherit;touch-action:manipulation}
       }
     } else if (isPvw){
       tallyScreen.classList.add('state-pvw');
-      tallyMain.textContent = 'ANTEPRIMA';
+      tallyMain.textContent = t('tallyPreview');
       if (st.isFtbActive){
-        tallySub.textContent = 'FTB ATTIVO SU PGM';
+        tallySub.textContent = t('tallyFtbActivePgm');
         tallySub.classList.add('show');
       }
     } else {
       tallyScreen.classList.add('state-standby');
-      tallyMain.textContent = 'STAND-BY';
+      tallyMain.textContent = t('tallyStandby');
       if (st.isFtbActive){
-        tallySub.textContent = 'FTB · NERO SU PGM';
+        tallySub.textContent = t('tallyFtbBlackPgm');
         tallySub.classList.add('show');
       }
     }
 
-    tallySrcName.textContent = src ? src.name : 'Seleziona sorgente dal menu';
+    tallySrcName.textContent = src ? src.name : t('tallySelectPrompt');
     tallyWarn.classList.toggle('show', !!(src && src.isSignalLost));
   }
 
@@ -1028,7 +1346,7 @@ button,select{font-family:inherit;touch-action:manipulation}
     pgmName.textContent = findSourceName(sources, st.programSourceId);
     pgmBox.classList.toggle('ftb', !!st.isFtbActive);
     pgmBox.classList.toggle('pgm', !st.isFtbActive);
-    pgmLbl.textContent = st.isFtbActive ? 'PROGRAM · FTB NERO' : 'PROGRAM (PGM)';
+    pgmLbl.textContent = st.isFtbActive ? t('pgmFtbLabel') : t('pgmLabel');
 
     if (st.khTimer && st.khTimer.timeText){
       khtStrip.classList.add('show');
@@ -1118,13 +1436,13 @@ button,select{font-family:inherit;touch-action:manipulation}
     btnPip.classList.toggle('on', !!st.isPipOnAir);
     btnMute.disabled = !canCmd;
     btnMute.classList.toggle('on', !!st.pgmMuted);
-    btnMute.textContent = st.pgmMuted ? 'PGM MUTO' : 'MUTE PGM';
+    btnMute.textContent = st.pgmMuted ? t('pgmMuted') : t('mutePgm');
   }
 
   function markSessionExpired(){
     sessionExpired = true;
     clearTimeout(pollTimer);
-    setConnState('err', 'SESSIONE SCADUTA');
+    setConnState('err', 'connExpired');
     expiredBar.classList.add('show');
   }
 
@@ -1155,12 +1473,12 @@ button,select{font-family:inherit;touch-action:manipulation}
         return null;
       }
       if (res.status === 304){
-        setConnState('ok', 'CONNESSO');
+        setConnState('ok', 'connConnected');
         schedulePoll(280);
         return null;
       }
       if (!res.ok){
-        setConnState('warn', 'RICONNESSIONE...');
+        setConnState('warn', 'connReconnecting');
         schedulePoll(900);
         return null;
       }
@@ -1170,7 +1488,12 @@ button,select{font-family:inherit;touch-action:manipulation}
     }).then(function(data){
       if (!data) return;
       lastState = data;
-      setConnState('ok', 'CONNESSO');
+      var serverLang = normalizeLang(data.uiLanguage);
+      if (serverLang !== lastServerLang){
+        lastServerLang = serverLang;
+        setLanguage(serverLang);
+      }
+      setConnState('ok', 'connConnected');
       renderTally(data);
       renderRegia(data);
       var cv = typeof data.cuesVersion === 'number' ? data.cuesVersion : 0;
@@ -1186,17 +1509,20 @@ button,select{font-family:inherit;touch-action:manipulation}
     }).catch(function(){
       if (abortTimer) clearTimeout(abortTimer);
       if (!sessionExpired){
-        setConnState('warn', 'RICONNESSIONE...');
+        setConnState('warn', 'connReconnecting');
         schedulePoll(1000);
       }
     });
   }
 
+  applyStaticTranslations();
   pollOnce();
 })();
 </script>
 </body>
 </html>
-""".Replace("__CSRF_TOKEN__", safeCsrf, StringComparison.Ordinal);
+"""
+            .Replace("__CSRF_TOKEN__", safeCsrf, StringComparison.Ordinal)
+            .Replace("__INIT_LANG__", initialLang, StringComparison.Ordinal);
     }
 }

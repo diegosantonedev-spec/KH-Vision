@@ -2,9 +2,11 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KHvision.Core.Enums;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.App.ViewModels;
@@ -16,6 +18,7 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
 {
     private readonly Action<InputSource> _onSelectPreview;
     private readonly Action<SourceTileViewModel>? _onRemove;
+    private bool _disposed;
 
     [ObservableProperty]
     private bool _isPreview;
@@ -57,6 +60,8 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
             ThumbnailBitmap = CreateBitmapFromBgra(thumbnailBgra, thumbWidth, thumbHeight);
             ThumbnailVersion = initialThumbnailVersion;
         }
+
+        LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
     }
 
     public InputSource Source { get; private set; }
@@ -183,8 +188,44 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void OnLanguageChanged(object? sender, string languageCode)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            RefreshLocalizedProperties();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(RefreshLocalizedProperties, DispatcherPriority.Normal);
+        }
+    }
+
+    private void RefreshLocalizedProperties()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(ShortTag));
+        OnPropertyChanged(nameof(InputGainBadgeText));
+    }
+
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
         ThumbnailBitmap?.Dispose();
         ThumbnailBitmap = null;
     }

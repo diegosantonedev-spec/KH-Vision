@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using KHvision.Core.Localization;
 
 namespace KHvision.App.Views;
 
@@ -25,11 +26,13 @@ public partial class KhTimerImportModeDialog : Window
         InitializeComponent();
 
         SummaryTextBlock.Text = newCount > 0
-            ? $"Nel programma KH Timer sono state rilevate {newCount} nuove parti e {duplicateCount} parti già presenti nei Preset DSK."
-            : $"Tutte le {duplicateCount} parti del programma KH Timer sono già presenti nei Preset DSK.";
+            ? LocalizationService.Instance.Format("KhTimerImport_SummaryMixed", newCount, duplicateCount)
+            : LocalizationService.Instance.Format("KhTimerImport_SummaryAllDup", duplicateCount);
 
         AddOnlyNewButton.IsEnabled = newCount > 0;
-        AddOnlyNewButton.Content = newCount > 0 ? $"Aggiungi solo nuovi ({newCount})" : "Nessuna nuova parte";
+        AddOnlyNewButton.Content = newCount > 0
+            ? LocalizationService.Instance.Format("KhTimerImport_AddNewOnlyCount", newCount)
+            : LocalizationService.Instance.Get("KhTimerImport_NoNewParts");
     }
 
     private void OnAddNewOnlyClick(object? sender, RoutedEventArgs e)

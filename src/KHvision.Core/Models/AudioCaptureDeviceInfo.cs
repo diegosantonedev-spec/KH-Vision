@@ -1,3 +1,5 @@
+using KHvision.Core.Localization;
+
 namespace KHvision.Core.Models;
 
 /// <summary>
@@ -11,7 +13,9 @@ public sealed record AudioCaptureDeviceInfo(
     public const string NoneDeviceId = "__none__";
 
     public static AudioCaptureDeviceInfo None { get; } =
-        new(NoneDeviceId, "Nessuno — Solo Video", IsNone: true);
+        new(NoneDeviceId, "None — Video Only", IsNone: true);
 
-    public string DisplayLabel => Name;
+    public string DisplayLabel => IsNone
+        ? LocalizationService.Instance.Get("Camera_AudioNone")
+        : Name;
 }

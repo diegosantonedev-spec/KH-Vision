@@ -1,3 +1,5 @@
+using KHvision.Core.Localization;
+
 namespace KHvision.Core.Models;
 
 /// <summary>
@@ -16,13 +18,13 @@ public sealed record AudioDeviceInfo
     public bool IsDisabled => Id == DisabledDeviceId;
 
     public string DisplayLabel => IsDisabled
-        ? Name
-        : IsDefault ? $"{Name} (Predefinito)" : Name;
+        ? LocalizationService.Instance.Get("Settings_Option_DisabledOff")
+        : IsDefault ? LocalizationService.Instance.Format("Common_DeviceDefault", Name) : Name;
 
     public static AudioDeviceInfo Disabled { get; } = new()
     {
         Id = DisabledDeviceId,
-        Name = "Off (Disabilitato)",
+        Name = "Disabled (Off)",
         IsDefault = false,
         SampleRate = 48000,
         Channels = 2

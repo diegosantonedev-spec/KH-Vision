@@ -1,10 +1,11 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="using:KHvision.App"
+        xmlns:loc="using:KHvision.App.Localization"
         xmlns:vm="using:KHvision.App.ViewModels"
         x:Class="KHvision.App.Views.KhTimerDialog"
         x:DataType="vm:MainWindowViewModel"
-        Title="KHvision — Connettore KH Timer"
+        Title="{loc:T KhTimer_WindowTitle}"
         Icon="{x:Static app:BrandAssetCache.AppWindowIcon}"
         Width="520"
         Height="478"
@@ -27,7 +28,7 @@
                  Stretch="Uniform"
                  VerticalAlignment="Center" />
           <Border Width="1" Height="14" Background="{StaticResource BorderBrush}" VerticalAlignment="Center" />
-          <TextBlock Text="KH TIMER · CLIENT HTTP"
+          <TextBlock Text="{loc:T KhTimer_HeaderTitle}"
                      FontSize="11.5"
                      FontWeight="Bold"
                      LetterSpacing="0.7"
@@ -59,7 +60,7 @@
               BorderThickness="1"
               CornerRadius="2"
               Padding="9,6">
-        <TextBlock Text="SAFE LOCK ATTIVO — Sblocca la regia (Ctrl+L) per connettere, disconnettere o modificare l'overlay KH Timer."
+        <TextBlock Text="{loc:T KhTimer_SafeLockBanner}"
                    FontSize="10.5"
                    FontWeight="SemiBold"
                    Foreground="{StaticResource WarningAmberBrush}"
@@ -74,7 +75,7 @@
               Padding="12,10">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-            <TextBlock Text="STATO LIVE REGIA"
+            <TextBlock Text="{loc:T KhTimer_LiveStatusTitle}"
                        FontSize="9.5"
                        FontWeight="Bold"
                        LetterSpacing="0.7"
@@ -92,7 +93,7 @@
           </StackPanel>
 
           <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="4" MaxWidth="200">
-            <TextBlock Text="SCALETTA"
+            <TextBlock Text="{loc:T KhTimer_ScheduleTitle}"
                        FontSize="9"
                        FontWeight="Bold"
                        LetterSpacing="0.7"
@@ -126,7 +127,7 @@
         <StackPanel Spacing="9">
           <Grid ColumnDefinitions="130,10,*" RowDefinitions="Auto,8,Auto">
             <TextBlock Grid.Row="0" Grid.Column="0"
-                       Text="INDIRIZZO SERVER"
+                       Text="{loc:T Settings_KhTimer_ServerAddress}"
                        FontSize="10"
                        FontWeight="Bold"
                        LetterSpacing="0.6"
@@ -136,10 +137,10 @@
                      Grid.Row="0" Grid.Column="2"
                      Classes="bc-input"
                      FontFamily="{StaticResource MonoFont}"
-                     Watermark="http://192.168.0.20:8080 oppure link QR /pair?t=..." />
+                     Watermark="{loc:T Settings_KhTimer_ServerWatermark}" />
 
             <TextBlock Grid.Row="2" Grid.Column="0"
-                       Text="PIN"
+                       Text="{loc:T KhTimer_PinLabel}"
                        FontSize="10"
                        FontWeight="Bold"
                        LetterSpacing="0.6"
@@ -151,12 +152,12 @@
                      FontFamily="{StaticResource MonoFont}"
                      PasswordChar="•"
                      MaxLength="64"
-                     Watermark="PIN sessione (solo in RAM, mai salvato su disco)" />
+                     Watermark="{loc:T KhTimer_PinRamWatermark}" />
           </Grid>
 
           <Grid ColumnDefinitions="*,Auto,8,Auto">
             <TextBlock Grid.Column="0"
-                       Text="Supporta login con PIN oppure link diretto QR /pair?t=..."
+                       Text="{loc:T KhTimer_LoginHint}"
                        FontSize="9.5"
                        Foreground="{StaticResource TextSecondaryBrush}"
                        TextWrapping="Wrap"
@@ -166,7 +167,7 @@
                     Height="28"
                     MinWidth="106"
                     FontSize="10.5"
-                    Content="DISCONNETTI"
+                    Content="{loc:T Settings_KhTimer_Disconnect}"
                     IsEnabled="{Binding CanDisconnectKhTimer}"
                     Click="OnDisconnectClick" />
             <Button Grid.Column="3"
@@ -174,7 +175,7 @@
                     Height="28"
                     MinWidth="106"
                     FontSize="10.5"
-                    Content="CONNETTI"
+                    Content="{loc:T Settings_KhTimer_Connect}"
                     IsDefault="True"
                     IsEnabled="{Binding CanConnectKhTimer}"
                     Click="OnConnectClick" />
@@ -184,9 +185,9 @@
 
           <CheckBox x:Name="ShowOnProgramCheckBox"
                     Classes="bc-check"
-                    Content="Mostra overlay timer su Program (PGM)"
+                    Content="{loc:T Settings_KhTimer_OverlayToggle}"
                     IsCheckedChanged="OnShowOnProgramChanged" />
-          <TextBlock Text="Disattivato di default: il timer resta visibile solo in regia. Se attivo, usa il DSK GPU ed è oscurato da FTB."
+          <TextBlock Text="{loc:T KhTimer_OverlayDefaultHint}"
                      FontSize="9.5"
                      Foreground="{StaticResource TextSecondaryBrush}"
                      TextWrapping="Wrap" />
@@ -200,7 +201,7 @@
               CornerRadius="2"
               Padding="12,9">
         <StackPanel Spacing="3">
-          <TextBlock Text="PROGRAMMA SINCRONIZZATO (/api/program)"
+          <TextBlock Text="{loc:T Settings_KhTimer_SyncedProgramTitle}"
                      FontSize="9.5"
                      FontWeight="Bold"
                      LetterSpacing="0.7"
@@ -238,7 +239,7 @@
                 Height="28"
                 MinWidth="84"
                 FontSize="11"
-                Content="Chiudi"
+                Content="{loc:T Common_Close}"
                 IsCancel="True"
                 Click="OnCloseClick" />
       </Grid>

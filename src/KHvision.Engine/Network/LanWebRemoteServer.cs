@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using KHvision.Core.Interfaces;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.Engine.Network;
@@ -150,15 +151,15 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
                 }
 
                 string errMsg = ex is SocketException sockEx && sockEx.SocketErrorCode == SocketError.AddressAlreadyInUse
-                    ? $"Porta {normalized.Port} già occupata da un'altra applicazione."
-                    : $"Impossibile avviare il server sulla porta {normalized.Port}: {ex.Message}";
+                    ? LocalizationService.Instance.Format("WebRemote_Err_PortInUse", normalized.Port)
+                    : LocalizationService.Instance.Format("WebRemote_Err_StartFailed", normalized.Port, ex.Message);
                 return ((TcpListener?)null, "127.0.0.1", errMsg);
             }
         }).ConfigureAwait(false);
 
         if (listener is null)
         {
-            string errMsg = bindError ?? $"Impossibile avviare il server sulla porta {normalized.Port}.";
+            string errMsg = bindError ?? LocalizationService.Instance.Format("WebRemote_Err_StartGeneric", normalized.Port);
             _logger.Warn("WebRemote", errMsg);
 
             WebRemoteStatus errorStatus = new(
@@ -496,7 +497,7 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
                 return;
             }
 
-            string html = WebRemoteHtmlAssets.BuildLoginHtml();
+            string html = WebRemoteHtmlAssets.BuildLoginHtml(LocalizationService.Instance.CurrentLanguage);
             await WriteHtmlResponseAsync(stream, 200, "OK", html, extraHeaders: null, ct).ConfigureAwait(false);
             return;
         }
@@ -533,7 +534,7 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
                 return;
             }
 
-            string html = WebRemoteHtmlAssets.BuildMainAppHtml(session.CsrfToken);
+            string html = WebRemoteHtmlAssets.BuildMainAppHtml(session.CsrfToken, LocalizationService.Instance.CurrentLanguage);
             await WriteHtmlResponseAsync(stream, 200, "OK", html, extraHeaders: null, ct).ConfigureAwait(false);
             return;
         }
@@ -619,7 +620,10 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
     {
         if (IsRateLimited(remoteIp, out int retryAfterSec))
         {
-            string html = WebRemoteHtmlAssets.BuildLoginHtml($"Troppi tentativi falliti. Riprova tra {retryAfterSec} secondi.");
+            string html = WebRemoteHtmlAssets.BuildLoginHtml(
+                LocalizationService.Instance.CurrentLanguage,
+                errorCode: "rate_limited",
+                retryAfterSec: retryAfterSec);
             await WriteHtmlResponseAsync(
                 stream,
                 429,
@@ -642,7 +646,9 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
         if (string.IsNullOrEmpty(expectedPin) || !FixedTimeEqualsString(submittedPin, expectedPin))
         {
             RecordFailedAuth(remoteIp);
-            string html = WebRemoteHtmlAssets.BuildLoginHtml("PIN non valido. Controlla il PIN a 6 cifre mostrato su KHvision.");
+            string html = WebRemoteHtmlAssets.BuildLoginHtml(
+                LocalizationService.Instance.CurrentLanguage,
+                errorCode: "invalid_pin");
             await WriteHtmlResponseAsync(stream, 401, "Unauthorized", html, extraHeaders: null, ct).ConfigureAwait(false);
             return;
         }
@@ -664,7 +670,10 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
     {
         if (IsRateLimited(remoteIp, out int retryAfterSec))
         {
-            string html = WebRemoteHtmlAssets.BuildLoginHtml($"Troppi tentativi. Riprova tra {retryAfterSec} secondi.");
+            string html = WebRemoteHtmlAssets.BuildLoginHtml(
+                LocalizationService.Instance.CurrentLanguage,
+                errorCode: "rate_limited",
+                retryAfterSec: retryAfterSec);
             await WriteHtmlResponseAsync(
                 stream,
                 429,
@@ -687,7 +696,9 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
             !FixedTimeEqualsString(token, expectedToken))
         {
             RecordFailedAuth(remoteIp);
-            string html = WebRemoteHtmlAssets.BuildLoginHtml("QR Code non valido o scaduto. Inserisci il PIN corrente.");
+            string html = WebRemoteHtmlAssets.BuildLoginHtml(
+                LocalizationService.Instance.CurrentLanguage,
+                errorCode: "invalid_qr");
             await WriteHtmlResponseAsync(stream, 401, "Unauthorized", html, extraHeaders: null, ct).ConfigureAwait(false);
             return;
         }
@@ -859,7 +870,10 @@ public sealed class LanWebRemoteServer : IWebRemoteServer
         if (handler is null)
         {
             byte[] unavailable = JsonSerializer.SerializeToUtf8Bytes(
-                new WebRemoteCueActionResult(Ok: false, Executed: false, Message: "Motore scaletta non disponibile."),
+                new WebRemoteCueActionResult(
+                    Ok: false,
+                    Executed: false,
+                    Message: LocalizationService.Instance.Get("WebRemote_Err_CueEngineUnavailable")),
                 JsonOptions);
             await WriteJsonResponseAsync(stream, 503, "Service Unavailable", unavailable, extraHeaders: null, ct).ConfigureAwait(false);
             return;

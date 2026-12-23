@@ -1,3 +1,5 @@
+using KHvision.Core.Localization;
+
 namespace KHvision.Core.Cues;
 
 /// <summary>
@@ -72,7 +74,7 @@ public sealed class ShowCueEngine : IDisposable
                 Executed: false,
                 ExecutedCue: null,
                 BlockReason: CueGoBlockReason.Busy,
-                Message: "Esecuzione Cue già in corso.");
+                Message: LocalizationService.Instance.Get("Cue_Engine_Busy"));
         }
 
         CueRuntimeSnapshot? snapshotToPublish = null;
@@ -107,7 +109,7 @@ public sealed class ShowCueEngine : IDisposable
                 Executed: false,
                 ExecutedCue: null,
                 BlockReason: CueGoBlockReason.Busy,
-                Message: "Esecuzione Cue già in corso.");
+                Message: LocalizationService.Instance.Get("Cue_Engine_Busy"));
         }
 
         CueRuntimeSnapshot? snapshotToPublish = null;
@@ -122,7 +124,7 @@ public sealed class ShowCueEngine : IDisposable
                     Executed: false,
                     ExecutedCue: null,
                     BlockReason: CueGoBlockReason.NoSheetLoaded,
-                    Message: "Nessuna scaletta caricata.");
+                    Message: LocalizationService.Instance.Get("Cue_Engine_NoSheetLoaded"));
             }
 
             CueRuntimeSnapshot current = _snapshot;
@@ -132,7 +134,7 @@ public sealed class ShowCueEngine : IDisposable
                     Executed: false,
                     ExecutedCue: null,
                     BlockReason: CueGoBlockReason.ExecutionFailed,
-                    Message: "Nessun Cue attivo da rilanciare.");
+                    Message: LocalizationService.Instance.Get("Cue_Engine_NoActiveCue"));
             }
 
             CueItem? activeCue = FindCueById(sheet, current.ActiveCueId.Value, out _);
@@ -142,13 +144,16 @@ public sealed class ShowCueEngine : IDisposable
                     Executed: false,
                     ExecutedCue: null,
                     BlockReason: CueGoBlockReason.ExecutionFailed,
-                    Message: "Il Cue attivo non è più presente nella scaletta.");
+                    Message: LocalizationService.Instance.Get("Cue_Engine_ActiveCueMissing"));
             }
 
             // Pre-Flight Check (solo per Cue Standard con sorgente video specificata)
             if (TryGetMissingPreFlightSource(activeCue, out string? missingSourceId))
             {
-                string warning = $"Pre-flight fallito per re-fire Cue {FormatCueLabel(activeCue)}: sorgente '{missingSourceId}' non disponibile.";
+                string warning = LocalizationService.Instance.Format(
+                    "Cue_Engine_PreFlightRefireFailed",
+                    FormatCueLabel(activeCue),
+                    missingSourceId ?? string.Empty);
                 snapshotToPublish = current with
                 {
                     LastWarning = warning,
@@ -176,7 +181,7 @@ public sealed class ShowCueEngine : IDisposable
             if (!outcome.Succeeded)
             {
                 string warning = string.IsNullOrWhiteSpace(outcome.ErrorMessage)
-                    ? $"Re-fire fallito per Cue {FormatCueLabel(activeCue)}."
+                    ? LocalizationService.Instance.Format("Cue_Engine_RefireFailed", FormatCueLabel(activeCue))
                     : outcome.ErrorMessage;
 
                 snapshotToPublish = current with
@@ -683,7 +688,7 @@ public sealed class ShowCueEngine : IDisposable
         if (sheet is null)
         {
             return (
-                new CueGoResult(false, null, CueGoBlockReason.NoSheetLoaded, "Nessuna scaletta caricata."),
+                new CueGoResult(false, null, CueGoBlockReason.NoSheetLoaded, LocalizationService.Instance.Get("Cue_Engine_NoSheetLoaded")),
                 null);
         }
 
@@ -703,7 +708,7 @@ public sealed class ShowCueEngine : IDisposable
                             Executed: false,
                             ExecutedCue: null,
                             BlockReason: CueGoBlockReason.Debounced,
-                            Message: $"Comando GO ignorato dal debounce ({debounceMs} ms)."),
+                            Message: LocalizationService.Instance.Format("Cue_Engine_Debounced", debounceMs)),
                         null);
                 }
             }
@@ -714,7 +719,7 @@ public sealed class ShowCueEngine : IDisposable
         if (current.StandbyCueId is null)
         {
             return (
-                new CueGoResult(false, null, CueGoBlockReason.NoStandbyCue, "Nessun Cue in standby."),
+                new CueGoResult(false, null, CueGoBlockReason.NoStandbyCue, LocalizationService.Instance.Get("Cue_Engine_NoStandbyCue")),
                 null);
         }
 
@@ -722,14 +727,17 @@ public sealed class ShowCueEngine : IDisposable
         if (standbyCue is null || !standbyCue.IsExecutable)
         {
             return (
-                new CueGoResult(false, null, CueGoBlockReason.NoStandbyCue, "Cue in standby non valido o non eseguibile."),
+                new CueGoResult(false, null, CueGoBlockReason.NoStandbyCue, LocalizationService.Instance.Get("Cue_Engine_InvalidStandbyCue")),
                 null);
         }
 
         // 3. Pre-Flight Check (eseguito per Cue Standard con TargetSourceId; saltato per NoteOnly)
         if (TryGetMissingPreFlightSource(standbyCue, out string? missingSourceId))
         {
-            string warning = $"Pre-flight fallito per Cue {FormatCueLabel(standbyCue)}: sorgente '{missingSourceId}' non disponibile.";
+            string warning = LocalizationService.Instance.Format(
+                "Cue_Engine_PreFlightFailed",
+                FormatCueLabel(standbyCue),
+                missingSourceId ?? string.Empty);
             CueRuntimeSnapshot warningSnapshot = current with
             {
                 LastWarning = warning,
@@ -756,7 +764,7 @@ public sealed class ShowCueEngine : IDisposable
         if (!outcome.Succeeded)
         {
             string warning = string.IsNullOrWhiteSpace(outcome.ErrorMessage)
-                ? $"Esecuzione fallita per Cue {FormatCueLabel(standbyCue)}."
+                ? LocalizationService.Instance.Format("Cue_Engine_ExecutionFailed", FormatCueLabel(standbyCue))
                 : outcome.ErrorMessage;
 
             CueRuntimeSnapshot failSnapshot = current with
@@ -828,7 +836,7 @@ public sealed class ShowCueEngine : IDisposable
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            return $"Preload anteprima PVW non riuscito per sorgente '{sourceId}': {ex.Message}";
+            return LocalizationService.Instance.Format("Cue_Engine_PreloadFailed", sourceId, ex.Message);
         }
     }
 

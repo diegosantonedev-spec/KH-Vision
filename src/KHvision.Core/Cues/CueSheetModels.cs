@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
+using KHvision.Core.Localization;
 
 namespace KHvision.Core.Cues;
 
@@ -69,15 +70,25 @@ public sealed class CueItem
 /// </summary>
 public sealed class ShowCueSheet
 {
-    public const string DefaultName = "Scaletta Principale";
+    public const string DefaultNameEnglish = "Main Cue Sheet";
+    public const string DefaultNameItalian = "Scaletta Principale";
+    public const string DefaultName = DefaultNameEnglish;
     public const int DefaultGoDebounceMs = 450;
     public const int MinGoDebounceMs = 0;
     public const int MaxGoDebounceMs = 5000;
 
     private int _goDebounceMs = DefaultGoDebounceMs;
 
-    public string Name { get; set; } = DefaultName;
+    public string Name { get; set; } = GetDefaultName();
     public bool AutoPreviewNextCue { get; set; } = true;
+
+    public static string GetDefaultName() =>
+        LocalizationService.Instance.Get("Cue_DefaultSheetName");
+
+    public static bool IsDefaultName(string? name) =>
+        string.IsNullOrWhiteSpace(name) ||
+        string.Equals(name.Trim(), DefaultNameEnglish, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name.Trim(), DefaultNameItalian, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Finestra di protezione anti-doppio-clic sul comando GO (range di sicurezza 0..5000 ms).
@@ -93,7 +104,7 @@ public sealed class ShowCueSheet
 
     public ShowCueSheet Normalize()
     {
-        Name = string.IsNullOrWhiteSpace(Name) ? DefaultName : Name.Trim();
+        Name = string.IsNullOrWhiteSpace(Name) ? GetDefaultName() : Name.Trim();
         _goDebounceMs = Math.Clamp(_goDebounceMs, MinGoDebounceMs, MaxGoDebounceMs);
 
         if (Cues is null)

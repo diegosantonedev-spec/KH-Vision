@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="using:KHvision.App"
+        xmlns:loc="using:KHvision.App.Localization"
         xmlns:vm="using:KHvision.App.ViewModels"
         xmlns:models="using:KHvision.Core.Models"
         xmlns:controls="using:KHvision.App.Controls"
@@ -41,7 +42,7 @@
                   Classes.is-dirty="{Binding IsDirty}"
                   Height="26"
                   Padding="9,0"
-                  ToolTip.Tip="Menu Progetto (Nuovo, Apri, Salva, Salva come)">
+                  ToolTip.Tip="{loc:T Main_FileMenu_Tooltip}">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <Path Data="M1,2.5 H11 M1,6 H11 M1,9.5 H11"
                     Stroke="{Binding $parent[Button].Foreground}"
@@ -50,7 +51,7 @@
                     Height="12"
                     Stretch="Uniform"
                     VerticalAlignment="Center" />
-              <TextBlock Text="File"
+              <TextBlock Text="{loc:T Main_FileMenu_Label}"
                          FontFamily="{StaticResource UiFont}"
                          FontSize="11.5"
                          FontWeight="SemiBold"
@@ -64,19 +65,19 @@
             </StackPanel>
             <Button.Flyout>
               <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                <MenuItem Header="Nuovo progetto"
+                <MenuItem Header="{loc:T Main_FileMenu_New}"
                           InputGesture="Ctrl+N"
                           IsEnabled="{Binding IsNotSafeLocked}"
                           Command="{Binding RequestNewProjectCommand}" />
-                <MenuItem Header="Apri progetto..."
+                <MenuItem Header="{loc:T Main_FileMenu_Open}"
                           InputGesture="Ctrl+O"
                           IsEnabled="{Binding IsNotSafeLocked}"
                           Command="{Binding RequestOpenProjectCommand}" />
                 <Separator />
-                <MenuItem Header="Salva"
+                <MenuItem Header="{loc:T Main_FileMenu_Save}"
                           InputGesture="Ctrl+S"
                           Command="{Binding RequestSaveProjectCommand}" />
-                <MenuItem Header="Salva come..."
+                <MenuItem Header="{loc:T Main_FileMenu_SaveAs}"
                           InputGesture="Ctrl+Shift+S"
                           Command="{Binding RequestSaveProjectAsCommand}" />
               </MenuFlyout>
@@ -86,7 +87,7 @@
           <!-- Nome progetto cliccabile per rinominare -->
           <Button Classes="bc-project-name"
                   IsEnabled="{Binding IsNotSafeLocked}"
-                  ToolTip.Tip="Clicca per rinominare il progetto"
+                  ToolTip.Tip="{loc:T Main_ProjectRename_Tooltip}"
                   Command="{Binding RequestRenameProjectCommand}">
             <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
               <TextBlock Text="{Binding ProjectTitleBadge}"
@@ -111,7 +112,7 @@
                         Height="26"
                         Padding="9,0"
                         IsChecked="{Binding CueDock.IsCueDockVisible, Mode=TwoWay}"
-                        ToolTip.Tip="Apri/chiudi la scaletta operativa Cue Dock (regia guidata GO / SPAZIO)">
+                        ToolTip.Tip="{loc:T Main_CueDockToggle_Tooltip}">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <Border Width="6"
                       Height="6"
@@ -215,7 +216,7 @@
                   Classes.is-warning="{Binding HasWarningActiveNotice}"
                   Classes.is-critical="{Binding HasCriticalActiveNotice}"
                   IsVisible="{Binding HasActiveNotices}"
-                  ToolTip.Tip="Clicca per rileggere gli avvisi operativi attivi"
+                  ToolTip.Tip="{loc:T Main_Notices_Tooltip}"
                   Command="{Binding RequestOpenNoticesDialogCommand}">
             <TextBlock Text="{Binding ActiveNoticesBadgeLabel}"
                        FontFamily="{StaticResource MonoFont}"
@@ -232,9 +233,9 @@
           <Button Classes="bc-topbar-btn"
                   Height="28"
                   Padding="10,0"
-                  Content="IMPOSTAZIONI"
+                  Content="{loc:T Main_SettingsButton}"
                   IsEnabled="{Binding IsNotSafeLocked}"
-                  ToolTip.Tip="Impostazioni di sistema (Video, Monitor, Audio WASAPI, KH Timer, Remote) — bloccato in SAFE LOCK"
+                  ToolTip.Tip="{loc:T Main_SettingsButton_Tooltip}"
                   Command="{Binding RequestOpenSettingsCommand}" />
 
           <Border Width="1" Height="20" Background="{StaticResource BorderBrush}" Margin="2,0" />
@@ -244,7 +245,7 @@
                         Height="28"
                         MinWidth="88"
                         IsChecked="{Binding IsSafeLocked, Mode=TwoWay}"
-                        ToolTip.Tip="Modalità blocco operatore SAFE LOCK (Ctrl+L): blocca configurazioni critiche mantenendo operativi i comandi live">
+                        ToolTip.Tip="{loc:T Main_SafeLock_Tooltip}">
             <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
               <Path Data="M3,6 V4 A2.5,2.5 0 0 1 8,4 V6 M2,6 H9 V11 H2 Z"
                     Stroke="{Binding $parent[ToggleButton].Foreground}"
@@ -345,7 +346,7 @@
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                   <Border Width="7" Height="7" CornerRadius="1" Background="{StaticResource PreviewGreenBrush}" VerticalAlignment="Center" />
-                  <TextBlock Text="PREVIEW (PVW)"
+                  <TextBlock Text="{loc:T Main_PreviewHeader}"
                              FontSize="11"
                              FontWeight="Bold"
                              LetterSpacing="0.7"
@@ -389,7 +390,7 @@
                     BorderBrush="{StaticResource BorderBrush}"
                     BorderThickness="0,0,0,1"
                     Padding="8,0">
-              <TextBlock Text="TRANSITIONS"
+              <TextBlock Text="{loc:T Main_TransitionsHeader}"
                          FontSize="10"
                          FontWeight="Bold"
                          LetterSpacing="0.9"
@@ -411,7 +412,7 @@
                              LetterSpacing="0.8"
                              HorizontalAlignment="Center" />
                   <Border Classes="bc-shortcut-badge" HorizontalAlignment="Center">
-                    <TextBlock Text="INVIO"
+                    <TextBlock Text="{loc:T Key_Enter}"
                                FontFamily="{StaticResource MonoFont}"
                                FontSize="8.5"
                                Foreground="{StaticResource TextSecondaryBrush}" />
@@ -432,7 +433,7 @@
                                LetterSpacing="0.8"
                                HorizontalAlignment="Center" />
                     <Border Classes="bc-shortcut-badge" HorizontalAlignment="Center">
-                      <TextBlock Text="SPAZIO"
+                      <TextBlock Text="{loc:T Key_Space}"
                                  FontFamily="{StaticResource MonoFont}"
                                  FontSize="8.5"
                                  Foreground="{StaticResource TextSecondaryBrush}" />
@@ -494,7 +495,7 @@
                           Classes.is-onair="{Binding IsDskOnAir}"
                           Height="28"
                           Content="{Binding DskOnAirButtonLabel}"
-                          ToolTip.Tip="Attiva/Disattiva Downstream Keyer (DSK) in dissolvenza indipendente sopra Program e PiP"
+                          ToolTip.Tip="{loc:T Main_DskOnAir_Tooltip}"
                           Command="{Binding ToggleDskOnAirCommand}" />
                   <ProgressBar Minimum="0"
                                Maximum="1"
@@ -510,7 +511,7 @@
                           Classes.is-onair="{Binding IsPipOnAir}"
                           Height="28"
                           Content="{Binding PipOnAirButtonLabel}"
-                          ToolTip.Tip="Attiva/Disattiva Picture-in-Picture / LIS in GPU (sempre operativo anche in SAFE LOCK)"
+                          ToolTip.Tip="{loc:T Main_PipOnAir_Tooltip}"
                           Command="{Binding TogglePipOnAirCommand}" />
                   <ProgressBar Minimum="0"
                                Maximum="1"
@@ -564,7 +565,7 @@
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                   <Border Width="7" Height="7" CornerRadius="1" Background="{StaticResource ProgramRedBrush}" VerticalAlignment="Center" />
-                  <TextBlock Text="PROGRAM (PGM)"
+                  <TextBlock Text="{loc:T Main_ProgramHeader}"
                              FontSize="11"
                              FontWeight="Bold"
                              LetterSpacing="0.7"
@@ -659,7 +660,7 @@
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center"
                          Margin="0,0,4,0"
-                         ToolTip.Tip="Doppio clic per rinominare la sorgente"
+                         ToolTip.Tip="{loc:T Main_Ctx_RenameDoubleClickTooltip}"
                          DoubleTapped="OnContextualSourceNameDoubleTapped" />
 
               <!-- Pulsante discreto matita per rinomina -->
@@ -671,7 +672,7 @@
                       Margin="0,0,6,0"
                       IsVisible="{Binding HasActiveMediaTransport}"
                       IsEnabled="{Binding CanRenameActiveContextualSource}"
-                      ToolTip.Tip="Rinomina sorgente"
+                      ToolTip.Tip="{loc:T Main_Ctx_RenameTooltip}"
                       Command="{Binding RequestRenameContextualSourceCommand}"
                       VerticalAlignment="Center" />
 
@@ -691,7 +692,7 @@
                         FontFamily="{StaticResource MonoFont}"
                         FontSize="9.5"
                         Content="STOP"
-                        ToolTip.Tip="Ferma e riporta a 00:00"
+                        ToolTip.Tip="{loc:T Main_Ctx_StopTooltip}"
                         Command="{Binding StopMediaCommand}" />
               </StackPanel>
 
@@ -740,7 +741,7 @@
                         TickFrequency="0.5"
                         IsSnapToTickEnabled="True"
                         Value="{Binding ContextualSourceGainDb, Mode=TwoWay}"
-                        ToolTip.Tip="Calibrazione Gain / Trim live (-24 .. +12 dB) — doppio clic per 0 dB"
+                        ToolTip.Tip="{loc:T Main_Ctx_GainTooltip}"
                         DoubleTapped="OnContextualGainDoubleTapped" />
                 <Button Classes="bc-deck-action"
                         Classes.is-nonzero="{Binding IsContextualGainNonZero}"
@@ -748,7 +749,7 @@
                         Padding="4,0"
                         FontSize="9"
                         Content="{Binding ContextualSourceGainText}"
-                        ToolTip.Tip="Click per reset rapido a 0.0 dB"
+                        ToolTip.Tip="{loc:T Main_Ctx_GainResetTooltip}"
                         Command="{Binding ResetContextualSourceGainCommand}" />
               </StackPanel>
 
@@ -756,7 +757,7 @@
               <ToggleButton Grid.Column="7"
                             Classes="bc-transport-toggle"
                             Content="AUTO"
-                            ToolTip.Tip="AUTO-PLAY: avvia automaticamente da 00:00 all'ingresso in Program (PGM)"
+                            ToolTip.Tip="{loc:T Main_Ctx_AutoPlayTooltip}"
                             IsChecked="{Binding TransportAutoStartOnLive, Mode=TwoWay}"
                             Margin="0,0,5,0" />
 
@@ -768,7 +769,7 @@
                         Padding="4,0"
                         FontSize="8.5"
                         Content="HOLD"
-                        ToolTip.Tip="Fine video: trattieni ultimo fotogramma"
+                        ToolTip.Tip="{loc:T Main_Ctx_EofHoldTooltip}"
                         Command="{Binding SetMediaEndActionCommand}"
                         CommandParameter="Hold" />
                 <Button Classes="bc-seg"
@@ -777,7 +778,7 @@
                         Padding="4,0"
                         FontSize="8.5"
                         Content="LOOP"
-                        ToolTip.Tip="Fine video: ripeti in loop da 00:00"
+                        ToolTip.Tip="{loc:T Main_Ctx_EofLoopTooltip}"
                         Command="{Binding SetMediaEndActionCommand}"
                         CommandParameter="Loop" />
                 <Button Classes="bc-seg"
@@ -786,7 +787,7 @@
                         Padding="4,0"
                         FontSize="8.5"
                         Content="SAFE"
-                        ToolTip.Tip="Fine video: dissolvenza automatica verso SAFE SLATE"
+                        ToolTip.Tip="{loc:T Main_Ctx_EofSafeTooltip}"
                         Command="{Binding SetMediaEndActionCommand}"
                         CommandParameter="Safe" />
               </StackPanel>
@@ -838,7 +839,7 @@
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center"
                          Margin="0,0,6,0"
-                         ToolTip.Tip="Doppio clic per rinominare la sorgente"
+                         ToolTip.Tip="{loc:T Main_Ctx_RenameDoubleClickTooltip}"
                          DoubleTapped="OnContextualSourceNameDoubleTapped" />
 
               <Button Grid.Column="3"
@@ -848,7 +849,7 @@
                       Padding="4,0"
                       Margin="0,0,8,0"
                       IsEnabled="{Binding CanRenameActiveContextualSource}"
-                      ToolTip.Tip="Rinomina sorgente"
+                      ToolTip.Tip="{loc:T Main_Ctx_RenameTooltip}"
                       Command="{Binding RequestRenameContextualSourceCommand}"
                       VerticalAlignment="Center" />
 
@@ -868,7 +869,7 @@
               <ToggleButton Grid.Column="5"
                             Classes="bc-transport-toggle"
                             Content="{Binding WindowCaptureCursorLabel}"
-                            ToolTip.Tip="Mostra o nascondi il puntatore del mouse nella cattura finestra"
+                            ToolTip.Tip="{loc:T Main_Ctx_WgcCursorTooltip}"
                             IsEnabled="{Binding CanToggleWindowCaptureCursor}"
                             IsChecked="{Binding WindowCaptureCursorEnabled, Mode=TwoWay}"
                             Margin="0,0,6,0"
@@ -879,7 +880,7 @@
                       Classes="bc-reconnect-btn"
                       Classes.is-lost="{Binding IsWindowCaptureSignalLost}"
                       Content="{Binding WindowCaptureReconnectLabel}"
-                      ToolTip.Tip="Cerca la finestra aperta e riconnette la cattura WGC in-place"
+                      ToolTip.Tip="{loc:T Main_Ctx_WgcReconnectTooltip}"
                       IsEnabled="{Binding CanReconnectWindowCapture}"
                       Command="{Binding ReconnectActiveWindowCaptureCommand}"
                       VerticalAlignment="Center" />
@@ -930,7 +931,7 @@
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center"
                          Margin="0,0,6,0"
-                         ToolTip.Tip="Doppio clic per rinominare la sorgente"
+                         ToolTip.Tip="{loc:T Main_Ctx_RenameDoubleClickTooltip}"
                          DoubleTapped="OnContextualSourceNameDoubleTapped" />
 
               <Button Grid.Column="3"
@@ -940,7 +941,7 @@
                       Padding="4,0"
                       Margin="0,0,8,0"
                       IsEnabled="{Binding CanRenameActiveContextualSource}"
-                      ToolTip.Tip="Rinomina sorgente"
+                      ToolTip.Tip="{loc:T Main_Ctx_RenameTooltip}"
                       Command="{Binding RequestRenameContextualSourceCommand}"
                       VerticalAlignment="Center" />
 
@@ -974,7 +975,7 @@
                         TickFrequency="0.5"
                         IsSnapToTickEnabled="True"
                         Value="{Binding ContextualSourceGainDb, Mode=TwoWay}"
-                        ToolTip.Tip="Calibrazione Gain / Trim live (-24 .. +12 dB) — doppio clic per 0 dB"
+                        ToolTip.Tip="{loc:T Main_Ctx_GainTooltip}"
                         DoubleTapped="OnContextualGainDoubleTapped" />
                 <Button Classes="bc-deck-action"
                         Classes.is-nonzero="{Binding IsContextualGainNonZero}"
@@ -982,7 +983,7 @@
                         Padding="4,0"
                         FontSize="9"
                         Content="{Binding ContextualSourceGainText}"
-                        ToolTip.Tip="Click per reset rapido a 0.0 dB"
+                        ToolTip.Tip="{loc:T Main_Ctx_GainResetTooltip}"
                         Command="{Binding ResetContextualSourceGainCommand}" />
               </StackPanel>
 
@@ -1001,8 +1002,8 @@
               <!-- Toggle rapido SPECCHIA (Flip H GPU a costo zero) -->
               <ToggleButton Grid.Column="7"
                             Classes="bc-transport-toggle"
-                            Content="SPECCHIA"
-                            ToolTip.Tip="Specchia orizzontalmente il video in GPU (Flip H)"
+                            Content="{loc:T Main_Ctx_CameraMirror}"
+                            ToolTip.Tip="{loc:T Main_Ctx_CameraMirrorTooltip}"
                             IsChecked="{Binding CameraBarFlipHorizontal, Mode=TwoWay}"
                             Margin="0,0,5,0"
                             VerticalAlignment="Center" />
@@ -1012,7 +1013,7 @@
                       Classes="bc-reconnect-btn"
                       Classes.is-lost="{Binding IsCameraBarSignalLost}"
                       Content="{Binding CameraReconnectLabel}"
-                      ToolTip.Tip="Riconnette la telecamera e l'eventuale audio associato in-place"
+                      ToolTip.Tip="{loc:T Main_Ctx_CameraReconnectTooltip}"
                       IsEnabled="{Binding CanReconnectCamera}"
                       Command="{Binding ReconnectActiveCameraCommand}"
                       VerticalAlignment="Center" />
@@ -1060,7 +1061,7 @@
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center"
                          Margin="0,0,8,0"
-                         ToolTip.Tip="Doppio clic per rinominare la sorgente"
+                         ToolTip.Tip="{loc:T Main_Ctx_RenameDoubleClickTooltip}"
                          DoubleTapped="OnContextualSourceNameDoubleTapped" />
 
               <TextBlock Grid.Column="3"
@@ -1073,10 +1074,10 @@
 
               <Button Grid.Column="4"
                       Classes="bc-deck-action"
-                      Content="✎ Rinomina"
+                      Content="{loc:T Main_Ctx_ImageRename}"
                       Padding="8,0"
                       IsEnabled="{Binding CanRenameActiveContextualSource}"
-                      ToolTip.Tip="Rinomina immagine nel Deck"
+                      ToolTip.Tip="{loc:T Main_Ctx_ImageRenameTooltip}"
                       Command="{Binding RequestRenameContextualSourceCommand}"
                       VerticalAlignment="Center" />
             </Grid>
@@ -1096,7 +1097,7 @@
                   <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                     <Button Classes="bc-deck-tab"
                             Classes.selected="{Binding IsSourcesTabSelected}"
-                            Content="SORGENTI"
+                            Content="{loc:T Main_Deck_TabSources}"
                             Command="{Binding SelectSourcesTabCommand}" />
                     <Button Classes="bc-deck-tab"
                             Classes.selected="{Binding IsBgmTabSelected}"
@@ -1113,7 +1114,7 @@
                       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <Border Classes="bc-tab-tally"
                                 Classes.is-onair="{Binding IsDskOnAir}"
-                                ToolTip.Tip="Stato DSK ON AIR (grigio = OFF, rosso = ON AIR)" />
+                                ToolTip.Tip="{loc:T Main_Deck_DskTallyTooltip}" />
                         <TextBlock Text="DSK OVERLAY" VerticalAlignment="Center" />
                       </StackPanel>
                     </Button>
@@ -1123,7 +1124,7 @@
                       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <Border Classes="bc-tab-tally"
                                 Classes.is-onair="{Binding IsPipOnAir}"
-                                ToolTip.Tip="Stato PiP / LIS ON AIR (grigio = OFF, rosso = ON AIR)" />
+                                ToolTip.Tip="{loc:T Main_Deck_PipTallyTooltip}" />
                         <TextBlock Text="PiP / LIS" VerticalAlignment="Center" />
                       </StackPanel>
                     </Button>
@@ -1137,17 +1138,17 @@
                               IsVisible="{Binding IsSourcesTabSelected}">
                     <Button Classes="bc-deck-action"
                             Content="◄"
-                            ToolTip.Tip="Sposta la sorgente in PREVIEW a sinistra (SAFE SLATE e TEST BARS restano fissi)"
+                            ToolTip.Tip="{loc:T Main_Deck_MoveLeftTooltip}"
                             IsEnabled="{Binding CanMovePreviewSourceLeft}"
                             Command="{Binding MovePreviewSourceLeftCommand}" />
                     <Button Classes="bc-deck-action"
                             Content="►"
-                            ToolTip.Tip="Sposta la sorgente in PREVIEW a destra"
+                            ToolTip.Tip="{loc:T Main_Deck_MoveRightTooltip}"
                             IsEnabled="{Binding CanMovePreviewSourceRight}"
                             Command="{Binding MovePreviewSourceRightCommand}" />
                     <Button Classes="bc-deck-action"
                             Content="✎"
-                            ToolTip.Tip="Rinomina la sorgente utente in PREVIEW"
+                            ToolTip.Tip="{loc:T Main_Deck_RenamePreviewTooltip}"
                             IsEnabled="{Binding CanRenamePreviewSource}"
                             Command="{Binding RequestRenamePreviewSourceCommand}" />
 
@@ -1157,20 +1158,20 @@
                             Height="22"
                             Padding="8,0"
                             FontSize="10.5"
-                            Content="+ Aggiungi Sorgente"
+                            Content="{loc:T Main_Deck_AddSource}"
                             IsEnabled="{Binding IsNotSafeLocked}">
                       <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
-                          <MenuItem Header="Immagine (PNG / JPG / BMP)"
+                          <MenuItem Header="{loc:T Main_Deck_AddImage}"
                                     Command="{Binding RequestAddImageCommand}" />
-                          <MenuItem Header="Video / Media (MP4 / MOV / MKV)"
+                          <MenuItem Header="{loc:T Main_Deck_AddVideo}"
                                     Command="{Binding RequestAddVideoCommand}" />
-                          <MenuItem Header="Audio / Musica (MP3 / WAV / FLAC)"
+                          <MenuItem Header="{loc:T Main_Deck_AddAudioMenu}"
                                     Command="{Binding RequestAddAudioCommand}" />
                           <Separator />
-                          <MenuItem Header="Cattura Finestra / App (WGC)"
+                          <MenuItem Header="{loc:T Main_Deck_AddWindowCapture}"
                                     Command="{Binding RequestAddWindowCaptureCommand}" />
-                          <MenuItem Header="Telecamera / HDMI (USB / Capture Card)"
+                          <MenuItem Header="{loc:T Main_Deck_AddCamera}"
                                     Command="{Binding RequestAddCameraCommand}" />
                         </MenuFlyout>
                       </Button.Flyout>
@@ -1184,14 +1185,14 @@
                               VerticalAlignment="Center"
                               IsVisible="{Binding IsBgmTabSelected}">
                     <ToggleButton Classes="bc-transport-toggle"
-                                  Content="Segui FTB"
-                                  ToolTip.Tip="Quando attivo (default), FTB sfuma anche la musica di sottofondo insieme al video"
+                                  Content="{loc:T Main_Bgm_FollowFtb}"
+                                  ToolTip.Tip="{loc:T Main_Bgm_FollowFtbTooltip}"
                                   IsChecked="{Binding BgmFollowsFtb, Mode=TwoWay}" />
                     <Button Classes="bc-btn"
                             Height="22"
                             Padding="8,0"
                             FontSize="10.5"
-                            Content="+ Aggiungi Audio"
+                            Content="{loc:T Main_Bgm_AddAudio}"
                             IsEnabled="{Binding IsNotSafeLocked}"
                             Command="{Binding RequestAddAudioCommand}" />
                   </StackPanel>
@@ -1368,7 +1369,7 @@
                         <Button Classes="bc-tile-remove"
                                 IsVisible="{Binding CanRemoveNow}"
                                 Content="×"
-                                ToolTip.Tip="Rimuovi sorgente"
+                                ToolTip.Tip="{loc:T Main_Deck_RemoveSourceTooltip}"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Top"
                                 Margin="0,6,6,0"
@@ -1388,11 +1389,11 @@
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
                             Spacing="8">
-                  <TextBlock Text="Nessuna traccia solo-audio caricata (MP3 / WAV / AAC / FLAC)"
+                  <TextBlock Text="{loc:T Main_Bgm_EmptyTitle}"
                              FontSize="11.5"
                              Foreground="{StaticResource TextSecondaryBrush}"
                              HorizontalAlignment="Center" />
-                  <TextBlock Text="La musica in questo bus suona in sala mentre sul proiettore resta SAFE SLATE, un'immagine o una telecamera."
+                  <TextBlock Text="{loc:T Main_Bgm_EmptyHint}"
                              FontSize="10.5"
                              Foreground="{StaticResource TextSecondaryBrush}"
                              Opacity="0.8"
@@ -1401,7 +1402,7 @@
                           Height="26"
                           Padding="12,0"
                           FontSize="11"
-                          Content="+ Aggiungi Audio / Musica"
+                          Content="{loc:T Main_Bgm_AddAudioFull}"
                           HorizontalAlignment="Center"
                           IsEnabled="{Binding IsNotSafeLocked}"
                           Command="{Binding RequestAddAudioCommand}" />
@@ -1462,7 +1463,7 @@
                                       FontFamily="{StaticResource MonoFont}"
                                       FontSize="9"
                                       Content="{Binding FadeButtonLabel}"
-                                      ToolTip.Tip="Dissolvenza audio morbida 1.5s (Fade In / Fade Out)"
+                                      ToolTip.Tip="{loc:T Main_Bgm_FadeTooltip}"
                                       Command="{Binding ToggleFadeCommand}" />
                               <Button Classes="bc-btn"
                                       Height="22"
@@ -1470,7 +1471,7 @@
                                       FontFamily="{StaticResource MonoFont}"
                                       FontSize="9"
                                       Content="STOP"
-                                      ToolTip.Tip="Ferma e riporta a 00:00"
+                                      ToolTip.Tip="{loc:T Main_Ctx_StopTooltip}"
                                       Command="{Binding StopCommand}" />
                             </StackPanel>
 
@@ -1478,11 +1479,11 @@
                             <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
                               <ToggleButton Classes="bc-transport-toggle"
                                             Content="LOOP"
-                                            ToolTip.Tip="Ripeti la traccia automaticamente in loop"
+                                            ToolTip.Tip="{loc:T Main_Bgm_LoopTooltip}"
                                             IsChecked="{Binding Loop, Mode=TwoWay}" />
                               <ToggleButton Classes="bc-bgm-cue"
                                             Content="CUE"
-                                            ToolTip.Tip="Preascolto PFL/CUE: invia la traccia solo alle cuffie (CUE OUT) e non in sala (PGM)"
+                                            ToolTip.Tip="{loc:T Main_Bgm_CueTooltip}"
                                             IsChecked="{Binding IsCueEnabled, Mode=TwoWay}" />
                             </StackPanel>
 
@@ -1495,13 +1496,13 @@
                                       TickFrequency="0.5"
                                       IsSnapToTickEnabled="True"
                                       Value="{Binding VolumeDb, Mode=TwoWay}"
-                                      ToolTip.Tip="Volume traccia BGM (-60 .. +6 dB)" />
+                                      ToolTip.Tip="{loc:T Main_Bgm_VolumeTooltip}" />
                               <Button Classes="bc-deck-action"
                                       MinWidth="48"
                                       Padding="4,0"
                                       FontSize="9"
                                       Content="{Binding VolumeDbLabel}"
-                                      ToolTip.Tip="Click per ripristinare 0.0 dB"
+                                      ToolTip.Tip="{loc:T Main_Bgm_ResetVolumeTooltip}"
                                       Command="{Binding ResetVolumeCommand}" />
                             </StackPanel>
 
@@ -1520,7 +1521,7 @@
                                     Classes="bc-tile-remove"
                                     IsEnabled="{Binding CanRemoveNow}"
                                     Content="×"
-                                    ToolTip.Tip="Rimuovi traccia audio (bloccato in SAFE LOCK)"
+                                    ToolTip.Tip="{loc:T Main_Bgm_RemoveTooltip}"
                                     Command="{Binding RemoveCommand}"
                                     VerticalAlignment="Center" />
                           </Grid>
@@ -1545,7 +1546,7 @@
                         CornerRadius="2"
                         Padding="8">
                   <StackPanel Spacing="10">
-                    <TextBlock Text="TIPO OVERLAY"
+                    <TextBlock Text="{loc:T Main_Dsk_OverlayType}"
                                FontSize="9"
                                FontWeight="Bold"
                                LetterSpacing="0.7"
@@ -1554,19 +1555,19 @@
                       <Button Classes="bc-seg"
                               Classes.selected="{Binding IsDskLowerThirdSelected}"
                               Height="28"
-                              Content="Lower Third"
+                              Content="{loc:T Main_Dsk_LowerThird}"
                               Command="{Binding SetDskOverlayKindCommand}"
                               CommandParameter="LowerThird" />
                       <Button Classes="bc-seg"
                               Classes.selected="{Binding IsDskNoticeBannerSelected}"
                               Height="28"
-                              Content="Avviso Sala"
+                              Content="{loc:T Main_Dsk_NoticeBanner}"
                               Command="{Binding SetDskOverlayKindCommand}"
                               CommandParameter="NoticeBanner" />
                       <Button Classes="bc-seg"
                               Classes.selected="{Binding IsDskEventLogoSelected}"
                               Height="28"
-                              Content="Logo Evento"
+                              Content="{loc:T Main_Dsk_EventLogo}"
                               Command="{Binding SetDskOverlayKindCommand}"
                               CommandParameter="EventLogo" />
                     </StackPanel>
@@ -1610,7 +1611,7 @@
                       <Grid ColumnDefinitions="Auto,16,Auto">
                         <!-- Selettore Posizione Grafico (3 posizioni) -->
                         <StackPanel Grid.Column="0" Spacing="4">
-                          <TextBlock Text="POSIZIONE"
+                          <TextBlock Text="{loc:T Main_Dsk_Position}"
                                      FontSize="9"
                                      FontWeight="Bold"
                                      LetterSpacing="0.6"
@@ -1624,7 +1625,7 @@
                                     Classes.selected="{Binding IsDskPosLeftSelected}"
                                     Width="48"
                                     Height="28"
-                                    ToolTip.Tip="Basso Sinistra"
+                                    ToolTip.Tip="{loc:T Main_Pos_BottomLeft}"
                                     Command="{Binding SetDskPositionCommand}"
                                     CommandParameter="Left">
                               <Border Classes="pos-indicator"
@@ -1640,7 +1641,7 @@
                                     Classes.selected="{Binding IsDskPosCenterSelected}"
                                     Width="48"
                                     Height="28"
-                                    ToolTip.Tip="Basso Centro"
+                                    ToolTip.Tip="{loc:T Main_Pos_BottomCenter}"
                                     Command="{Binding SetDskPositionCommand}"
                                     CommandParameter="Center">
                               <Border Classes="pos-indicator"
@@ -1656,7 +1657,7 @@
                                     Classes.selected="{Binding IsDskPosRightSelected}"
                                     Width="48"
                                     Height="28"
-                                    ToolTip.Tip="Basso Destra"
+                                    ToolTip.Tip="{loc:T Main_Pos_BottomRight}"
                                     Command="{Binding SetDskPositionCommand}"
                                     CommandParameter="Right">
                               <Border Classes="pos-indicator"
@@ -1678,7 +1679,7 @@
                                     Classes.selected="{Binding IsDskPosLeftSelected}"
                                     Width="48"
                                     Height="28"
-                                    ToolTip.Tip="Fascia in basso (allineata a sinistra)"
+                                    ToolTip.Tip="{loc:T Main_Dsk_BannerBottomLeft}"
                                     Command="{Binding SetDskPositionCommand}"
                                     CommandParameter="Left">
                               <Border Classes="pos-indicator"
@@ -1693,7 +1694,7 @@
                                     Classes.selected="{Binding IsDskPosCenterSelected}"
                                     Width="48"
                                     Height="28"
-                                    ToolTip.Tip="Fascia in basso (centrata)"
+                                    ToolTip.Tip="{loc:T Main_Dsk_BannerBottomCenter}"
                                     Command="{Binding SetDskPositionCommand}"
                                     CommandParameter="Center">
                               <Border Classes="pos-indicator"
@@ -1708,7 +1709,7 @@
                                     Classes.selected="{Binding IsDskPosRightSelected}"
                                     Width="48"
                                     Height="28"
-                                    ToolTip.Tip="Fascia in alto"
+                                    ToolTip.Tip="{loc:T Main_Dsk_BannerTop}"
                                     Command="{Binding SetDskPositionCommand}"
                                     CommandParameter="Right">
                               <Border Classes="pos-indicator"
@@ -1724,7 +1725,7 @@
 
                         <!-- Swatch Colore Reali -->
                         <StackPanel Grid.Column="2" Spacing="4">
-                          <TextBlock Text="ACCENTO"
+                          <TextBlock Text="{loc:T Main_Dsk_Accent}"
                                      FontSize="9"
                                      FontWeight="Bold"
                                      LetterSpacing="0.6"
@@ -1732,28 +1733,28 @@
                           <StackPanel Orientation="Horizontal" Spacing="5">
                             <Button Classes="bc-swatch"
                                     Classes.selected="{Binding IsDskAccentWhiteSelected}"
-                                    ToolTip.Tip="Bianco neutro (#E6E8EC)"
+                                    ToolTip.Tip="{loc:T Main_Color_WhiteNeutral}"
                                     Command="{Binding SetDskAccentColorCommand}"
                                     CommandParameter="#E6E8EC">
                               <Border Background="#E6E8EC" CornerRadius="1" />
                             </Button>
                             <Button Classes="bc-swatch"
                                     Classes.selected="{Binding IsDskAccentBlueSelected}"
-                                    ToolTip.Tip="Blu broadcast (#3B82F6)"
+                                    ToolTip.Tip="{loc:T Main_Color_BlueBroadcast}"
                                     Command="{Binding SetDskAccentColorCommand}"
                                     CommandParameter="#3B82F6">
                               <Border Background="#3B82F6" CornerRadius="1" />
                             </Button>
                             <Button Classes="bc-swatch"
                                     Classes.selected="{Binding IsDskAccentGreenSelected}"
-                                    ToolTip.Tip="Verde (#22C55E)"
+                                    ToolTip.Tip="{loc:T Main_Color_Green}"
                                     Command="{Binding SetDskAccentColorCommand}"
                                     CommandParameter="#22C55E">
                               <Border Background="#22C55E" CornerRadius="1" />
                             </Button>
                             <Button Classes="bc-swatch"
                                     Classes.selected="{Binding IsDskAccentAmberSelected}"
-                                    ToolTip.Tip="Ambra (#F59E0B)"
+                                    ToolTip.Tip="{loc:T Main_Color_Amber}"
                                     Command="{Binding SetDskAccentColorCommand}"
                                     CommandParameter="#F59E0B">
                               <Border Background="#F59E0B" CornerRadius="1" />
@@ -1803,7 +1804,7 @@
 
                         <!-- File path + Scegli PNG + Menu compatto -->
                         <StackPanel Grid.Column="2" Spacing="5" VerticalAlignment="Center">
-                          <TextBlock Text="FILE LOGO EVENTO (PNG TRASPARENTE)"
+                          <TextBlock Text="{loc:T Main_Dsk_LogoFileLabel}"
                                      FontSize="9"
                                      FontWeight="Bold"
                                      LetterSpacing="0.6"
@@ -1828,7 +1829,7 @@
                                     Height="26"
                                     Padding="9,0"
                                     FontSize="10.5"
-                                    Content="Scegli PNG..."
+                                    Content="{loc:T Main_Dsk_ChoosePng}"
                                     Command="{Binding RequestPickDskLogoCommand}" />
                             <Button Grid.Column="4"
                                     Classes="bc-btn"
@@ -1837,13 +1838,13 @@
                                     Padding="0"
                                     FontSize="11"
                                     Content="▾"
-                                    ToolTip.Tip="Altre opzioni logo (Logo KHvision / Rimuovi)">
+                                    ToolTip.Tip="{loc:T Main_Dsk_LogoMenuTooltip}">
                               <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                  <MenuItem Header="Usa Logo ufficiale KHvision"
+                                  <MenuItem Header="{loc:T Main_Dsk_UseOfficialLogo}"
                                             Command="{Binding UseOfficialDskLogoCommand}" />
                                   <Separator />
-                                  <MenuItem Header="Rimuovi logo"
+                                  <MenuItem Header="{loc:T Main_Dsk_RemoveLogo}"
                                             Command="{Binding ClearDskLogoCommand}" />
                                 </MenuFlyout>
                               </Button.Flyout>
@@ -1855,7 +1856,7 @@
                       <!-- Angolo 2x2 Visuale + Slider Scala & Opacità -->
                       <Grid ColumnDefinitions="Auto,14,*">
                         <StackPanel Grid.Column="0" Spacing="4">
-                          <TextBlock Text="ANGOLO"
+                          <TextBlock Text="{loc:T Main_Dsk_Corner}"
                                      FontSize="9"
                                      FontWeight="Bold"
                                      LetterSpacing="0.6"
@@ -1871,7 +1872,7 @@
                               <Button Grid.Row="0" Grid.Column="0"
                                       Classes="bc-pos-cell"
                                       Classes.selected="{Binding IsDskCornerTopLeftSelected}"
-                                      ToolTip.Tip="Alto Sinistra"
+                                      ToolTip.Tip="{loc:T Main_Pos_TopLeft}"
                                       Command="{Binding SetDskLogoCornerCommand}"
                                       CommandParameter="TopLeft">
                                 <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2" />
@@ -1879,7 +1880,7 @@
                               <Button Grid.Row="0" Grid.Column="2"
                                       Classes="bc-pos-cell"
                                       Classes.selected="{Binding IsDskCornerTopRightSelected}"
-                                      ToolTip.Tip="Alto Destra"
+                                      ToolTip.Tip="{loc:T Main_Pos_TopRight}"
                                       Command="{Binding SetDskLogoCornerCommand}"
                                       CommandParameter="TopRight">
                                 <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="2" />
@@ -1887,7 +1888,7 @@
                               <Button Grid.Row="2" Grid.Column="0"
                                       Classes="bc-pos-cell"
                                       Classes.selected="{Binding IsDskCornerBottomLeftSelected}"
-                                      ToolTip.Tip="Basso Sinistra"
+                                      ToolTip.Tip="{loc:T Main_Pos_BottomLeft}"
                                       Command="{Binding SetDskLogoCornerCommand}"
                                       CommandParameter="BottomLeft">
                                 <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="2" />
@@ -1895,7 +1896,7 @@
                               <Button Grid.Row="2" Grid.Column="2"
                                       Classes="bc-pos-cell"
                                       Classes.selected="{Binding IsDskCornerBottomRightSelected}"
-                                      ToolTip.Tip="Basso Destra"
+                                      ToolTip.Tip="{loc:T Main_Pos_BottomRight}"
                                       Command="{Binding SetDskLogoCornerCommand}"
                                       CommandParameter="BottomRight">
                                 <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="2" />
@@ -1907,7 +1908,7 @@
                         <StackPanel Grid.Column="2" Spacing="8" VerticalAlignment="Center">
                           <Grid ColumnDefinitions="64,*,40">
                             <TextBlock Grid.Column="0"
-                                       Text="SCALA"
+                                       Text="{loc:T Main_Dsk_Scale}"
                                        FontSize="9"
                                        FontWeight="Bold"
                                        LetterSpacing="0.6"
@@ -1918,7 +1919,7 @@
                                     Minimum="5"
                                     Maximum="25"
                                     Value="{Binding DskLogoScalePercent, Mode=TwoWay}"
-                                    ToolTip.Tip="Scala Logo (5–25%) — doppio clic per reset (14%)"
+                                    ToolTip.Tip="{loc:T Main_Dsk_ScaleTooltip}"
                                     DoubleTapped="OnDskLogoScaleDoubleTapped" />
                             <TextBlock Grid.Column="2"
                                        Text="{Binding DskLogoScaleLabel}"
@@ -1932,7 +1933,7 @@
 
                           <Grid ColumnDefinitions="64,*,40">
                             <TextBlock Grid.Column="0"
-                                       Text="OPACITÀ"
+                                       Text="{loc:T Main_Dsk_Opacity}"
                                        FontSize="9"
                                        FontWeight="Bold"
                                        LetterSpacing="0.6"
@@ -1943,7 +1944,7 @@
                                     Minimum="10"
                                     Maximum="100"
                                     Value="{Binding DskLogoOpacityPercent, Mode=TwoWay}"
-                                    ToolTip.Tip="Opacità Logo (10–100%) — doppio clic per reset (90%)"
+                                    ToolTip.Tip="{loc:T Main_Dsk_OpacityTooltip}"
                                     DoubleTapped="OnDskLogoOpacityDoubleTapped" />
                             <TextBlock Grid.Column="2"
                                        Text="{Binding DskLogoOpacityLabel}"
@@ -1972,7 +1973,7 @@
                     <!-- Header Preset + pulsante Importa da KH Timer -->
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="4">
                       <TextBlock Grid.Column="0"
-                                 Text="PRESET DSK"
+                                 Text="{loc:T Main_Dsk_PresetsTitle}"
                                  FontSize="9"
                                  FontWeight="Bold"
                                  LetterSpacing="0.7"
@@ -1984,9 +1985,9 @@
                               Padding="6,0"
                               FontFamily="{StaticResource MonoFont}"
                               FontSize="8.5"
-                              Content="Importa KH Timer"
+                              Content="{loc:T Main_Dsk_ImportKhTimer}"
                               IsEnabled="{Binding CanImportKhTimerPresets}"
-                              ToolTip.Tip="Importa automaticamente le parti del programma da KH Timer come preset Lower Third"
+                              ToolTip.Tip="{loc:T Main_Dsk_ImportKhTimerTooltip}"
                               Command="{Binding ImportDskPresetsFromKhTimerCommand}" />
                     </Grid>
 
@@ -2029,7 +2030,7 @@
                       </ListBox>
 
                       <TextBlock IsVisible="{Binding HasNoDskPresets}"
-                                 Text="Nessun preset salvato.&#x0a;Salva l'editor o importa da KH Timer."
+                                 Text="{loc:T Main_Dsk_PresetsEmpty}"
                                  FontSize="9.5"
                                  Foreground="{StaticResource TextSecondaryBrush}"
                                  Opacity="0.75"
@@ -2046,27 +2047,27 @@
                               Height="22"
                               Padding="5,0"
                               FontSize="9.5"
-                              Content="+ Salva"
+                              Content="{loc:T Main_Dsk_SavePreset}"
                               IsEnabled="{Binding CanModifyDskPresets}"
-                              ToolTip.Tip="Salva il contenuto corrente dell'editor come nuovo preset DSK"
+                              ToolTip.Tip="{loc:T Main_Dsk_SavePresetTooltip}"
                               Command="{Binding SaveNewDskPresetCommand}" />
                       <Button Grid.Column="2"
                               Classes="bc-btn"
                               Height="22"
                               Padding="6,0"
                               FontSize="9.5"
-                              Content="Aggiorna"
+                              Content="{loc:T Common_Update}"
                               IsEnabled="{Binding CanUpdateOrDeleteDskPreset}"
-                              ToolTip.Tip="Sovrascrive il preset selezionato con i dati correnti dell'editor"
+                              ToolTip.Tip="{loc:T Main_Dsk_UpdatePresetTooltip}"
                               Command="{Binding UpdateSelectedDskPresetCommand}" />
                       <Button Grid.Column="4"
                               Classes="bc-btn"
                               Height="22"
                               Padding="6,0"
                               FontSize="9.5"
-                              Content="Elimina"
+                              Content="{loc:T Common_Delete}"
                               IsEnabled="{Binding CanUpdateOrDeleteDskPreset}"
-                              ToolTip.Tip="Elimina il preset selezionato"
+                              ToolTip.Tip="{loc:T Main_Dsk_DeletePresetTooltip}"
                               Command="{Binding DeleteSelectedDskPresetCommand}" />
                     </Grid>
 
@@ -2109,7 +2110,7 @@
                         Padding="10,8">
                   <StackPanel Spacing="10">
                     <StackPanel Spacing="4">
-                      <TextBlock Text="SORGENTE PiP / LIS (SOLO VIDEO)"
+                      <TextBlock Text="{loc:T Main_Pip_SourceLabel}"
                                  FontSize="9"
                                  FontWeight="Bold"
                                  LetterSpacing="0.7"
@@ -2117,7 +2118,7 @@
                       <ComboBox Classes="bc-combo"
                                 HorizontalAlignment="Stretch"
                                 IsEnabled="{Binding IsNotSafeLocked}"
-                                ToolTip.Tip="Scegli la sorgente video/camera/app/immagine da visualizzare nel riquadro PiP (bloccato in SAFE LOCK)"
+                                ToolTip.Tip="{loc:T Main_Pip_SourceTooltip}"
                                 ItemsSource="{Binding PipSourceOptions}"
                                 SelectedItem="{Binding SelectedPipSourceOption, Mode=TwoWay}">
                         <ComboBox.ItemTemplate>
@@ -2134,7 +2135,7 @@
                     <!-- Griglia Posizione 2x2 Visuale + Scala -->
                     <Grid ColumnDefinitions="Auto,12,*">
                       <StackPanel Grid.Column="0" Spacing="4">
-                        <TextBlock Text="POSIZIONE"
+                        <TextBlock Text="{loc:T Main_Dsk_Position}"
                                    FontSize="9"
                                    FontWeight="Bold"
                                    LetterSpacing="0.6"
@@ -2151,7 +2152,7 @@
                                     Classes="bc-pos-cell"
                                     Classes.selected="{Binding IsPipCornerTopLeftSelected}"
                                     IsEnabled="{Binding IsNotSafeLocked}"
-                                    ToolTip.Tip="Alto Sinistra"
+                                    ToolTip.Tip="{loc:T Main_Pos_TopLeft}"
                                     Command="{Binding SetPipCornerCommand}"
                                     CommandParameter="TopLeft">
                               <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2" />
@@ -2160,7 +2161,7 @@
                                     Classes="bc-pos-cell"
                                     Classes.selected="{Binding IsPipCornerTopRightSelected}"
                                     IsEnabled="{Binding IsNotSafeLocked}"
-                                    ToolTip.Tip="Alto Destra"
+                                    ToolTip.Tip="{loc:T Main_Pos_TopRight}"
                                     Command="{Binding SetPipCornerCommand}"
                                     CommandParameter="TopRight">
                               <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="2" />
@@ -2169,7 +2170,7 @@
                                     Classes="bc-pos-cell"
                                     Classes.selected="{Binding IsPipCornerBottomLeftSelected}"
                                     IsEnabled="{Binding IsNotSafeLocked}"
-                                    ToolTip.Tip="Basso Sinistra"
+                                    ToolTip.Tip="{loc:T Main_Pos_BottomLeft}"
                                     Command="{Binding SetPipCornerCommand}"
                                     CommandParameter="BottomLeft">
                               <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="2" />
@@ -2178,7 +2179,7 @@
                                     Classes="bc-pos-cell"
                                     Classes.selected="{Binding IsPipCornerBottomRightSelected}"
                                     IsEnabled="{Binding IsNotSafeLocked}"
-                                    ToolTip.Tip="Basso Destra"
+                                    ToolTip.Tip="{loc:T Main_Pos_BottomRight}"
                                     Command="{Binding SetPipCornerCommand}"
                                     CommandParameter="BottomRight">
                               <Border Classes="pos-indicator" Width="12" Height="7" CornerRadius="1" Background="#8E95A2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="2" />
@@ -2189,7 +2190,7 @@
 
                       <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center">
                         <Grid ColumnDefinitions="*,Auto">
-                          <TextBlock Text="SCALA RIQUADRO"
+                          <TextBlock Text="{loc:T Main_Pip_BoxScale}"
                                      FontSize="9"
                                      FontWeight="Bold"
                                      LetterSpacing="0.6"
@@ -2208,7 +2209,7 @@
                                 IsSnapToTickEnabled="True"
                                 IsEnabled="{Binding IsNotSafeLocked}"
                                 Value="{Binding PipScalePercent, Mode=TwoWay}"
-                                ToolTip.Tip="Scala riquadro (15–50%) — doppio clic per reset (28%)"
+                                ToolTip.Tip="{loc:T Main_Pip_BoxScaleTooltip}"
                                 DoubleTapped="OnPipScaleDoubleTapped" />
                       </StackPanel>
                     </Grid>
@@ -2225,7 +2226,7 @@
                   <StackPanel Spacing="10">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                       <TextBlock Grid.Column="0"
-                                 Text="RITAGLIO (CROP)"
+                                 Text="{loc:T Main_Pip_CropTitle}"
                                  FontSize="9"
                                  FontWeight="Bold"
                                  LetterSpacing="0.6"
@@ -2240,7 +2241,7 @@
                                 FontSize="9.5"
                                 Content="16:9"
                                 IsEnabled="{Binding IsNotSafeLocked}"
-                                ToolTip.Tip="Nessun ritaglio (formato nativo 16:9)"
+                                ToolTip.Tip="{loc:T Main_Pip_Crop16x9Tooltip}"
                                 Command="{Binding ApplyPipCropPresetCommand}"
                                 CommandParameter="16:9" />
                         <Button Grid.Column="2"
@@ -2249,9 +2250,9 @@
                                 Height="23"
                                 Padding="8,0"
                                 FontSize="9.5"
-                                Content="LIS Verticale"
+                                Content="{loc:T Main_Pip_CropLis}"
                                 IsEnabled="{Binding IsNotSafeLocked}"
-                                ToolTip.Tip="Preset Lingua dei Segni (Crop SX/DX 25%, Basso DX, Scala 26%)"
+                                ToolTip.Tip="{loc:T Main_Pip_CropLisTooltip}"
                                 Command="{Binding ApplyPipCropPresetCommand}"
                                 CommandParameter="LIS" />
                         <Button Grid.Column="4"
@@ -2262,7 +2263,7 @@
                                 FontSize="9.5"
                                 Content="1:1"
                                 IsEnabled="{Binding IsNotSafeLocked}"
-                                ToolTip.Tip="Ritaglio quadrato 1:1 (Crop SX/DX 22%)"
+                                ToolTip.Tip="{loc:T Main_Pip_Crop1x1Tooltip}"
                                 Command="{Binding ApplyPipCropPresetCommand}"
                                 CommandParameter="1:1" />
                       </Grid>
@@ -2272,7 +2273,7 @@
                           RowDefinitions="Auto,10,Auto">
                       <!-- Crop SX -->
                       <TextBlock Grid.Row="0" Grid.Column="0"
-                                 Text="SX"
+                                 Text="{loc:T Main_Pip_CropLeft}"
                                  FontFamily="{StaticResource MonoFont}"
                                  FontSize="9.5"
                                  FontWeight="Bold"
@@ -2286,7 +2287,7 @@
                               IsSnapToTickEnabled="True"
                               IsEnabled="{Binding IsNotSafeLocked}"
                               Value="{Binding PipCropLeftPercent, Mode=TwoWay}"
-                              ToolTip.Tip="Ritaglio sinistro — doppio clic per 0%"
+                              ToolTip.Tip="{loc:T Main_Pip_CropLeftTooltip}"
                               DoubleTapped="OnPipCropLeftDoubleTapped" />
                       <TextBlock Grid.Row="0" Grid.Column="2"
                                  Text="{Binding PipCropLeftLabel}"
@@ -2298,7 +2299,7 @@
 
                       <!-- Crop DX -->
                       <TextBlock Grid.Row="0" Grid.Column="4"
-                                 Text="DX"
+                                 Text="{loc:T Main_Pip_CropRight}"
                                  FontFamily="{StaticResource MonoFont}"
                                  FontSize="9.5"
                                  FontWeight="Bold"
@@ -2312,7 +2313,7 @@
                               IsSnapToTickEnabled="True"
                               IsEnabled="{Binding IsNotSafeLocked}"
                               Value="{Binding PipCropRightPercent, Mode=TwoWay}"
-                              ToolTip.Tip="Ritaglio destro — doppio clic per 0%"
+                              ToolTip.Tip="{loc:T Main_Pip_CropRightTooltip}"
                               DoubleTapped="OnPipCropRightDoubleTapped" />
                       <TextBlock Grid.Row="0" Grid.Column="6"
                                  Text="{Binding PipCropRightLabel}"
@@ -2324,7 +2325,7 @@
 
                       <!-- Crop SU -->
                       <TextBlock Grid.Row="2" Grid.Column="0"
-                                 Text="SU"
+                                 Text="{loc:T Main_Pip_CropTop}"
                                  FontFamily="{StaticResource MonoFont}"
                                  FontSize="9.5"
                                  FontWeight="Bold"
@@ -2338,7 +2339,7 @@
                               IsSnapToTickEnabled="True"
                               IsEnabled="{Binding IsNotSafeLocked}"
                               Value="{Binding PipCropTopPercent, Mode=TwoWay}"
-                              ToolTip.Tip="Ritaglio superiore — doppio clic per 0%"
+                              ToolTip.Tip="{loc:T Main_Pip_CropTopTooltip}"
                               DoubleTapped="OnPipCropTopDoubleTapped" />
                       <TextBlock Grid.Row="2" Grid.Column="2"
                                  Text="{Binding PipCropTopLabel}"
@@ -2350,7 +2351,7 @@
 
                       <!-- Crop GIÙ -->
                       <TextBlock Grid.Row="2" Grid.Column="4"
-                                 Text="GIÙ"
+                                 Text="{loc:T Main_Pip_CropBottom}"
                                  FontFamily="{StaticResource MonoFont}"
                                  FontSize="9.5"
                                  FontWeight="Bold"
@@ -2364,7 +2365,7 @@
                               IsSnapToTickEnabled="True"
                               IsEnabled="{Binding IsNotSafeLocked}"
                               Value="{Binding PipCropBottomPercent, Mode=TwoWay}"
-                              ToolTip.Tip="Ritaglio inferiore — doppio clic per 0%"
+                              ToolTip.Tip="{loc:T Main_Pip_CropBottomTooltip}"
                               DoubleTapped="OnPipCropBottomDoubleTapped" />
                       <TextBlock Grid.Row="2" Grid.Column="6"
                                  Text="{Binding PipCropBottomLabel}"
@@ -2386,7 +2387,7 @@
                         Padding="8,7">
                   <Grid RowDefinitions="*,Auto" RowSpacing="6">
                     <StackPanel Grid.Row="0" Spacing="8">
-                      <TextBlock Text="GEOMETRIA &amp; STILE"
+                      <TextBlock Text="{loc:T Main_Pip_GeometryTitle}"
                                  FontSize="9"
                                  FontWeight="Bold"
                                  LetterSpacing="0.7"
@@ -2398,13 +2399,13 @@
                               CornerRadius="2"
                               Padding="8,6">
                         <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,4,Auto,4,Auto">
-                          <TextBlock Grid.Row="0" Grid.Column="0" Text="Posizione" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
+                          <TextBlock Grid.Row="0" Grid.Column="0" Text="{loc:T Main_Pip_PositionLabel}" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
                           <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding PipCornerDisplayLabel}" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
 
-                          <TextBlock Grid.Row="2" Grid.Column="0" Text="Bordo" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
+                          <TextBlock Grid.Row="2" Grid.Column="0" Text="{loc:T Main_Pip_BorderLabel}" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
                           <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding PipBorderDisplayLabel}" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
 
-                          <TextBlock Grid.Row="4" Grid.Column="0" Text="Fade PiP" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
+                          <TextBlock Grid.Row="4" Grid.Column="0" Text="{loc:T Main_Pip_FadeLabel}" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
                           <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding PipFadeDisplayLabel}" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
                         </Grid>
                       </Border>
@@ -2412,9 +2413,9 @@
                       <Button Classes="bc-btn"
                               Height="24"
                               FontSize="9.5"
-                              Content="Bordo &amp; Fade in Impostazioni..."
+                              Content="{loc:T Main_Pip_OpenSettings}"
                               IsEnabled="{Binding IsNotSafeLocked}"
-                              ToolTip.Tip="Configura spessore bordo e durata fade PiP/DSK in Impostazioni > Video"
+                              ToolTip.Tip="{loc:T Main_Pip_OpenSettingsTooltip}"
                               Command="{Binding RequestOpenVideoSettingsCommand}" />
                     </StackPanel>
 
@@ -2428,7 +2429,7 @@
                                 Classes.is-onair="{Binding IsPipOnAir}"
                                 Height="34"
                                 Content="{Binding PipOnAirButtonLabel}"
-                                ToolTip.Tip="Attiva/Disattiva PiP / LIS in onda (sempre operativo anche con SAFE LOCK attivo)"
+                                ToolTip.Tip="{loc:T Main_PipOnAir_Tooltip}"
                                 Command="{Binding TogglePipOnAirCommand}" />
                         <ProgressBar Minimum="0"
                                      Maximum="1"
@@ -2458,7 +2459,7 @@
                     Padding="9,0,6,0">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0"
-                           Text="AUDIO MIXER"
+                           Text="{loc:T Main_Mixer_Title}"
                            FontSize="10.5"
                            FontWeight="Bold"
                            LetterSpacing="0.8"
@@ -2468,7 +2469,7 @@
                 <Button Grid.Column="1"
                         Classes="bc-icon-btn"
                         IsEnabled="{Binding IsNotSafeLocked}"
-                        ToolTip.Tip="Impostazioni Audio WASAPI (PGM OUT, CUE OUT, 1kHz Tone, Limiter)"
+                        ToolTip.Tip="{loc:T Main_Mixer_SettingsTooltip}"
                         Command="{Binding RequestOpenAudioSettingsCommand}">
                   <Path Data="M7.5,2.2 L8.5,2.2 L8.8,3.6 C9.2,3.7 9.6,3.9 10,4.2 L11.3,3.6 L12.1,4.4 L11.5,5.7 C11.8,6.1 12,6.5 12.1,6.9 L13.5,7.2 L13.5,8.2 L12.1,8.5 C12,8.9 11.8,9.3 11.5,9.7 L12.1,11 L11.3,11.8 L10,11.2 C9.6,11.5 9.2,11.7 8.8,11.8 L8.5,13.2 L7.5,13.2 L7.2,11.8 C6.8,11.7 6.4,11.5 6,11.2 L4.7,11.8 L3.9,11 L4.5,9.7 C4.2,9.3 4,8.9 3.9,8.5 L2.5,8.2 L2.5,7.2 L3.9,6.9 C4,6.5 4.2,6.1 4.5,5.7 L3.9,4.4 L4.7,3.6 L6,4.2 C6.4,3.9 6.8,3.7 7.2,3.6 Z M8,5.6 A2.1,2.1 0 1 0 8,9.8 A2.1,2.1 0 1 0 8,5.6 Z"
                         Fill="{Binding $parent[Button].Foreground}"
@@ -2515,7 +2516,7 @@
                           Minimum="0"
                           Maximum="100"
                           Value="{Binding PreviewAudioStrip.VolumePercent, Mode=TwoWay}"
-                          ToolTip.Tip="Volume cuffie CUE — doppio clic per 0.0 dB"
+                          ToolTip.Tip="{loc:T Main_Mixer_CueFaderTooltip}"
                           DoubleTapped="OnPreviewFaderDoubleTapped" />
 
                   <Grid Grid.Row="3" ColumnDefinitions="*,4,*" Margin="0,6,0,0">
@@ -2568,7 +2569,7 @@
                           TickFrequency="0.5"
                           IsSnapToTickEnabled="True"
                           Value="{Binding ContextualSourceGainDb, Mode=TwoWay}"
-                          ToolTip.Tip="Gain / Trim sorgente (-24 .. +12 dB) — doppio clic per 0.0 dB"
+                          ToolTip.Tip="{loc:T Main_Mixer_TrimFaderTooltip}"
                           DoubleTapped="OnContextualGainDoubleTapped" />
 
                   <Button Grid.Row="3"
@@ -2576,7 +2577,7 @@
                           Classes.is-nonzero="{Binding IsContextualGainNonZero}"
                           Margin="0,6,0,0"
                           Content="0 dB"
-                          ToolTip.Tip="Ripristina Gain sorgente a 0.0 dB"
+                          ToolTip.Tip="{loc:T Main_Mixer_ResetTrimTooltip}"
                           Command="{Binding ResetContextualSourceGainCommand}" />
                 </Grid>
               </Border>
@@ -2625,7 +2626,7 @@
                           Minimum="0"
                           Maximum="100"
                           Value="{Binding ProgramAudioStrip.VolumePercent, Mode=TwoWay}"
-                          ToolTip.Tip="Volume Master PGM — doppio clic per 0.0 dB"
+                          ToolTip.Tip="{loc:T Main_Mixer_MasterFaderTooltip}"
                           DoubleTapped="OnProgramFaderDoubleTapped" />
 
                   <ToggleButton Grid.Row="3"
@@ -2703,7 +2704,7 @@
                 IsVisible="{Binding IsSafeLocked}"
                 Margin="0,0,10,0"
                 VerticalAlignment="Center"
-                ToolTip.Tip="Modalità blocco operatore attiva — premi Ctrl+L per sbloccare">
+                ToolTip.Tip="{loc:T Main_Status_SafeLockTooltip}">
           <TextBlock Text="LOCKED"
                      FontFamily="{StaticResource MonoFont}"
                      FontSize="9"
@@ -2714,7 +2715,7 @@
         <Button Grid.Column="3"
                 Classes="bc-status-btn"
                 Content="LOG / DIAG"
-                ToolTip.Tip="Apri pannello diagnostica (Engine, GPU, WASAPI, RAM, Handle OS, cartella logs)"
+                ToolTip.Tip="{loc:T Main_Status_DiagTooltip}"
                 Margin="0,0,12,0"
                 VerticalAlignment="Center"
                 Command="{Binding RequestOpenDiagnosticsCommand}" />

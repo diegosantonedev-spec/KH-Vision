@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.Engine.Timers;
@@ -91,12 +92,12 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
     {
         if (_disposed)
         {
-            return new KhTimerConnectResult(false, KhTimerConnectionStatus.Error, "Connettore dismesso.", null);
+            return new KhTimerConnectResult(false, KhTimerConnectionStatus.Error, LocalizationService.Instance.Get("KhTimer_Err_Disposed"), null);
         }
 
         if (!TryParseServerInput(serverUrlOrPairUrl, out string baseUrl, out string? pairAbsoluteUrl, out string? parseError))
         {
-            var errState = BuildStatusState(KhTimerConnectionStatus.Error, parseError ?? "Indirizzo server non valido.", string.Empty);
+            var errState = BuildStatusState(KhTimerConnectionStatus.Error, parseError ?? LocalizationService.Instance.Get("KhTimer_Err_InvalidUrl"), string.Empty);
             SetStateAndNotify(errState);
             return new KhTimerConnectResult(false, KhTimerConnectionStatus.Error, errState.StatusMessage, null);
         }
@@ -109,7 +110,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
         {
             if (_disposed)
             {
-                return new KhTimerConnectResult(false, KhTimerConnectionStatus.Error, "Connettore dismesso.", baseUrl);
+                return new KhTimerConnectResult(false, KhTimerConnectionStatus.Error, LocalizationService.Instance.Get("KhTimer_Err_Disposed"), baseUrl);
             }
 
             generation = ++_sessionGeneration;
@@ -120,7 +121,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
             _lastFetchedProgramVersion = int.MinValue;
             _consecutiveNetworkErrors = 0;
             _currentProgram = KhTimerProgramSnapshot.Empty;
-            _currentState = BuildStatusState(KhTimerConnectionStatus.Connecting, "Connessione in corso...", baseUrl);
+            _currentState = BuildStatusState(KhTimerConnectionStatus.Connecting, LocalizationService.Instance.Get("KhTimer_Status_ConnectingDetail"), baseUrl);
         }
 
         StateChanged?.Invoke(CurrentState);
@@ -167,7 +168,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
                     string? sid = ExtractKhtSidCookie(response);
                     if (string.IsNullOrWhiteSpace(sid))
                     {
-                        const string missingMsg = "Login fallito: cookie di sessione kht_sid assente nella risposta.";
+                        string missingMsg = LocalizationService.Instance.Get("KhTimer_Err_MissingCookie");
                         _logger.Warn("KhTimer", missingMsg);
                         var missingState = BuildStatusState(KhTimerConnectionStatus.Error, missingMsg, baseUrl);
                         SetStateIfCurrentGeneration(generation, missingState);
@@ -179,12 +180,12 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
                     {
                         if (_disposed || generation != _sessionGeneration)
                         {
-                            return new KhTimerConnectResult(false, KhTimerConnectionStatus.Disconnected, "Connessione annullata.", baseUrl);
+                            return new KhTimerConnectResult(false, KhTimerConnectionStatus.Disconnected, LocalizationService.Instance.Get("KhTimer_Err_Canceled"), baseUrl);
                         }
 
                         _sessionCookie = sid;
                         _consecutiveNetworkErrors = 0;
-                        _currentState = BuildStatusState(KhTimerConnectionStatus.Connected, "Connesso", baseUrl);
+                        _currentState = BuildStatusState(KhTimerConnectionStatus.Connected, LocalizationService.Instance.Get("KhTimer_Status_ConnectedDetail"), baseUrl);
                         pollCts = new CancellationTokenSource();
                         _pollCts = pollCts;
                     }
@@ -228,8 +229,8 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
                 if (response.StatusCode == HttpStatusCode.Unauthorized)
                 {
                     string msg = !string.IsNullOrEmpty(pairAbsoluteUrl)
-                        ? "Link QR non valido o scaduto"
-                        : "PIN non valido";
+                        ? LocalizationService.Instance.Get("KhTimer_Err_InvalidQr")
+                        : LocalizationService.Instance.Get("KhTimer_Err_InvalidPin");
                     _logger.Warn("KhTimer", $"Autenticazione rifiutata su {baseUrl}: {msg} (HTTP 401)");
                     var errState = BuildStatusState(KhTimerConnectionStatus.Error, msg, baseUrl);
                     SetStateIfCurrentGeneration(generation, errState);
@@ -240,8 +241,8 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
                 {
                     int retrySec = ReadRetryAfterSeconds(response);
                     string msg = retrySec > 0
-                        ? $"Troppi tentativi, attendi {retrySec}s"
-                        : "Troppi tentativi, attendi qualche secondo";
+                        ? LocalizationService.Instance.Format("KhTimer_Err_RateLimitedSeconds", retrySec)
+                        : LocalizationService.Instance.Get("KhTimer_Err_RateLimitedGeneric");
                     _logger.Warn("KhTimer", $"Rate limit KH Timer su {baseUrl}: {msg} (HTTP 429)");
                     var rateState = BuildStatusState(KhTimerConnectionStatus.RateLimited, msg, baseUrl);
                     SetStateIfCurrentGeneration(generation, rateState);
@@ -249,7 +250,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
                     return new KhTimerConnectResult(false, KhTimerConnectionStatus.RateLimited, msg, baseUrl);
                 }
 
-                string otherMsg = $"Risposta inattesa dal server (HTTP {(int)response.StatusCode})";
+                string otherMsg = LocalizationService.Instance.Format("KhTimer_Err_UnexpectedHttp", (int)response.StatusCode);
                 _logger.Warn("KhTimer", $"Login fallito su {baseUrl}: {otherMsg}");
                 var otherState = BuildStatusState(KhTimerConnectionStatus.Error, otherMsg, baseUrl);
                 SetStateIfCurrentGeneration(generation, otherState);
@@ -258,7 +259,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            const string timeoutMsg = "Server non raggiungibile (timeout connessione)";
+            string timeoutMsg = LocalizationService.Instance.Get("KhTimer_Err_Timeout");
             _logger.Warn("KhTimer", $"{timeoutMsg}: {baseUrl}");
             var timeoutState = BuildStatusState(KhTimerConnectionStatus.Error, timeoutMsg, baseUrl);
             SetStateIfCurrentGeneration(generation, timeoutState);
@@ -266,7 +267,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
         }
         catch (HttpRequestException ex)
         {
-            string netMsg = $"Server non raggiungibile ({ex.Message})";
+            string netMsg = LocalizationService.Instance.Format("KhTimer_Err_Unreachable", ex.Message);
             _logger.Warn("KhTimer", $"Errore HTTP KH Timer su {baseUrl}: {ex.Message}");
             var netState = BuildStatusState(KhTimerConnectionStatus.Error, netMsg, baseUrl);
             SetStateIfCurrentGeneration(generation, netState);
@@ -274,7 +275,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
         }
         catch (Exception ex)
         {
-            string exMsg = $"Errore connessione KH Timer: {ex.Message}";
+            string exMsg = LocalizationService.Instance.Format("KhTimer_Err_ConnectionError", ex.Message);
             _logger.Error("KhTimer", exMsg, ex);
             var exState = BuildStatusState(KhTimerConnectionStatus.Error, exMsg, baseUrl);
             SetStateIfCurrentGeneration(generation, exState);
@@ -292,7 +293,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
         {
             preservedUrl = _baseUrl;
             _currentProgram = KhTimerProgramSnapshot.Empty;
-            disconnected = BuildStatusState(KhTimerConnectionStatus.Disconnected, "Disconnesso", preservedUrl);
+            disconnected = BuildStatusState(KhTimerConnectionStatus.Disconnected, LocalizationService.Instance.Get("KhTimer_Status_DisconnectedDetail"), preservedUrl);
             _currentState = disconnected;
         }
 
@@ -502,7 +503,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
                     _currentState = _currentState with
                     {
                         ConnectionStatus = KhTimerConnectionStatus.Connected,
-                        StatusMessage = "Connesso",
+                        StatusMessage = LocalizationService.Instance.Get("KhTimer_Status_ConnectedDetail"),
                         LastSyncUtc = DateTime.UtcNow
                     };
                     if (recovered)
@@ -521,11 +522,12 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
 
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
+                string statusMsg = LocalizationService.Instance.Get("KhTimer_Err_SessionExpiredReenter");
                 HandleFatalAuthStop(
                     generation,
                     KhTimerConnectionStatus.AuthExpired,
-                    "Sessione scaduta — reinserisci il PIN",
-                    "KH Timer: sessione scaduta (HTTP 401). Polling fermato, reinserisci il PIN per riconnetterti.");
+                    statusMsg,
+                    $"KH Timer: {statusMsg}");
                 return false;
             }
 
@@ -533,19 +535,19 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
             {
                 int retrySec = ReadRetryAfterSeconds(response);
                 string msg = retrySec > 0
-                    ? $"Troppi tentativi, attendi {retrySec}s"
-                    : "Rate limit attivo sul server KH Timer";
+                    ? LocalizationService.Instance.Format("KhTimer_Err_RateLimitedSeconds", retrySec)
+                    : LocalizationService.Instance.Get("KhTimer_Err_RateLimitServer");
                 HandleFatalAuthStop(
                     generation,
                     KhTimerConnectionStatus.RateLimited,
                     msg,
-                    $"KH Timer: {msg} (HTTP 429). Polling fermato.");
+                    $"KH Timer: {msg}");
                 return false;
             }
 
             if (!response.IsSuccessStatusCode)
             {
-                HandleTransientPollFailure(generation, $"Errore server /api/state (HTTP {(int)response.StatusCode})");
+                HandleTransientPollFailure(generation, LocalizationService.Instance.Format("KhTimer_Err_ServerHttp", (int)response.StatusCode));
                 return false;
             }
 
@@ -554,7 +556,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
 
             if (!TryParseStateJson(json, baseUrl, out KhTimerState? parsed) || parsed is null)
             {
-                HandleTransientPollFailure(generation, "Risposta JSON /api/state non valida");
+                HandleTransientPollFailure(generation, LocalizationService.Instance.Get("KhTimer_Err_InvalidJson"));
                 return false;
             }
 
@@ -587,17 +589,17 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
         }
         catch (OperationCanceledException)
         {
-            HandleTransientPollFailure(generation, "Timeout rete KH Timer (2.5s)");
+            HandleTransientPollFailure(generation, LocalizationService.Instance.Get("KhTimer_Err_PollTimeout"));
             return false;
         }
         catch (HttpRequestException ex)
         {
-            HandleTransientPollFailure(generation, $"Rete KH Timer non raggiungibile ({ex.Message})");
+            HandleTransientPollFailure(generation, LocalizationService.Instance.Format("KhTimer_Err_PollNetwork", ex.Message));
             return false;
         }
         catch (Exception ex)
         {
-            HandleTransientPollFailure(generation, $"Errore lettura /api/state: {ex.Message}");
+            HandleTransientPollFailure(generation, LocalizationService.Instance.Format("KhTimer_Err_PollRead", ex.Message));
             return false;
         }
     }
@@ -654,11 +656,12 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
 
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
+                string statusMsg = LocalizationService.Instance.Get("KhTimer_Err_SessionExpiredReenter");
                 HandleFatalAuthStop(
                     generation,
                     KhTimerConnectionStatus.AuthExpired,
-                    "Sessione scaduta — reinserisci il PIN",
-                    "KH Timer: sessione scaduta durante sync /api/program (HTTP 401). Reinserisci il PIN.");
+                    statusMsg,
+                    $"KH Timer: {statusMsg}");
                 return;
             }
 
@@ -666,13 +669,13 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
             {
                 int retrySec = ReadRetryAfterSeconds(response);
                 string msg = retrySec > 0
-                    ? $"Troppi tentativi, attendi {retrySec}s"
-                    : "Rate limit attivo sul server KH Timer";
+                    ? LocalizationService.Instance.Format("KhTimer_Err_RateLimitedSeconds", retrySec)
+                    : LocalizationService.Instance.Get("KhTimer_Err_RateLimitServer");
                 HandleFatalAuthStop(
                     generation,
                     KhTimerConnectionStatus.RateLimited,
                     msg,
-                    $"KH Timer: {msg} (HTTP 429).");
+                    $"KH Timer: {msg}");
                 return;
             }
 
@@ -864,7 +867,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
                 _currentState = _currentState with
                 {
                     ConnectionStatus = KhTimerConnectionStatus.Error,
-                    StatusMessage = $"Connessione persa: {reason}"
+                    StatusMessage = LocalizationService.Instance.Format("KhTimer_Err_ConnectionLost", reason)
                 };
                 emitted = _currentState;
             }
@@ -1101,7 +1104,7 @@ public sealed class HttpKhTimerConnector : IKhTimerConnector
 
             state = new KhTimerState(
                 ConnectionStatus: KhTimerConnectionStatus.Connected,
-                StatusMessage: "Connesso",
+                StatusMessage: LocalizationService.Instance.Get("KhTimer_Status_ConnectedDetail"),
                 ServerUrl: serverUrl,
                 StateVersion: v,
                 ProgramVersion: progV,

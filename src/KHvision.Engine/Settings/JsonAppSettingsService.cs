@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using KHvision.Core.Interfaces;
+using KHvision.Core.Localization;
 using KHvision.Core.Models;
 
 namespace KHvision.Engine.Settings;
@@ -60,10 +61,11 @@ public sealed class JsonAppSettingsService : IAppSettingsService
                     return AppSettings.CreateDefault().Normalize();
                 }
 
+                loaded.UiLanguage = SupportedLanguages.Normalize(loaded.UiLanguage);
                 loaded.Normalize();
                 _logger.Info(
                     "Settings",
-                    $"Impostazioni caricate: {loaded.Video.CanvasPreset} @ {loaded.Video.TargetFps}Hz | Limiter={loaded.Audio.LimiterCeilingDb:0.0} dBFS");
+                    $"Impostazioni caricate: {loaded.Video.CanvasPreset} @ {loaded.Video.TargetFps}Hz | Limiter={loaded.Audio.LimiterCeilingDb:0.0} dBFS | Lang={loaded.UiLanguage}");
                 return loaded;
             }
             catch (Exception ex)
@@ -196,6 +198,7 @@ public sealed class JsonAppSettingsService : IAppSettingsService
 
     private void WriteNormalizedAtomic(AppSettings normalized)
     {
+        normalized.UiLanguage = SupportedLanguages.Normalize(normalized.UiLanguage);
         lock (_ioLock)
         {
             Directory.CreateDirectory(SettingsDirectoryPath);
@@ -209,7 +212,7 @@ public sealed class JsonAppSettingsService : IAppSettingsService
                 File.Move(tempPath, SettingsFilePath, overwrite: true);
                 _logger.Info(
                     "Settings",
-                    $"Impostazioni salvate: {normalized.Video.CanvasPreset} @ {normalized.Video.TargetFps}Hz | Limiter={normalized.Audio.LimiterCeilingDb:0.0} dBFS");
+                    $"Impostazioni salvate: {normalized.Video.CanvasPreset} @ {normalized.Video.TargetFps}Hz | Limiter={normalized.Audio.LimiterCeilingDb:0.0} dBFS | Lang={normalized.UiLanguage}");
             }
             catch (Exception ex)
             {

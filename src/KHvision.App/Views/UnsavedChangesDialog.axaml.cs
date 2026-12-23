@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using KHvision.Core.Localization;
 
 namespace KHvision.App.Views;
 
@@ -16,15 +17,17 @@ public enum UnsavedChangesChoice
 public partial class UnsavedChangesDialog : Window
 {
     public UnsavedChangesDialog()
-        : this("Senza titolo")
+        : this(LocalizationService.Instance.Get("Common_Untitled"))
     {
     }
 
     public UnsavedChangesDialog(string projectDisplayName)
     {
         InitializeComponent();
-        string safeName = string.IsNullOrWhiteSpace(projectDisplayName) ? "Senza titolo" : projectDisplayName;
-        PromptTitleText.Text = $"Il progetto '{safeName}' contiene modifiche non salvate.";
+        string safeName = string.IsNullOrWhiteSpace(projectDisplayName)
+            ? LocalizationService.Instance.Get("Common_Untitled")
+            : projectDisplayName;
+        PromptTitleText.Text = LocalizationService.Instance.Format("Unsaved_PromptTitle", safeName);
     }
 
     private void OnSaveClick(object? sender, RoutedEventArgs e) => Close(UnsavedChangesChoice.Save);
