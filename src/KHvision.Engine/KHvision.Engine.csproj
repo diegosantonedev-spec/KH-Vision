@@ -27,6 +27,27 @@
 
   <ItemGroup>
     <ProjectReference Include="..\KHvision.Core\KHvision.Core.csproj" />
+    <ProjectReference Include="..\KHvision.CaptionsWorker\KHvision.CaptionsWorker.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false"
+                      SkipGetTargetFrameworkProperties="true"
+                      GlobalPropertiesToRemove="TargetFramework;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
+
+  <Target Name="IncludeCaptionsWorkerOutput"
+          BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems"
+          DependsOnTargets="ResolveProjectReferences">
+    <PropertyGroup>
+      <_CaptionsWorkerOutDir>$(MSBuildThisFileDirectory)..\KHvision.CaptionsWorker\bin\$(Configuration)\net10.0\</_CaptionsWorkerOutDir>
+    </PropertyGroup>
+    <ItemGroup Condition="Exists('$(_CaptionsWorkerOutDir)')">
+      <_CaptionsWorkerFiles Include="$(_CaptionsWorkerOutDir)**\*"
+                            Exclude="$(_CaptionsWorkerOutDir)**\*.pdb;$(_CaptionsWorkerOutDir)kernels\**\*;$(_CaptionsWorkerOutDir)ggml-common.h;$(_CaptionsWorkerOutDir)ggml-metal-impl.h;$(_CaptionsWorkerOutDir)runtimes\linux*\**\*;$(_CaptionsWorkerOutDir)runtimes\macos*\**\*;$(_CaptionsWorkerOutDir)runtimes\win-arm64\**\*;$(_CaptionsWorkerOutDir)runtimes\win-x86\**\*" />
+      <ContentWithTargetPath Include="@(_CaptionsWorkerFiles)">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <TargetPath>captions-worker\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
 
 </Project>

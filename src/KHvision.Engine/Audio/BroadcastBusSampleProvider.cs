@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
 using KHvision.Core.Models;
+using KHvision.Engine.Captions;
 using NAudio.Wave;
 
 namespace KHvision.Engine.Audio;
@@ -36,6 +37,7 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
     private AudioSwitcherSyncState _switcherState;
     private string? _lockedSourceId;
     private FFmpegAudioOnlySource[] _bgmTracksSnapshot = [];
+    private SpscAudioRingBuffer? _captionAudioTap;
 
     // Stato DSP continuo del thread audio (solo dal callback Read())
     private float _currentBusGain = AudioGainCurve.NormalizedToLinearGain(0.75);
@@ -97,6 +99,14 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
     public void SetBgmTracksSnapshot(FFmpegAudioOnlySource[] snapshot)
     {
         Volatile.Write(ref _bgmTracksSnapshot, snapshot);
+    }
+
+    /// <summary>
+    /// Collega o scollega il tap audio lock-free Pre-BGM per Offline Live Captions.
+    /// </summary>
+    public void AttachCaptionAudioTap(SpscAudioRingBuffer? ringBuffer)
+    {
+        Volatile.Write(ref _captionAudioTap, ringBuffer);
     }
 
     public void SetBgmFollowsFtb(bool enabled)
@@ -340,6 +350,13 @@ internal sealed class BroadcastBusSampleProvider : ISampleProvider
             int outIdx = offset + sIdx;
             buffer[outIdx] = left * totalGain;
             buffer[outIdx + 1] = right * totalGain;
+        }
+
+        // Tap audio lock-free Pre-BGM per Offline Live Captions (PGM già miscelato, PRIMA di sommare BGM)
+        SpscAudioRingBuffer? captionTap = Volatile.Read(ref _captionAudioTap);
+        if (captionTap is not null)
+        {
+            captionTap.Write(buffer.AsSpan(offset, count));
         }
 
         // Bus Dedicato BGM / Audio Player: sommato PRIMA del MasterSafetyLimiter e PRIMA del VU Meter

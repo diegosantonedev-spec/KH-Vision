@@ -105,8 +105,8 @@ public static class CaptionModelCatalog
         DisplayName: "Whisper Small (q5_1)",
         FileName: "ggml-small-q5_1.bin",
         ApproximateSizeMb: 190,
-        // SHA-256 to be pinned from live HuggingFace LFS pointer in Step 8B model downloader.
-        Sha256: string.Empty,
+        // Verified from official HuggingFace LFS pointer (ggerganov/whisper.cpp -> ggml-small-q5_1.bin, 190,085,487 bytes).
+        Sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
         DownloadUrl: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
         IsMultilingual: true,
         RecommendedProfile: "High Accuracy Multilingual");

@@ -1,0 +1,1053 @@
+using System.Collections.Concurrent;
+using System.Threading.Channels;
+using KHvision.Core.Captions;
+using KHvision.Core.Cues;
+using KHvision.Core.Interfaces;
+
+namespace KHvision.Engine.Captions;
+
+/// <summary>
+/// Orchestratore crash-proof della pipeline Offline Live Captions:
+/// - Verifica presenza modello GGML via CaptionModelManager (stato ModelMissing se assente)
+/// - Collega tap audio lock-free (ProgramPreBgm o DedicatedInputDevice) -> PcmResampler16k -> VoiceActivityChunker -> ISpeechTranscriber
+/// - Instrada i segmenti (con opzionale IOfflineTranslator) verso CaptionStabilizer -> DisplayStateChanged + fan-out isolato su ICaptionBroadcastSink
+/// - Ticker periodico (250 ms) su TimeProvider per auto-clear dopo silenzio
+/// - Auto-restart silenzioso con backoff progressivo (1s, 3s, 6s, max 3 tentativi; reset dopo 60s stabili)
+///   con pulizia immediata del testo visibile durante Restarting, senza mai degradare D3D11 o WASAPI.
+/// </summary>
+public sealed class CaptionPipelineService : ICaptionPipeline
+{
+    private static readonly TimeSpan[] DefaultRestartBackoffDelays =
+    [
+        TimeSpan.FromSeconds(1),
+        TimeSpan.FromSeconds(3),
+        TimeSpan.FromSeconds(6)
+    ];
+
+    private static readonly TimeSpan DefaultStableRunResetWindow = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan AudioPumpInterval = TimeSpan.FromMilliseconds(20);
+    private static readonly TimeSpan ExpirationTickInterval = TimeSpan.FromMilliseconds(250);
+
+    private readonly CaptionModelManager _modelManager;
+    private readonly Func<ISpeechTranscriber> _transcriberFactory;
+    private readonly ICaptionAudioTapSource? _programAudioTapSource;
+    private readonly Func<string?, SpscAudioRingBuffer, ICaptionAudioCapture> _dedicatedCaptureFactory;
+    private readonly IOfflineTranslator? _offlineTranslator;
+    private readonly IAppLogger _logger;
+    private readonly TimeProvider _timeProvider;
+    private readonly VoiceActivityChunkerOptions _vadOptions;
+    private readonly TimeSpan[] _restartBackoffDelays;
+    private readonly TimeSpan _stableRunResetWindow;
+
+    private readonly CaptionStabilizer _stabilizer;
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+    private readonly object _configLock = new();
+    private readonly ConcurrentDictionary<long, ICaptionBroadcastSink> _broadcastSinks = new();
+    private long _nextSinkId;
+
+    private CaptionsSettings _baseSettings = new();
+    private ProjectCaptionsOverrides? _projectOverrides;
+    private CaptionsSettings _effectiveSettings = new();
+    private IReadOnlyList<string>? _effectiveGlossaryHints;
+
+    private ISpeechTranscriber? _activeTranscriber;
+    private SpscAudioRingBuffer? _ringBuffer;
+    private ICaptionAudioCapture? _dedicatedCapture;
+    private bool _programTapAttached;
+
+    private CancellationTokenSource? _runCts;
+    private Task? _audioPumpTask;
+    private Task? _expirationTickerTask;
+    private Task? _translationWorkerTask;
+    private Channel<CaptionSegment>? _translationChannel;
+    private Task? _restartSupervisorTask;
+
+    private int _restartInProgress;
+    private int _consecutiveRestartAttempts;
+    private DateTimeOffset? _lastHealthyStartUtc;
+    private int _suppressDisplayEventForwarding;
+    private volatile bool _isRunning;
+    private volatile bool _disposed;
+
+    public CaptionPipelineService(
+        CaptionModelManager modelManager,
+        Func<ISpeechTranscriber>? transcriberFactory = null,
+        ICaptionAudioTapSource? programAudioTapSource = null,
+        Func<string?, SpscAudioRingBuffer, ICaptionAudioCapture>? dedicatedCaptureFactory = null,
+        IOfflineTranslator? offlineTranslator = null,
+        IAppLogger? logger = null,
+        TimeProvider? timeProvider = null,
+        VoiceActivityChunkerOptions? vadOptions = null,
+        TimeSpan[]? restartBackoffDelays = null,
+        TimeSpan? stableRunResetWindow = null)
+    {
+        _modelManager = modelManager ?? throw new ArgumentNullException(nameof(modelManager));
+        _logger = logger ?? NullAppLogger.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _programAudioTapSource = programAudioTapSource;
+        _offlineTranslator = offlineTranslator;
+        _vadOptions = vadOptions ?? new VoiceActivityChunkerOptions();
+        _restartBackoffDelays = restartBackoffDelays is { Length: > 0 }
+            ? (TimeSpan[])restartBackoffDelays.Clone()
+            : DefaultRestartBackoffDelays;
+        _stableRunResetWindow = stableRunResetWindow ?? DefaultStableRunResetWindow;
+
+        _transcriberFactory = transcriberFactory
+            ?? (() => new NamedPipeSpeechTranscriber(_modelManager, _logger, _timeProvider));
+        _dedicatedCaptureFactory = dedicatedCaptureFactory
+            ?? ((deviceId, rb) => new WasapiDedicatedCaptionCapture(deviceId, rb, _logger));
+
+        _stabilizer = new CaptionStabilizer(_effectiveSettings, _timeProvider);
+        _stabilizer.DisplayStateChanged += OnStabilizerDisplayStateChanged;
+        _stabilizer.BroadcastEventEmitted += OnStabilizerBroadcastEventEmitted;
+    }
+
+    public CaptionDisplayState CurrentState => _stabilizer.CurrentState;
+
+    public CaptionsSettings EffectiveSettings
+    {
+        get
+        {
+            lock (_configLock)
+            {
+                return _effectiveSettings.Clone();
+            }
+        }
+    }
+
+    public int ConsecutiveRestartAttempts => Volatile.Read(ref _consecutiveRestartAttempts);
+    public long DroppedAudioSamples => Volatile.Read(ref _ringBuffer)?.DroppedSamples ?? 0;
+
+    public event EventHandler<CaptionDisplayState>? DisplayStateChanged;
+
+    public async Task StartAsync(
+        CaptionsSettings settings,
+        ProjectCaptionsOverrides? projectOverrides = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            await StopInternalAsync(setDisabledStatus: false).ConfigureAwait(false);
+
+            CaptionsSettings effective;
+            IReadOnlyList<string>? glossary;
+            lock (_configLock)
+            {
+                _baseSettings = settings.Clone().Normalize();
+                _projectOverrides = CloneOverrides(projectOverrides);
+                (effective, glossary) = ComputeEffectiveConfigurationLocked();
+                _effectiveSettings = effective;
+                _effectiveGlossaryHints = glossary;
+            }
+
+            _stabilizer.UpdateSettings(effective);
+
+            // Verifica modello GGML locale prima di avviare tap audio o worker
+            if (!_modelManager.IsModelInstalled(effective.SelectedModelId))
+            {
+                string missingMsg = $"Caption model '{effective.SelectedModelId}' is not installed.";
+                _logger.Warn("Captions", missingMsg);
+                _stabilizer.SetPipelineStatus(CaptionPipelineStatus.ModelMissing, missingMsg);
+                return;
+            }
+
+            _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Starting, lastError: null);
+            Volatile.Write(ref _consecutiveRestartAttempts, 0);
+            Interlocked.Exchange(ref _restartInProgress, 0);
+
+            var runCts = new CancellationTokenSource();
+            _runCts = runCts;
+
+            // 1. Configura sorgente audio (ProgramPreBgm oppure DedicatedInputDevice)
+            (SpscAudioRingBuffer ringBuffer, int srcRate, int srcChannels) = StartAudioSourceLocked(effective);
+            Volatile.Write(ref _ringBuffer, ringBuffer);
+
+            // 2. Avvia trascrittore isolato
+            ISpeechTranscriber transcriber = _transcriberFactory();
+            try
+            {
+                AttachTranscriberEvents(transcriber);
+                _activeTranscriber = transcriber;
+                await transcriber.StartAsync(effective, glossary, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                DetachTranscriberEvents(transcriber);
+                _activeTranscriber = null;
+                await DisposeTranscriberQuietlyAsync(transcriber).ConfigureAwait(false);
+                StopAudioSourceLocked();
+                runCts.Cancel();
+                runCts.Dispose();
+                _runCts = null;
+
+                string err = $"Failed to start speech transcriber: {ex.Message}";
+                _logger.Error("Captions", err, ex);
+                _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Faulted, err);
+                return;
+            }
+
+            // 3. Avvia loop asincroni (traduzione opzionale, pump audio -> resampler -> VAD, ticker auto-clear)
+            CancellationToken runCt = runCts.Token;
+            _translationChannel = Channel.CreateUnbounded<CaptionSegment>(new UnboundedChannelOptions
+            {
+                SingleReader = true,
+                SingleWriter = false
+            });
+            _translationWorkerTask = Task.Run(() => TranslationWorkerLoopAsync(_translationChannel.Reader, runCt), CancellationToken.None);
+            _audioPumpTask = Task.Run(() => AudioPumpLoopAsync(ringBuffer, srcRate, srcChannels, runCt), CancellationToken.None);
+            _expirationTickerTask = Task.Run(() => ExpirationTickerLoopAsync(runCt), CancellationToken.None);
+
+            _lastHealthyStartUtc = _timeProvider.GetUtcNow();
+            _isRunning = true;
+            _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running, lastError: null);
+            _logger.Info(
+                "Captions",
+                $"Caption pipeline started (model={effective.SelectedModelId}, lang={effective.SourceLanguage}, translate={effective.TranslateToEnglish}, audio={effective.AudioSourceMode}).");
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
+
+    public async Task StopAsync(CancellationToken ct = default)
+    {
+        await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await StopInternalAsync(setDisabledStatus: true).ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
+
+    public void SetOnAir(bool onAir)
+    {
+        _stabilizer.SetOnAir(onAir);
+    }
+
+    public void TriggerPanicClear()
+    {
+        _stabilizer.TriggerPanicClear();
+    }
+
+    public void ResumeFromPanic()
+    {
+        _stabilizer.ResumeFromPanic();
+    }
+
+    public void ApplyCueAction(CueCaptionsAction action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        var normalized = new CueCaptionsAction
+        {
+            Mode = action.Mode,
+            SourceLanguageOverride = action.SourceLanguageOverride,
+            TranslateToEnglishOverride = action.TranslateToEnglishOverride
+        }.Normalize();
+
+        switch (normalized.Mode)
+        {
+            case CueCaptionsMode.OnAir:
+                if (_stabilizer.CurrentState.IsPanicMuted)
+                {
+                    _stabilizer.ResumeFromPanic();
+                }
+
+                _stabilizer.SetOnAir(true);
+                break;
+
+            case CueCaptionsMode.OffAir:
+                _stabilizer.SetOnAir(false);
+                break;
+
+            case CueCaptionsMode.PanicClear:
+                _stabilizer.TriggerPanicClear();
+                break;
+        }
+
+        // Gestione non bloccante di eventuali override lingua / traduzione
+        bool needsTranscriberReload = false;
+        CaptionsSettings updatedEffective;
+        IReadOnlyList<string>? glossary;
+
+        lock (_configLock)
+        {
+            string prevLang = _effectiveSettings.SourceLanguage;
+            bool prevTranslate = _effectiveSettings.TranslateToEnglish;
+
+            if (normalized.SourceLanguageOverride is not null || normalized.TranslateToEnglishOverride.HasValue)
+            {
+                _projectOverrides ??= new ProjectCaptionsOverrides();
+                if (normalized.SourceLanguageOverride is not null)
+                {
+                    _projectOverrides.SourceLanguage = normalized.SourceLanguageOverride;
+                }
+
+                if (normalized.TranslateToEnglishOverride.HasValue)
+                {
+                    _projectOverrides.TranslateToEnglish = normalized.TranslateToEnglishOverride.Value;
+                }
+            }
+
+            (updatedEffective, glossary) = ComputeEffectiveConfigurationLocked();
+            _effectiveSettings = updatedEffective;
+            _effectiveGlossaryHints = glossary;
+
+            needsTranscriberReload = _isRunning &&
+                (!string.Equals(prevLang, updatedEffective.SourceLanguage, StringComparison.Ordinal) ||
+                 prevTranslate != updatedEffective.TranslateToEnglish);
+        }
+
+        _stabilizer.UpdateSettings(updatedEffective);
+
+        if (needsTranscriberReload && !_disposed)
+        {
+            _ = Task.Run(() => ReloadTranscriberAsync(updatedEffective, glossary));
+        }
+    }
+
+    public IDisposable RegisterBroadcastSink(ICaptionBroadcastSink sink)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+
+        long id = Interlocked.Increment(ref _nextSinkId);
+        _broadcastSinks[id] = sink;
+        return new SinkRegistration(this, id);
+    }
+
+    private (SpscAudioRingBuffer RingBuffer, int SampleRate, int Channels) StartAudioSourceLocked(CaptionsSettings effective)
+    {
+        if (effective.AudioSourceMode == CaptionAudioSourceMode.ProgramPreBgm)
+        {
+            int rate = _programAudioTapSource?.ProgramSampleRate ?? 48000;
+            int channels = _programAudioTapSource?.ProgramChannels ?? 2;
+            var ringBuffer = new SpscAudioRingBuffer(SpscAudioRingBuffer.DefaultCapacitySamples, rate, channels);
+
+            if (_programAudioTapSource is not null)
+            {
+                _programAudioTapSource.AttachCaptionAudioTap(ringBuffer);
+                _programTapAttached = true;
+            }
+            else
+            {
+                _logger.Warn("Captions", "ProgramPreBgm audio mode selected without an attached ICaptionAudioTapSource.");
+            }
+
+            return (ringBuffer, rate, channels);
+        }
+
+        var dedicatedBuffer = new SpscAudioRingBuffer(SpscAudioRingBuffer.DefaultCapacitySamples, 48000, 1);
+        ICaptionAudioCapture capture = _dedicatedCaptureFactory(effective.DedicatedInputDeviceId, dedicatedBuffer);
+        capture.DeviceFaulted += OnDedicatedCaptureFaulted;
+        _dedicatedCapture = capture;
+
+        bool started = capture.Start();
+        if (!started)
+        {
+            _logger.Warn("Captions", "Dedicated capture did not start immediately; pipeline remains alive waiting for audio.");
+        }
+
+        return (dedicatedBuffer, Math.Max(8000, capture.SourceSampleRate), Math.Max(1, capture.SourceChannels));
+    }
+
+    private void StopAudioSourceLocked()
+    {
+        if (_programTapAttached && _programAudioTapSource is not null)
+        {
+            _programAudioTapSource.AttachCaptionAudioTap(null);
+            _programTapAttached = false;
+        }
+
+        if (_dedicatedCapture is not null)
+        {
+            ICaptionAudioCapture cap = _dedicatedCapture;
+            _dedicatedCapture = null;
+            cap.DeviceFaulted -= OnDedicatedCaptureFaulted;
+            try
+            {
+                cap.Stop();
+            }
+            catch
+            {
+                // Ignora
+            }
+
+            try
+            {
+                cap.Dispose();
+            }
+            catch
+            {
+                // Ignora
+            }
+        }
+
+        Volatile.Write(ref _ringBuffer, null);
+    }
+
+    private void OnDedicatedCaptureFaulted(string message)
+    {
+        _logger.Warn("Captions", message);
+    }
+
+    private async Task AudioPumpLoopAsync(
+        SpscAudioRingBuffer ringBuffer,
+        int sourceSampleRate,
+        int sourceChannels,
+        CancellationToken ct)
+    {
+        var resampler = new PcmResampler16k(sourceSampleRate, sourceChannels);
+        var vad = new VoiceActivityChunker(_vadOptions);
+        float[] rawScratch = new float[8192];
+        float[] resampledScratch = new float[resampler.GetMaxOutputSamples(rawScratch.Length)];
+        var emittedChunks = new List<VadAudioChunk>(4);
+
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                int read = ringBuffer.Read(rawScratch);
+                if (read > 0)
+                {
+                    int outCount = resampler.Resample(rawScratch.AsSpan(0, read), resampledScratch);
+                    if (outCount > 0)
+                    {
+                        emittedChunks.Clear();
+                        vad.Process(resampledScratch.AsSpan(0, outCount), emittedChunks);
+
+                        for (int i = 0; i < emittedChunks.Count; i++)
+                        {
+                            await ForwardChunkToTranscriberAsync(emittedChunks[i], ct).ConfigureAwait(false);
+                        }
+                    }
+
+                    // Se il buffer ha ancora campioni accumulati, continua a drenare subito senza sleep
+                    if (ringBuffer.AvailableToRead >= rawScratch.Length / 2)
+                    {
+                        continue;
+                    }
+                }
+
+                await Task.Delay(AudioPumpInterval, _timeProvider, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Chiusura normale
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"Audio pump loop error: {ex.Message}");
+        }
+    }
+
+    private async ValueTask ForwardChunkToTranscriberAsync(VadAudioChunk chunk, CancellationToken ct)
+    {
+        ISpeechTranscriber? transcriber = Volatile.Read(ref _activeTranscriber);
+        if (transcriber is null || transcriber.Status != CaptionPipelineStatus.Running)
+        {
+            return;
+        }
+
+        try
+        {
+            if (transcriber is ISegmentedSpeechTranscriber segmented)
+            {
+                await segmented.PushAudioChunkAsync(chunk.Samples16kMono, chunk.IsFinal, chunk.SequenceId, ct)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await transcriber.PushAudio16kMonoAsync(chunk.Samples16kMono, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"Error pushing audio chunk to transcriber: {ex.Message}");
+            TriggerSilentAutoRestart($"Transcriber push failure: {ex.Message}");
+        }
+    }
+
+    private async Task ExpirationTickerLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(ExpirationTickInterval, _timeProvider, ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                _stabilizer.CheckExpiration();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Chiusura normale
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"Expiration ticker error: {ex.Message}");
+        }
+    }
+
+    private void OnTranscriberSegmentReceived(object? sender, CaptionSegment segment)
+    {
+        if (_disposed || !_isRunning || !ReferenceEquals(sender, Volatile.Read(ref _activeTranscriber)))
+        {
+            return;
+        }
+
+        bool useExternalTranslator = _offlineTranslator is { IsAvailable: true } &&
+                                     string.IsNullOrWhiteSpace(segment.TranslatedText) &&
+                                     EffectiveSettings.TranslateToEnglish;
+
+        if (!useExternalTranslator)
+        {
+            _stabilizer.ProcessSegment(segment);
+            return;
+        }
+
+        Channel<CaptionSegment>? channel = Volatile.Read(ref _translationChannel);
+        if (channel is null || !channel.Writer.TryWrite(segment))
+        {
+            _stabilizer.ProcessSegment(segment);
+        }
+    }
+
+    private async Task TranslationWorkerLoopAsync(ChannelReader<CaptionSegment> reader, CancellationToken ct)
+    {
+        try
+        {
+            while (await reader.WaitToReadAsync(ct).ConfigureAwait(false))
+            {
+                while (reader.TryRead(out CaptionSegment? segment))
+                {
+                    CaptionSegment processed = segment;
+                    if (_offlineTranslator is { IsAvailable: true } &&
+                        string.IsNullOrWhiteSpace(segment.TranslatedText))
+                    {
+                        try
+                        {
+                            string srcLang = segment.DetectedLanguage ?? EffectiveSettings.SourceLanguage;
+                            string? translated = await _offlineTranslator
+                                .TranslateAsync(segment.Text, srcLang, "en", ct)
+                                .ConfigureAwait(false);
+
+                            if (!string.IsNullOrWhiteSpace(translated))
+                            {
+                                processed = segment with { TranslatedText = translated };
+                            }
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            throw;
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.Warn("Captions", $"Offline translator error ({_offlineTranslator.ProviderName}): {ex.Message}");
+                        }
+                    }
+
+                    _stabilizer.ProcessSegment(processed);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Chiusura normale
+        }
+    }
+
+    private void OnTranscriberStatusChanged(object? sender, CaptionPipelineStatus status)
+    {
+        if (_disposed || !_isRunning || !ReferenceEquals(sender, Volatile.Read(ref _activeTranscriber)))
+        {
+            return;
+        }
+
+        if (status == CaptionPipelineStatus.Faulted)
+        {
+            string reason = (sender as NamedPipeSpeechTranscriber)?.LastError ?? "Caption transcriber faulted unexpectedly.";
+            TriggerSilentAutoRestart(reason);
+        }
+    }
+
+    private void TriggerSilentAutoRestart(string reason)
+    {
+        if (_disposed || !_isRunning)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _restartInProgress, 1, 0) != 0)
+        {
+            return;
+        }
+
+        CancellationTokenSource? runCts = _runCts;
+        if (runCts is null || runCts.IsCancellationRequested)
+        {
+            Interlocked.Exchange(ref _restartInProgress, 0);
+            return;
+        }
+
+        // Pulisce subito il testo visibile sullo schermo (emettendo IsCleared ai sink) e passa in Restarting
+        ClearVisibleTextAndSetRestarting(reason);
+
+        _restartSupervisorTask = Task.Run(() => RunRestartSupervisorAsync(reason, runCts.Token), CancellationToken.None);
+    }
+
+    private void ClearVisibleTextAndSetRestarting(string reason)
+    {
+        CaptionDisplayState snapshot = _stabilizer.CurrentState;
+        if (!snapshot.IsPanicMuted && snapshot.HasVisibleText)
+        {
+            Interlocked.Increment(ref _suppressDisplayEventForwarding);
+            try
+            {
+                _stabilizer.TriggerPanicClear();
+                _stabilizer.ResumeFromPanic();
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _suppressDisplayEventForwarding);
+            }
+        }
+
+        _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Restarting, reason);
+    }
+
+    private async Task RunRestartSupervisorAsync(string initialReason, CancellationToken runCt)
+    {
+        string lastError = initialReason;
+
+        try
+        {
+            // Reset contatore tentativi se il worker era rimasto stabile per >= 60s
+            DateTimeOffset? lastStart = _lastHealthyStartUtc;
+            if (lastStart.HasValue && (_timeProvider.GetUtcNow() - lastStart.Value) >= _stableRunResetWindow)
+            {
+                Volatile.Write(ref _consecutiveRestartAttempts, 0);
+            }
+
+            while (!runCt.IsCancellationRequested && !_disposed && _isRunning)
+            {
+                int attempt = Interlocked.Increment(ref _consecutiveRestartAttempts);
+                if (attempt > _restartBackoffDelays.Length)
+                {
+                    string finalError =
+                        $"Caption worker exceeded maximum restart attempts ({_restartBackoffDelays.Length}): {lastError}";
+                    _logger.Error("Captions", finalError);
+
+                    await _lifecycleGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                    try
+                    {
+                        await StopInternalAsync(setDisabledStatus: false).ConfigureAwait(false);
+                        _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Faulted, finalError);
+                    }
+                    finally
+                    {
+                        _lifecycleGate.Release();
+                    }
+
+                    return;
+                }
+
+                TimeSpan backoff = _restartBackoffDelays[attempt - 1];
+                _logger.Warn(
+                    "Captions",
+                    $"Restarting caption worker (attempt {attempt}/{_restartBackoffDelays.Length}) in {backoff.TotalSeconds:0.0}s: {lastError}");
+
+                await Task.Delay(backoff, _timeProvider, runCt).ConfigureAwait(false);
+
+                await _lifecycleGate.WaitAsync(runCt).ConfigureAwait(false);
+                try
+                {
+                    if (!_isRunning || runCt.IsCancellationRequested || _disposed)
+                    {
+                        return;
+                    }
+
+                    ISpeechTranscriber? oldTranscriber = _activeTranscriber;
+                    _activeTranscriber = null;
+                    if (oldTranscriber is not null)
+                    {
+                        DetachTranscriberEvents(oldTranscriber);
+                        await DisposeTranscriberQuietlyAsync(oldTranscriber).ConfigureAwait(false);
+                    }
+
+                    CaptionsSettings effective;
+                    IReadOnlyList<string>? glossary;
+                    lock (_configLock)
+                    {
+                        effective = _effectiveSettings.Clone();
+                        glossary = _effectiveGlossaryHints;
+                    }
+
+                    if (!_modelManager.IsModelInstalled(effective.SelectedModelId))
+                    {
+                        await StopInternalAsync(setDisabledStatus: false).ConfigureAwait(false);
+                        _stabilizer.SetPipelineStatus(
+                            CaptionPipelineStatus.ModelMissing,
+                            $"Caption model '{effective.SelectedModelId}' is no longer available.");
+                        return;
+                    }
+
+                    ISpeechTranscriber nextTranscriber = _transcriberFactory();
+                    try
+                    {
+                        AttachTranscriberEvents(nextTranscriber);
+                        _activeTranscriber = nextTranscriber;
+                        await nextTranscriber.StartAsync(effective, glossary, runCt).ConfigureAwait(false);
+
+                        _lastHealthyStartUtc = _timeProvider.GetUtcNow();
+                        _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running, lastError: null);
+                        _logger.Info("Captions", $"Caption worker recovered successfully on attempt {attempt}.");
+                        return;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        DetachTranscriberEvents(nextTranscriber);
+                        _activeTranscriber = null;
+                        await DisposeTranscriberQuietlyAsync(nextTranscriber).ConfigureAwait(false);
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        DetachTranscriberEvents(nextTranscriber);
+                        _activeTranscriber = null;
+                        await DisposeTranscriberQuietlyAsync(nextTranscriber).ConfigureAwait(false);
+                        lastError = ex.Message;
+                        _logger.Warn("Captions", $"Caption worker restart attempt {attempt} failed: {lastError}");
+                        _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Restarting, lastError);
+                    }
+                }
+                finally
+                {
+                    _lifecycleGate.Release();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stop manuale durante backoff
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _restartInProgress, 0);
+        }
+    }
+
+    private async Task ReloadTranscriberAsync(CaptionsSettings effective, IReadOnlyList<string>? glossary)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!_isRunning || _disposed)
+            {
+                return;
+            }
+
+            ISpeechTranscriber? oldTranscriber = _activeTranscriber;
+            _activeTranscriber = null;
+            if (oldTranscriber is not null)
+            {
+                DetachTranscriberEvents(oldTranscriber);
+                await DisposeTranscriberQuietlyAsync(oldTranscriber).ConfigureAwait(false);
+            }
+
+            CancellationToken runCt = _runCts?.Token ?? CancellationToken.None;
+            ISpeechTranscriber nextTranscriber = _transcriberFactory();
+            try
+            {
+                AttachTranscriberEvents(nextTranscriber);
+                _activeTranscriber = nextTranscriber;
+                await nextTranscriber.StartAsync(effective, glossary, runCt).ConfigureAwait(false);
+                _lastHealthyStartUtc = _timeProvider.GetUtcNow();
+                _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running, lastError: null);
+            }
+            catch (Exception ex)
+            {
+                DetachTranscriberEvents(nextTranscriber);
+                _activeTranscriber = null;
+                await DisposeTranscriberQuietlyAsync(nextTranscriber).ConfigureAwait(false);
+                _logger.Warn("Captions", $"Failed reloading transcriber for cue override: {ex.Message}");
+                TriggerSilentAutoRestart($"Reload failure: {ex.Message}");
+            }
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
+
+    private async Task StopInternalAsync(bool setDisabledStatus)
+    {
+        _isRunning = false;
+
+        CancellationTokenSource? runCts = _runCts;
+        _runCts = null;
+
+        if (runCts is not null)
+        {
+            try
+            {
+                runCts.Cancel();
+            }
+            catch
+            {
+                // Ignora
+            }
+        }
+
+        Channel<CaptionSegment>? transChannel = Interlocked.Exchange(ref _translationChannel, null);
+        transChannel?.Writer.TryComplete();
+
+        StopAudioSourceLocked();
+
+        ISpeechTranscriber? transcriber = _activeTranscriber;
+        _activeTranscriber = null;
+        if (transcriber is not null)
+        {
+            DetachTranscriberEvents(transcriber);
+            await DisposeTranscriberQuietlyAsync(transcriber).ConfigureAwait(false);
+        }
+
+        await AwaitQuietlyAsync(_audioPumpTask, 1000).ConfigureAwait(false);
+        await AwaitQuietlyAsync(_expirationTickerTask, 1000).ConfigureAwait(false);
+        await AwaitQuietlyAsync(_translationWorkerTask, 1000).ConfigureAwait(false);
+
+        _audioPumpTask = null;
+        _expirationTickerTask = null;
+        _translationWorkerTask = null;
+
+        runCts?.Dispose();
+
+        if (setDisabledStatus)
+        {
+            _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Disabled, lastError: null);
+        }
+    }
+
+    private void OnStabilizerDisplayStateChanged(object? sender, CaptionDisplayState state)
+    {
+        if (Volatile.Read(ref _suppressDisplayEventForwarding) > 0)
+        {
+            return;
+        }
+
+        try
+        {
+            DisplayStateChanged?.Invoke(this, state);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"Error in DisplayStateChanged listener: {ex.Message}");
+        }
+    }
+
+    private void OnStabilizerBroadcastEventEmitted(object? sender, CaptionBroadcastEvent evt)
+    {
+        if (_broadcastSinks.IsEmpty)
+        {
+            return;
+        }
+
+        foreach (KeyValuePair<long, ICaptionBroadcastSink> entry in _broadcastSinks)
+        {
+            ICaptionBroadcastSink sink = entry.Value;
+            DispatchToSinkIsolated(sink, evt);
+        }
+    }
+
+    private void DispatchToSinkIsolated(ICaptionBroadcastSink sink, CaptionBroadcastEvent evt)
+    {
+        try
+        {
+            ValueTask task = sink.PublishAsync(evt, CancellationToken.None);
+            if (!task.IsCompletedSuccessfully)
+            {
+                _ = ObserveSinkTaskAsync(task, sink.SinkName);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"Broadcast sink '{sink.SinkName}' failed synchronously: {ex.Message}");
+        }
+    }
+
+    private async Task ObserveSinkTaskAsync(ValueTask task, string sinkName)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"Broadcast sink '{sinkName}' failed asynchronously: {ex.Message}");
+        }
+    }
+
+    private (CaptionsSettings Effective, IReadOnlyList<string>? GlossaryHints) ComputeEffectiveConfigurationLocked()
+    {
+        CaptionsSettings effective = _baseSettings.Clone().Normalize();
+        IReadOnlyList<string>? glossary = null;
+
+        if (_projectOverrides is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(_projectOverrides.SourceLanguage))
+            {
+                effective.SourceLanguage = _projectOverrides.SourceLanguage;
+            }
+
+            if (_projectOverrides.TranslateToEnglish.HasValue)
+            {
+                effective.TranslateToEnglish = _projectOverrides.TranslateToEnglish.Value;
+            }
+
+            if (_projectOverrides.PositionPreset.HasValue)
+            {
+                effective.PositionPreset = _projectOverrides.PositionPreset.Value;
+            }
+
+            if (_projectOverrides.CustomGlossary is { Count: > 0 })
+            {
+                glossary = _projectOverrides.CustomGlossary.ToArray();
+            }
+        }
+
+        effective.Normalize();
+        return (effective, glossary);
+    }
+
+    private static ProjectCaptionsOverrides? CloneOverrides(ProjectCaptionsOverrides? source)
+    {
+        if (source is null)
+        {
+            return null;
+        }
+
+        return new ProjectCaptionsOverrides
+        {
+            SourceLanguage = source.SourceLanguage,
+            TranslateToEnglish = source.TranslateToEnglish,
+            PositionPreset = source.PositionPreset,
+            CustomGlossary = source.CustomGlossary is null ? null : new List<string>(source.CustomGlossary)
+        }.Normalize();
+    }
+
+    private void AttachTranscriberEvents(ISpeechTranscriber transcriber)
+    {
+        transcriber.SegmentReceived += OnTranscriberSegmentReceived;
+        transcriber.StatusChanged += OnTranscriberStatusChanged;
+    }
+
+    private void DetachTranscriberEvents(ISpeechTranscriber transcriber)
+    {
+        transcriber.SegmentReceived -= OnTranscriberSegmentReceived;
+        transcriber.StatusChanged -= OnTranscriberStatusChanged;
+    }
+
+    private async Task DisposeTranscriberQuietlyAsync(ISpeechTranscriber transcriber)
+    {
+        try
+        {
+            await transcriber.StopAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Ignora
+        }
+
+        try
+        {
+            await transcriber.DisposeAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            // Ignora
+        }
+    }
+
+    private static async Task AwaitQuietlyAsync(Task? task, int timeoutMs)
+    {
+        if (task is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await task.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs)).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Ignora
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _stabilizer.DisplayStateChanged -= OnStabilizerDisplayStateChanged;
+        _stabilizer.BroadcastEventEmitted -= OnStabilizerBroadcastEventEmitted;
+
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await StopInternalAsync(setDisabledStatus: false).ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+
+        await AwaitQuietlyAsync(_restartSupervisorTask, 1000).ConfigureAwait(false);
+        _broadcastSinks.Clear();
+        _lifecycleGate.Dispose();
+    }
+
+    private sealed class SinkRegistration : IDisposable
+    {
+        private CaptionPipelineService? _owner;
+        private readonly long _id;
+
+        public SinkRegistration(CaptionPipelineService owner, long id)
+        {
+            _owner = owner;
+            _id = id;
+        }
+
+        public void Dispose()
+        {
+            CaptionPipelineService? owner = Interlocked.Exchange(ref _owner, null);
+            owner?._broadcastSinks.TryRemove(_id, out _);
+        }
+    }
+}

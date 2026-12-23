@@ -2,6 +2,7 @@ using System.Diagnostics;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
 using KHvision.Core.Models;
+using KHvision.Engine.Captions;
 using KHvision.Engine.Video;
 using NAudio.CoreAudioApi;
 
@@ -12,7 +13,7 @@ namespace KHvision.Engine.Audio;
 /// Gestisce bus indipendenti PGM Master (con Safety Limiter -1.0 dBFS) e PVW Cue (default Off),
 /// tono di calibrazione 1 kHz a -20 dBFS su TEST BARS e metering reale dBFS a zero allocazioni.
 /// </summary>
-public sealed class WasapiAudioEngine : IAudioEngine
+public sealed class WasapiAudioEngine : IAudioEngine, ICaptionAudioTapSource
 {
     private const int IdlePumpFrames = 960; // 20ms a 48kHz
 
@@ -130,6 +131,18 @@ public sealed class WasapiAudioEngine : IAudioEngine
     }
 
     public double LimiterCeilingDb => _masterLimiter.CeilingDb;
+
+    public int ProgramSampleRate => BroadcastBusSampleProvider.EngineSampleRate;
+    public int ProgramChannels => BroadcastBusSampleProvider.EngineChannels;
+
+    /// <summary>
+    /// Collega o scollega un tap lock-free sul bus PGM subito prima della somma del bus BGM.
+    /// Zero allocazioni e zero lock nel callback WASAPI.
+    /// </summary>
+    public void AttachCaptionAudioTap(SpscAudioRingBuffer? ringBuffer)
+    {
+        _programBusProvider.AttachCaptionAudioTap(ringBuffer);
+    }
 
     public void SetLimiterCeilingDb(double ceilingDb)
     {
@@ -962,6 +975,7 @@ public sealed class WasapiAudioEngine : IAudioEngine
         }
 
         _disposed = true;
+        _programBusProvider.AttachCaptionAudioTap(null);
         Stop();
         ClearBgmTracks();
         _cueOutput.Dispose();

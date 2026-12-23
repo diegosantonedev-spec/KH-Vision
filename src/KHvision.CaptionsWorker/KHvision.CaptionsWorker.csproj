@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>KHvision.CaptionsWorker</RootNamespace>
+    <AssemblyName>KHvision.CaptionsWorker</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Runtime CPU-first standard: zero pacchetti CUDA/Vulkan/CoreML pesanti -->
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\KHvision.Engine\Captions\CaptionPipeProtocol.cs" Link="Protocol\CaptionPipeProtocol.cs" />
+  </ItemGroup>
+
+</Project>

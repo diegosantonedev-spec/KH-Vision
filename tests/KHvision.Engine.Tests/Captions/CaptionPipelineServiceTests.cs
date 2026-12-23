@@ -1,0 +1,519 @@
+using System.Collections.Concurrent;
+using KHvision.Core.Captions;
+using KHvision.Core.Cues;
+using KHvision.Engine.Captions;
+using Xunit;
+
+namespace KHvision.Engine.Tests.Captions;
+
+public sealed class CaptionPipelineServiceTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public CaptionPipelineServiceTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), $"khv-caption-pipeline-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_tempDir))
+            {
+                Directory.Delete(_tempDir, recursive: true);
+            }
+        }
+        catch
+        {
+            // Ignora cleanup temp
+        }
+    }
+
+    [Fact]
+    public async Task StartAsync_WhenModelIsMissing_SetsModelMissingWithoutThrowing()
+    {
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var clock = new FakeTimeProvider();
+        int factoryCalls = 0;
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () =>
+            {
+                factoryCalls++;
+                return new FakeSpeechTranscriber();
+            },
+            timeProvider: clock);
+
+        await pipeline.StartAsync(new CaptionsSettings { SelectedModelId = CaptionModelCatalog.BaseQ51Id });
+
+        Assert.Equal(CaptionPipelineStatus.ModelMissing, pipeline.CurrentState.Status);
+        Assert.False(string.IsNullOrWhiteSpace(pipeline.CurrentState.LastError));
+        Assert.Equal(0, factoryCalls);
+    }
+
+    [Fact]
+    public async Task FullSegmentFlow_UpdatesStabilizerAndFansOutToMultipleSinksWithExceptionIsolation()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var clock = new FakeTimeProvider();
+        var transcriber = new FakeSpeechTranscriber();
+        var fakeTap = new FakeAudioTapSource();
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () => transcriber,
+            programAudioTapSource: fakeTap,
+            timeProvider: clock);
+
+        var observedStates = new ConcurrentQueue<CaptionDisplayState>();
+        pipeline.DisplayStateChanged += (_, s) => observedStates.Enqueue(s);
+
+        var throwingSink = new ThrowingBroadcastSink();
+        var healthySinkA = new RecordingBroadcastSink("SinkA");
+        var healthySinkB = new RecordingBroadcastSink("SinkB");
+
+        using IDisposable regThrow = pipeline.RegisterBroadcastSink(throwingSink);
+        using IDisposable regA = pipeline.RegisterBroadcastSink(healthySinkA);
+        using IDisposable regB = pipeline.RegisterBroadcastSink(healthySinkB);
+
+        var settings = new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm,
+            AutoClearSilenceSec = 5.0
+        };
+        var overrides = new ProjectCaptionsOverrides
+        {
+            SourceLanguage = "it",
+            CustomGlossary = ["KHvision", "Mario Rossi"]
+        };
+
+        await pipeline.StartAsync(settings, overrides);
+
+        Assert.Equal(CaptionPipelineStatus.Running, pipeline.CurrentState.Status);
+        Assert.NotNull(fakeTap.AttachedBuffer);
+        Assert.Equal(["KHvision", "Mario Rossi"], transcriber.LastGlossaryHints);
+
+        pipeline.SetOnAir(true);
+        Assert.True(pipeline.CurrentState.IsOnAir);
+
+        transcriber.EmitSegment(new CaptionSegment(
+            Id: Guid.NewGuid(),
+            Text: "Buongiorno e benvenuti alla trasmissione.",
+            TranslatedText: null,
+            DetectedLanguage: "it",
+            IsFinal: true,
+            Confidence: 0.96f,
+            TimestampUtc: clock.GetUtcNow()));
+
+        Assert.True(pipeline.CurrentState.HasVisibleText);
+        Assert.Equal("Buongiorno e benvenuti alla trasmissione.", pipeline.CurrentState.Line1);
+        Assert.Equal("it", pipeline.CurrentState.DetectedLanguage);
+
+        // Exception in throwingSink must NOT stop healthySinkA or healthySinkB
+        Assert.Equal(1, throwingSink.CallCount);
+        CaptionBroadcastEvent evtA = Assert.Single(healthySinkA.Events);
+        CaptionBroadcastEvent evtB = Assert.Single(healthySinkB.Events);
+        Assert.Equal("Buongiorno e benvenuti alla trasmissione.", evtA.Text);
+        Assert.Equal(evtA, evtB);
+        Assert.False(evtA.IsCleared);
+
+        await pipeline.StopAsync();
+        Assert.Null(fakeTap.AttachedBuffer);
+        Assert.Equal(CaptionPipelineStatus.Disabled, pipeline.CurrentState.Status);
+    }
+
+    [Fact]
+    public async Task TranscriberCrash_ClearsScreenEntersRestartingAppliesBackoffAndFaultsAfterMaxAttempts()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var clock = new FakeTimeProvider();
+
+        var createdTranscribers = new List<FakeSpeechTranscriber>();
+        int startAttempt = 0;
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () =>
+            {
+                int idx = Interlocked.Increment(ref startAttempt);
+                // 1st instance starts OK then crashes; next 3 restart attempts fail during StartAsync -> Faulted
+                bool failOnStart = idx > 1;
+                var t = new FakeSpeechTranscriber(failOnStart);
+                createdTranscribers.Add(t);
+                return t;
+            },
+            timeProvider: clock,
+            restartBackoffDelays:
+            [
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(3),
+                TimeSpan.FromSeconds(6)
+            ]);
+
+        var statusHistory = new ConcurrentQueue<CaptionPipelineStatus>();
+        var sink = new RecordingBroadcastSink("Monitor");
+        using IDisposable reg = pipeline.RegisterBroadcastSink(sink);
+
+        var faultedTcs = new TaskCompletionSource<CaptionDisplayState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pipeline.DisplayStateChanged += (_, s) =>
+        {
+            statusHistory.Enqueue(s.Status);
+            if (s.Status == CaptionPipelineStatus.Faulted)
+            {
+                faultedTcs.TrySetResult(s);
+            }
+        };
+
+        await pipeline.StartAsync(new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm
+        });
+
+        // Emit visible text before crash
+        createdTranscribers[0].EmitSegment(new CaptionSegment(
+            Guid.NewGuid(),
+            "Testo visibile prima del crash.",
+            null,
+            "it",
+            true,
+            0.9f,
+            clock.GetUtcNow()));
+        Assert.True(pipeline.CurrentState.HasVisibleText);
+
+        // Simulate native worker crash
+        createdTranscribers[0].SimulateFault();
+
+        // Screen must be cleared immediately and status set to Restarting
+        Assert.Equal(CaptionPipelineStatus.Restarting, pipeline.CurrentState.Status);
+        Assert.False(pipeline.CurrentState.HasVisibleText);
+        Assert.Contains(sink.Events, e => e.IsCleared);
+
+        // Advance through backoff schedule: 1s -> attempt 1 fails, 3s -> attempt 2 fails, 6s -> attempt 3 fails -> Faulted
+        await WaitUntilAsync(() => pipeline.ConsecutiveRestartAttempts == 1);
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        await WaitUntilAsync(() => pipeline.ConsecutiveRestartAttempts == 2);
+        clock.Advance(TimeSpan.FromSeconds(3));
+
+        await WaitUntilAsync(() => pipeline.ConsecutiveRestartAttempts == 3);
+        clock.Advance(TimeSpan.FromSeconds(6));
+
+        CaptionDisplayState finalFaulted = await faultedTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(CaptionPipelineStatus.Faulted, finalFaulted.Status);
+        Assert.False(string.IsNullOrWhiteSpace(finalFaulted.LastError));
+        Assert.Equal(4, createdTranscribers.Count); // initial + 3 restart attempts
+        Assert.Contains(CaptionPipelineStatus.Restarting, statusHistory);
+    }
+
+    [Fact]
+    public async Task TranscriberCrash_RecoversAutomaticallyOnRestartAttempt()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var clock = new FakeTimeProvider();
+
+        var createdTranscribers = new List<FakeSpeechTranscriber>();
+        var recoveredTcs = new TaskCompletionSource<CaptionDisplayState>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () =>
+            {
+                var t = new FakeSpeechTranscriber(failOnStart: false);
+                createdTranscribers.Add(t);
+                return t;
+            },
+            timeProvider: clock,
+            restartBackoffDelays:
+            [
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(3),
+                TimeSpan.FromSeconds(6)
+            ]);
+
+        await pipeline.StartAsync(new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm
+        });
+
+        pipeline.DisplayStateChanged += (_, s) =>
+        {
+            if (s.Status == CaptionPipelineStatus.Running && createdTranscribers.Count >= 2)
+            {
+                recoveredTcs.TrySetResult(s);
+            }
+        };
+
+        createdTranscribers[0].SimulateFault();
+        Assert.Equal(CaptionPipelineStatus.Restarting, pipeline.CurrentState.Status);
+
+        await WaitUntilAsync(() => pipeline.ConsecutiveRestartAttempts == 1);
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        CaptionDisplayState recovered = await recoveredTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(CaptionPipelineStatus.Running, recovered.Status);
+        Assert.Equal(2, createdTranscribers.Count);
+
+        // New transcriber emits captions cleanly
+        createdTranscribers[1].EmitSegment(new CaptionSegment(
+            Guid.NewGuid(),
+            "Ripristinato automaticamente.",
+            null,
+            "it",
+            true,
+            0.95f,
+            clock.GetUtcNow()));
+        Assert.Equal("Ripristinato automaticamente.", pipeline.CurrentState.Line1);
+    }
+
+    [Fact]
+    public async Task ApplyCueAction_AndAutoClearSilence_WorkDeterministically()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var clock = new FakeTimeProvider();
+        var transcriber = new FakeSpeechTranscriber();
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () => transcriber,
+            timeProvider: clock);
+
+        await pipeline.StartAsync(new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm,
+            AutoClearSilenceSec = 4.0
+        });
+
+        // 1. OnAir via Cue
+        pipeline.ApplyCueAction(new CueCaptionsAction { Mode = CueCaptionsMode.OnAir });
+        Assert.True(pipeline.CurrentState.IsOnAir);
+
+        // 2. Emit text and verify deterministic auto-clear after 4.0s silence via background expiration ticker
+        var clearedTcs = new TaskCompletionSource<CaptionDisplayState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pipeline.DisplayStateChanged += (_, s) =>
+        {
+            if (!s.HasVisibleText && !s.IsPanicMuted && s.ExpiresAtUtc is null && s.Status == CaptionPipelineStatus.Running)
+            {
+                clearedTcs.TrySetResult(s);
+            }
+        };
+
+        transcriber.EmitSegment(new CaptionSegment(
+            Guid.NewGuid(),
+            "Frase temporanea prima del silenzio.",
+            null,
+            "it",
+            true,
+            0.9f,
+            clock.GetUtcNow()));
+        Assert.True(pipeline.CurrentState.HasVisibleText);
+
+        // Advance to 3.75s -> still visible
+        clock.Advance(TimeSpan.FromSeconds(3.75));
+        await Task.Delay(30);
+        Assert.True(pipeline.CurrentState.HasVisibleText);
+
+        // Advance past 4.0s -> expiration ticker fires and clears text
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+        CaptionDisplayState cleared = await clearedTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(cleared.HasVisibleText);
+        Assert.Equal(string.Empty, cleared.Line1);
+
+        // 3. PanicClear via Cue -> clears immediately and blocks incoming segments
+        transcriber.EmitSegment(new CaptionSegment(
+            Guid.NewGuid(),
+            "Testo da nascondere.",
+            null,
+            "it",
+            true,
+            0.9f,
+            clock.GetUtcNow()));
+        Assert.True(pipeline.CurrentState.HasVisibleText);
+
+        pipeline.ApplyCueAction(new CueCaptionsAction { Mode = CueCaptionsMode.PanicClear });
+        Assert.True(pipeline.CurrentState.IsPanicMuted);
+        Assert.Equal(CaptionPipelineStatus.PanicMuted, pipeline.CurrentState.Status);
+        Assert.False(pipeline.CurrentState.HasVisibleText);
+
+        // 4. Cue OnAir resumes from PanicMuted and sets OnAir
+        pipeline.ApplyCueAction(new CueCaptionsAction { Mode = CueCaptionsMode.OnAir });
+        Assert.False(pipeline.CurrentState.IsPanicMuted);
+        Assert.True(pipeline.CurrentState.IsOnAir);
+
+        // 5. OffAir via Cue
+        pipeline.ApplyCueAction(new CueCaptionsAction { Mode = CueCaptionsMode.OffAir });
+        Assert.False(pipeline.CurrentState.IsOnAir);
+    }
+
+    [Fact]
+    public async Task ProgramPreBgmAudioTap_FlowsThroughResamplerAndVadIntoTranscriber()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var clock = new FakeTimeProvider();
+        var transcriber = new FakeSpeechTranscriber();
+        var fakeTap = new FakeAudioTapSource();
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () => transcriber,
+            programAudioTapSource: fakeTap,
+            timeProvider: clock);
+
+        await pipeline.StartAsync(new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm
+        });
+
+        Assert.NotNull(fakeTap.AttachedBuffer);
+
+        // Feed 48kHz stereo: 600ms speech tone + 600ms silence (hangover 500ms -> emits final VAD chunk)
+        int speechFrames = 48000 * 600 / 1000;
+        int silenceFrames = 48000 * 600 / 1000;
+        float[] stereo = new float[(speechFrames + silenceFrames) * 2];
+        for (int i = 0; i < speechFrames; i++)
+        {
+            float s = 0.3f * MathF.Sin(2.0f * MathF.PI * 440.0f * i / 48000.0f);
+            stereo[i * 2] = s;
+            stereo[i * 2 + 1] = s;
+        }
+
+        fakeTap.AttachedBuffer!.Write(stereo);
+
+        // Advance FakeTimeProvider in 20ms steps so AudioPumpLoop drains ring buffer
+        for (int step = 0; step < 15 && transcriber.PushedAudioChunks == 0; step++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(20));
+            await Task.Delay(5);
+        }
+
+        Assert.True(transcriber.PushedAudioChunks >= 1);
+    }
+
+    private void CreateInstalledModel(CaptionModelDescriptor descriptor)
+    {
+        string path = Path.Combine(_tempDir, descriptor.FileName);
+        byte[] payload = CaptionModelManagerTests.CreateFakeGgmlPayload(
+            GgmlModelValidator.MagicGgml,
+            sizeBytes: 1024 * 1024 + 64);
+        File.WriteAllBytes(path, payload);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, int timeoutMs = 3000)
+    {
+        DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (!predicate())
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                throw new TimeoutException("Timed out waiting for expected pipeline condition.");
+            }
+
+            await Task.Delay(10);
+        }
+    }
+
+    private sealed class FakeAudioTapSource : ICaptionAudioTapSource
+    {
+        public int ProgramSampleRate => 48000;
+        public int ProgramChannels => 2;
+        public SpscAudioRingBuffer? AttachedBuffer { get; private set; }
+
+        public void AttachCaptionAudioTap(SpscAudioRingBuffer? ringBuffer)
+        {
+            AttachedBuffer = ringBuffer;
+        }
+    }
+
+    private sealed class FakeSpeechTranscriber : ISpeechTranscriber
+    {
+        private readonly bool _failOnStart;
+
+        public FakeSpeechTranscriber(bool failOnStart = false)
+        {
+            _failOnStart = failOnStart;
+        }
+
+        public CaptionPipelineStatus Status { get; private set; } = CaptionPipelineStatus.Disabled;
+        public IReadOnlyList<string>? LastGlossaryHints { get; private set; }
+        public int PushedAudioChunks { get; private set; }
+
+        public event EventHandler<CaptionSegment>? SegmentReceived;
+        public event EventHandler<CaptionPipelineStatus>? StatusChanged;
+
+        public Task StartAsync(CaptionsSettings settings, IReadOnlyList<string>? glossaryHints, CancellationToken ct = default)
+        {
+            LastGlossaryHints = glossaryHints;
+            if (_failOnStart)
+            {
+                Status = CaptionPipelineStatus.Faulted;
+                throw new InvalidOperationException("Simulated worker startup crash.");
+            }
+
+            Status = CaptionPipelineStatus.Running;
+            StatusChanged?.Invoke(this, Status);
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken ct = default)
+        {
+            Status = CaptionPipelineStatus.Disabled;
+            return Task.CompletedTask;
+        }
+
+        public ValueTask PushAudio16kMonoAsync(ReadOnlyMemory<float> samples, CancellationToken ct = default)
+        {
+            PushedAudioChunks++;
+            return ValueTask.CompletedTask;
+        }
+
+        public void EmitSegment(CaptionSegment segment)
+        {
+            SegmentReceived?.Invoke(this, segment);
+        }
+
+        public void SimulateFault()
+        {
+            Status = CaptionPipelineStatus.Faulted;
+            StatusChanged?.Invoke(this, Status);
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class RecordingBroadcastSink : ICaptionBroadcastSink
+    {
+        public RecordingBroadcastSink(string sinkName) => SinkName = sinkName;
+        public string SinkName { get; }
+        public ConcurrentQueue<CaptionBroadcastEvent> Events { get; } = new();
+
+        public ValueTask PublishAsync(CaptionBroadcastEvent evt, CancellationToken ct = default)
+        {
+            Events.Enqueue(evt);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class ThrowingBroadcastSink : ICaptionBroadcastSink
+    {
+        public string SinkName => "ThrowingSink";
+        public int CallCount { get; private set; }
+
+        public ValueTask PublishAsync(CaptionBroadcastEvent evt, CancellationToken ct = default)
+        {
+            CallCount++;
+            throw new InvalidOperationException("Simulated sink failure.");
+        }
+    }
+}

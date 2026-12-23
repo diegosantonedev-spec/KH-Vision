@@ -10,6 +10,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KHvision.App", "src\KHvisio
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KHvision.Core.Tests", "tests\KHvision.Core.Tests\KHvision.Core.Tests.csproj", "{B4C3B6F2-2B1C-4B61-9B10-1F8C10000004}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KHvision.CaptionsWorker", "src\KHvision.CaptionsWorker\KHvision.CaptionsWorker.csproj", "{B4C3B6F2-2B1C-4B61-9B10-1F8C10000005}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KHvision.Engine.Tests", "tests\KHvision.Engine.Tests\KHvision.Engine.Tests.csproj", "{B4C3B6F2-2B1C-4B61-9B10-1F8C10000006}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -32,6 +36,14 @@ Global
 		{B4C3B6F2-2B1C-4B61-9B10-1F8C10000004}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B4C3B6F2-2B1C-4B61-9B10-1F8C10000004}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B4C3B6F2-2B1C-4B61-9B10-1F8C10000004}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B4C3B6F2-2B1C-4B61-9B10-1F8C10000005}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4C3B6F2-2B1C-4B61-9B10-1F8C10000005}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B4C3B6F2-2B1C-4B61-9B10-1F8C10000005}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B4C3B6F2-2B1C-4B61-9B10-1F8C10000005}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B4C3B6F2-2B1C-4B61-9B10-1F8C10000006}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4C3B6F2-2B1C-4B61-9B10-1F8C10000006}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B4C3B6F2-2B1C-4B61-9B10-1F8C10000006}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B4C3B6F2-2B1C-4B61-9B10-1F8C10000006}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
