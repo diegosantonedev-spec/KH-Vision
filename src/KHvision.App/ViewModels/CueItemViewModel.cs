@@ -1,0 +1,289 @@
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
+using KHvision.Core.Cues;
+
+namespace KHvision.App.ViewModels;
+
+/// <summary>
+/// Opzione sorgente video/PiP selezionabile nell'Inspector della scaletta Cue.
+/// </summary>
+public sealed record CueSourceOption(string? SourceId, string DisplayName)
+{
+    public static CueSourceOption NoChange { get; } = new(null, "(Nessun cambio)");
+
+    public override string ToString() => DisplayName;
+}
+
+/// <summary>
+/// Opzione preset DSK selezionabile nell'Inspector della scaletta Cue.
+/// </summary>
+public sealed record CueDskPresetOption(string? PresetId, string DisplayName)
+{
+    public static CueDskPresetOption Current { get; } = new(null, "(DSK corrente)");
+
+    public override string ToString() => DisplayName;
+}
+
+/// <summary>
+/// Opzione tipizzata con etichetta leggibile per i ComboBox dell'Inspector Cue.
+/// </summary>
+public sealed record CueEnumOption<T>(T Value, string Label) where T : struct, Enum
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>
+/// Rappresentazione osservabile di una singola riga nella lista del Cue Dock.
+/// </summary>
+public sealed partial class CueItemViewModel : ObservableObject
+{
+    private static readonly IBrush DefaultAccentBrush = new SolidColorBrush(Color.Parse("#3A3F4B"));
+
+    [ObservableProperty]
+    private bool _isActive;
+
+    [ObservableProperty]
+    private bool _isStandby;
+
+    [ObservableProperty]
+    private bool _isOverridden;
+
+    [ObservableProperty]
+    private bool _isTargetSourceMissing;
+
+    [ObservableProperty]
+    private string _targetSourceMissingTooltip = string.Empty;
+
+    [ObservableProperty]
+    private string _targetSourceDisplayName = string.Empty;
+
+    [ObservableProperty]
+    private string _number = string.Empty;
+
+    [ObservableProperty]
+    private CueItemType _type = CueItemType.Standard;
+
+    [ObservableProperty]
+    private string _title = string.Empty;
+
+    [ObservableProperty]
+    private string? _operatorNote;
+
+    [ObservableProperty]
+    private string? _colorHex;
+
+    [ObservableProperty]
+    private IBrush _colorAccentBrush = DefaultAccentBrush;
+
+    [ObservableProperty]
+    private string _videoBadgeText = string.Empty;
+
+    [ObservableProperty]
+    private string _dskBadgeText = string.Empty;
+
+    [ObservableProperty]
+    private string _pipBadgeText = string.Empty;
+
+    [ObservableProperty]
+    private string _bgmBadgeText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasAutoFollowBadge;
+
+    [ObservableProperty]
+    private bool _hasStageBadge;
+
+    public CueItemViewModel(CueItem model)
+    {
+        Model = model ?? throw new ArgumentNullException(nameof(model));
+        RefreshFromModel(resolveSourceName: null, isSourceAvailable: null);
+    }
+
+    public CueItem Model { get; }
+    public Guid Id => Model.Id;
+
+    public bool IsSectionHeader => Type == CueItemType.SectionHeader;
+    public bool IsNoteOnly => Type == CueItemType.NoteOnly;
+    public bool IsStandard => Type == CueItemType.Standard;
+    public bool IsExecutable => Type != CueItemType.SectionHeader;
+
+    public bool HasOperatorNote => !string.IsNullOrWhiteSpace(OperatorNote);
+    public bool HasColorAccent => !string.IsNullOrWhiteSpace(ColorHex);
+    public bool HasVideoBadge => !string.IsNullOrEmpty(VideoBadgeText);
+    public bool HasDskBadge => !string.IsNullOrEmpty(DskBadgeText);
+    public bool HasPipBadge => !string.IsNullOrEmpty(PipBadgeText);
+    public bool HasBgmBadge => !string.IsNullOrEmpty(BgmBadgeText);
+    public bool HasTargetSourceName => !string.IsNullOrWhiteSpace(TargetSourceDisplayName);
+
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Title)
+        ? (IsSectionHeader ? "SEZIONE" : (IsNoteOnly ? "Nota operatore" : "Cue senza titolo"))
+        : Title.Trim();
+
+    public string DisplayNumber => string.IsNullOrWhiteSpace(Number) ? "—" : Number.Trim();
+
+    public string StatusBadgeText => IsOverridden
+        ? "OVR"
+        : (IsActive ? "ON AIR" : (IsStandby ? "NEXT" : string.Empty));
+
+    public bool HasStatusBadge => IsOverridden || IsActive || IsStandby;
+
+    public bool IsActiveNormal => IsActive && !IsOverridden;
+
+    public void RefreshFromModel(
+        Func<string, string?>? resolveSourceName,
+        Func<string, bool>? isSourceAvailable)
+    {
+        Number = Model.Number ?? string.Empty;
+        Type = Model.Type;
+        Title = Model.Title ?? string.Empty;
+        OperatorNote = Model.OperatorNote;
+        ColorHex = Model.ColorHex;
+        ColorAccentBrush = TryParseBrush(Model.ColorHex) ?? DefaultAccentBrush;
+
+        if (Model.Type == CueItemType.Standard)
+        {
+            VideoBadgeText = Model.Video?.Transition switch
+            {
+                CueTransitionMode.Cut => "CUT",
+                CueTransitionMode.Fade => Model.Video.TransitionDurationMs is > 0
+                    ? $"FADE {Model.Video.TransitionDurationMs}ms"
+                    : "FADE",
+                _ => string.Empty
+            };
+
+            DskBadgeText = Model.Dsk?.Mode switch
+            {
+                CueOverlayMode.Show => "DSK ON",
+                CueOverlayMode.Hide => "DSK OFF",
+                CueOverlayMode.Toggle => "DSK",
+                _ => string.Empty
+            };
+
+            PipBadgeText = Model.Pip?.Mode switch
+            {
+                CueOverlayMode.Show => "PiP ON",
+                CueOverlayMode.Hide => "PiP OFF",
+                CueOverlayMode.Toggle => "PiP",
+                _ => string.Empty
+            };
+
+            BgmBadgeText = Model.Audio?.BgmMode switch
+            {
+                CueBgmMode.Play => "BGM PLAY",
+                CueBgmMode.FadeIn => "BGM IN",
+                CueBgmMode.FadeOut => "BGM OUT",
+                CueBgmMode.Duck => "BGM DUCK",
+                CueBgmMode.RestoreVolume => "BGM FULL",
+                CueBgmMode.Stop => "BGM STOP",
+                _ => string.Empty
+            };
+
+            HasAutoFollowBadge = Model.Video?.EndOfMedia?.Behavior == CueEndOfMediaBehavior.AutoFollowNextCue;
+        }
+        else
+        {
+            VideoBadgeText = string.Empty;
+            DskBadgeText = string.Empty;
+            PipBadgeText = string.Empty;
+            BgmBadgeText = string.Empty;
+            HasAutoFollowBadge = false;
+        }
+
+        HasStageBadge = !string.IsNullOrWhiteSpace(Model.Stage?.StageMessage);
+
+        UpdateSourceAvailability(resolveSourceName, isSourceAvailable);
+        NotifyDerivedProperties();
+    }
+
+    public void UpdateSourceAvailability(
+        Func<string, string?>? resolveSourceName,
+        Func<string, bool>? isSourceAvailable)
+    {
+        if (Model.Type != CueItemType.Standard || string.IsNullOrWhiteSpace(Model.Video?.TargetSourceId))
+        {
+            TargetSourceDisplayName = string.Empty;
+            IsTargetSourceMissing = false;
+            TargetSourceMissingTooltip = string.Empty;
+            OnPropertyChanged(nameof(HasTargetSourceName));
+            return;
+        }
+
+        string sourceId = Model.Video.TargetSourceId.Trim();
+        string? resolvedName = resolveSourceName?.Invoke(sourceId);
+        bool available = isSourceAvailable?.Invoke(sourceId) ?? true;
+
+        TargetSourceDisplayName = !string.IsNullOrWhiteSpace(resolvedName) ? resolvedName : sourceId;
+        IsTargetSourceMissing = !available;
+        TargetSourceMissingTooltip = available
+            ? string.Empty
+            : (!string.IsNullOrWhiteSpace(resolvedName)
+                ? $"Sorgente '{resolvedName}' offline o non disponibile (Pre-Flight bloccato)"
+                : $"Sorgente '{sourceId}' non presente nel deck (Pre-Flight bloccato)");
+
+        OnPropertyChanged(nameof(HasTargetSourceName));
+    }
+
+    public void UpdateRuntimeFlags(Guid? activeCueId, Guid? standbyCueId, CueEngineState engineState)
+    {
+        bool active = activeCueId.HasValue && activeCueId.Value == Id;
+        bool standby = standbyCueId.HasValue && standbyCueId.Value == Id;
+        bool overridden = active && engineState == CueEngineState.Overridden;
+
+        IsActive = active;
+        IsStandby = standby;
+        IsOverridden = overridden;
+    }
+
+    partial void OnIsActiveChanged(bool value) => NotifyStatusProperties();
+    partial void OnIsStandbyChanged(bool value) => NotifyStatusProperties();
+    partial void OnIsOverriddenChanged(bool value) => NotifyStatusProperties();
+    partial void OnTypeChanged(CueItemType value) => NotifyDerivedProperties();
+    partial void OnTitleChanged(string value) => OnPropertyChanged(nameof(DisplayTitle));
+    partial void OnNumberChanged(string value) => OnPropertyChanged(nameof(DisplayNumber));
+    partial void OnOperatorNoteChanged(string? value) => OnPropertyChanged(nameof(HasOperatorNote));
+    partial void OnColorHexChanged(string? value) => OnPropertyChanged(nameof(HasColorAccent));
+    partial void OnVideoBadgeTextChanged(string value) => OnPropertyChanged(nameof(HasVideoBadge));
+    partial void OnDskBadgeTextChanged(string value) => OnPropertyChanged(nameof(HasDskBadge));
+    partial void OnPipBadgeTextChanged(string value) => OnPropertyChanged(nameof(HasPipBadge));
+    partial void OnBgmBadgeTextChanged(string value) => OnPropertyChanged(nameof(HasBgmBadge));
+
+    private void NotifyStatusProperties()
+    {
+        OnPropertyChanged(nameof(StatusBadgeText));
+        OnPropertyChanged(nameof(HasStatusBadge));
+        OnPropertyChanged(nameof(IsActiveNormal));
+    }
+
+    private void NotifyDerivedProperties()
+    {
+        OnPropertyChanged(nameof(IsSectionHeader));
+        OnPropertyChanged(nameof(IsNoteOnly));
+        OnPropertyChanged(nameof(IsStandard));
+        OnPropertyChanged(nameof(IsExecutable));
+        OnPropertyChanged(nameof(DisplayTitle));
+        OnPropertyChanged(nameof(DisplayNumber));
+        OnPropertyChanged(nameof(HasOperatorNote));
+        OnPropertyChanged(nameof(HasColorAccent));
+        OnPropertyChanged(nameof(HasVideoBadge));
+        OnPropertyChanged(nameof(HasDskBadge));
+        OnPropertyChanged(nameof(HasPipBadge));
+        OnPropertyChanged(nameof(HasBgmBadge));
+    }
+
+    private static IBrush? TryParseBrush(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new SolidColorBrush(Color.Parse(hex.Trim()));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

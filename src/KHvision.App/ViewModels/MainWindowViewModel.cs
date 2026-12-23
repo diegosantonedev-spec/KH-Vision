@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KHvision.App.Services;
+using KHvision.Core.Cues;
 using KHvision.Core.Enums;
 using KHvision.Core.Interfaces;
 using KHvision.Core.Models;
@@ -21,7 +22,7 @@ namespace KHvision.App.ViewModels;
 /// Coordina il compositor GPU Direct3D 11, il motore audio WASAPI,
 /// le sorgenti dinamiche (Immagini + Video FFmpeg), il Media Transport e la telemetria live.
 /// </summary>
-public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
+public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHost, IDisposable
 {
     private readonly ISourceProvider _sourceProvider;
     private readonly IVideoSwitcherEngine _switcherEngine;
@@ -32,6 +33,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IAppSettingsService _settingsService;
     private readonly IUpdateCheckService _updateCheckService;
     private readonly IAppLogger _logger;
+    private readonly CueExecutionBridge _cueBridge;
+    private readonly ShowCueEngine _cueEngine;
     private readonly DispatcherTimer _uiRefreshTimer;
     private readonly Stopwatch _clockWatch = Stopwatch.StartNew();
     private readonly string _startupCanvasPreset;
@@ -557,6 +560,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _hasWarningActiveNotice;
 
+    // Messaggio breve per il Monitor di Palco proveniente dalla scaletta Cue (pronto per Step 7C)
+    [ObservableProperty]
+    private string _currentCueStageMessage = string.Empty;
+
     public MainWindowViewModel(
         ISourceProvider sourceProvider,
         IVideoSwitcherEngine switcherEngine,
@@ -646,6 +653,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         RebuildPipSourceOptions();
         PushPipConfigToEngine(markDirty: false);
         UpdateStageClockText();
+
+        // Motore Cue-Driven & Cue Dock (Step 7B)
+        _cueBridge = new CueExecutionBridge(this, _audioEngine, _logger);
+        _cueEngine = new ShowCueEngine(_cueBridge);
+        CueDock = new CueDockViewModel(
+            _cueEngine,
+            ResolveCueSourceName,
+            _cueBridge.IsSourceAvailable,
+            CaptureLiveConsoleSnapshot,
+            SetStatus,
+            MarkDirty);
+        CueDock.SyncSourcesAndPresets(Sources, DskPresets);
 
         _switcherEngine.Start();
         SyncSwitcherState();
@@ -928,6 +947,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public AudioStripViewModel PreviewAudioStrip { get; }
     public AudioStripViewModel ProgramAudioStrip { get; }
+    public CueDockViewModel CueDock { get; }
 
     public string OutputLiveLabel => IsOutputWaitingReconnect
         ? "HDMI ATTESA..."
@@ -1238,6 +1258,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ResetPipToDefaults();
             RebuildPipSourceOptions();
 
+            _cueBridge.ResetBgmDuckState();
+            CurrentCueStageMessage = string.Empty;
+            CueDock.ResetToEmpty(closeDock: true);
+            CueDock.SyncSourcesAndPresets(Sources, DskPresets);
+
             CurrentProjectPath = null;
             CustomProjectName = null;
             IsDirty = false;
@@ -1326,7 +1351,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 ServerUrl = string.IsNullOrWhiteSpace(KhTimerServerUrl) ? null : KhTimerServerUrl,
                 ShowOverlayOnProgram = ShowKhTimerOnProgram
             },
-            PipConfig = BuildCurrentPipConfig()
+            PipConfig = BuildCurrentPipConfig(),
+            ShowCueSheet = CueDock.ExportSheetForProject()
         };
 
         foreach (var tile in Sources)
@@ -1837,6 +1863,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             // 4d. Ripristino configurazione Picture-in-Picture (PiP / LIS) dal progetto (sempre OFF all'apertura per sicurezza)
             RebuildPipSourceOptions();
             ApplyPipConfigFromProject(doc.PipConfig);
+
+            // 4e. Caricamento scaletta Cue (.khv / .khv.json — retrocompatibile con progetti v0.6 privi di ShowCueSheet)
+            _cueBridge.ResetBgmDuckState();
+            CurrentCueStageMessage = string.Empty;
+            CueDock.SyncSourcesAndPresets(Sources, DskPresets);
+            CueDock.LoadFromProject(doc.ShowCueSheet);
 
             // 5. Stato iniziale sicuro: SAFE SLATE in Program, TEST BARS in Preview
             var safeSlate = Sources.FirstOrDefault(s => s.Source.Kind == SourceKind.SafeSlate)?.Source;
@@ -2394,6 +2426,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         PushDskStateToEngine(markDirty: false);
+        if (IsDskOnAir)
+        {
+            NotifyManualConsoleOverride();
+        }
         SetStatus(IsDskOnAir
             ? $"Preset DSK applicato LIVE: '{preset.Label}'"
             : $"Preset DSK caricato: '{preset.Label}' (pronto per DSK ON AIR)");
@@ -2502,6 +2538,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanModifyDskPresets));
         OnPropertyChanged(nameof(CanUpdateOrDeleteDskPreset));
         OnPropertyChanged(nameof(CanImportKhTimerPresets));
+        CueDock?.SyncSourcesAndPresets(Sources, DskPresets);
     }
 
     // =========================================================================
@@ -3397,6 +3434,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IsDskOnAir = current.IsOnAir;
         IsDskTransitioning = current.IsTransitioning;
         DskFadeProgress = current.FadeProgress;
+        NotifyManualConsoleOverride();
         _logger.Info("DSK", $"DSK {(IsDskOnAir ? "ON AIR" : "OFF")} (Kind={DskActiveKind}, Fade={DskFadeDurationMs}ms)");
         SetStatus(IsDskOnAir
             ? $"DSK ON AIR ({DskActiveKind}, fade {DskFadeDurationMs}ms) — indipendente da CUT/FADE"
@@ -3420,6 +3458,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         if (IsPipOnAir != wasOnAir)
         {
+            NotifyManualConsoleOverride();
             string srcLabel = SelectedPipSourceOption?.DisplayLabel ?? "Sorgente";
             _logger.Info("PiP", $"PiP {(IsPipOnAir ? "ON AIR" : "OFF")} ({srcLabel}, Scale={Math.Round(PipScalePercent):0}%, Fade={PipFadeDurationMs}ms)");
             SetStatus(IsPipOnAir
@@ -3595,6 +3634,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (markDirty)
         {
             MarkDirty();
+            if (IsPipOnAir)
+            {
+                NotifyManualConsoleOverride();
+            }
         }
     }
 
@@ -3626,6 +3669,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             _suppressPipCallbacks = false;
         }
+
+        CueDock?.SyncSourcesAndPresets(Sources, DskPresets);
     }
 
     private void ResetPipToDefaults()
@@ -3680,6 +3725,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             _suppressPipCallbacks = false;
         }
+
+        CueDock?.SyncSourcesAndPresets(Sources, DskPresets);
     }
 
     [RelayCommand]
@@ -4187,6 +4234,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 }
 
                 UpdateMediaTransportState();
+                CueDock.RefreshAllSourceAvailability();
                 SetStatus($"Finestra '{result.Source.Name}' riconnessa (WGC 60fps)");
             }
             else
@@ -4229,6 +4277,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 }
 
                 UpdateMediaTransportState();
+                CueDock.RefreshAllSourceAvailability();
                 SetStatus($"Telecamera '{CameraBarName}' riconnessa ({CameraBarResolutionText})");
             }
             else
@@ -4249,6 +4298,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _switcherEngine.Cut();
         SyncSwitcherState();
         UpdateMediaTransportState();
+        NotifyManualConsoleOverride();
         StatusMessage = wasTransitioning
             ? $"CUT (FADE completato) -> {ProgramSource?.Name}"
             : $"CUT -> {ProgramSource?.Name}";
@@ -4277,6 +4327,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         UpdateMediaTransportState();
         if (IsTransitioning)
         {
+            NotifyManualConsoleOverride();
             StatusMessage = $"FADE ({FadeDurationMs}ms) -> {targetName}";
         }
     }
@@ -4303,6 +4354,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _ftbBlinkAccumulator = 0.0;
         IsFtbBlinkLit = _switcherEngine.IsFadeToBlack;
         SyncSwitcherState();
+        NotifyManualConsoleOverride();
         StatusMessage = IsFadeToBlack
             ? "FTB ATTIVO — Uscita Program oscurata a nero"
             : "FTB disattivato — Program ripristinato";
@@ -4872,6 +4924,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             bgm.IsSafeLocked = value;
         }
 
+        CueDock.IsSafeLocked = value;
+
         NotifyDskPresetsChanged();
         NotifyDeckManagementStates();
 
@@ -5234,6 +5288,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (markDirty)
         {
             MarkDirty();
+            if (IsDskOnAir)
+            {
+                NotifyManualConsoleOverride();
+            }
         }
     }
 
@@ -5883,6 +5941,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 tile.IsSignalLost = true;
             }
 
+            CueDock.RefreshAllSourceAvailability();
             SyncSwitcherState();
             UpdateMediaTransportState();
             SetStatus(alertMessage, isWarning: true);
@@ -6536,6 +6595,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 if (tile.IsSignalLost != lost)
                 {
                     tile.IsSignalLost = lost;
+                    CueDock.RefreshAllSourceAvailability();
                 }
 
                 long ver = _switcherEngine.GetSourceThumbnailVersion(tile.Source.Id);
@@ -6901,6 +6961,264 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             : "v0.0.0";
     }
 
+    // =========================================================================
+    // BRIDGE CUE-DRIVEN (ICueBridgeHost + ANTI-FALSO MANUAL OVERRIDE)
+    // =========================================================================
+
+    private void NotifyManualConsoleOverride(string reason = "Modifica manuale dalla console")
+    {
+        if (!_cueBridge.IsExecutingCue)
+        {
+            _cueEngine.NotifyManualOverride(reason);
+        }
+    }
+
+    private string? ResolveCueSourceName(string sourceId) =>
+        Sources.FirstOrDefault(t => string.Equals(t.Source.Id, sourceId, StringComparison.Ordinal))?.Name;
+
+    private ConsoleLiveCaptureSnapshot CaptureLiveConsoleSnapshot()
+    {
+        InputSource? active = ProgramSource ?? PreviewSource;
+        return new ConsoleLiveCaptureSnapshot(
+            TargetSourceId: active?.Id,
+            TargetSourceName: active?.Name,
+            IsDskOnAir: IsDskOnAir,
+            SelectedDskPresetId: SelectedDskPreset?.Id,
+            IsPipOnAir: IsPipOnAir,
+            SelectedPipSourceId: SelectedPipSourceOption?.SourceId,
+            IsBgmPlaying: IsAnyBgmPlaying);
+    }
+
+    bool ICueBridgeHost.IsSourceAvailableOnUi(string sourceId)
+    {
+        SourceTileViewModel? tile = Sources.FirstOrDefault(t =>
+            string.Equals(t.Source.Id, sourceId, StringComparison.Ordinal));
+        if (tile is null)
+        {
+            return false;
+        }
+
+        if (tile.IsSystemSource)
+        {
+            return true;
+        }
+
+        if (tile.IsSignalLost ||
+            tile.Source.IsOfflinePlaceholder ||
+            _switcherEngine.IsSourceSignalLost(sourceId))
+        {
+            return false;
+        }
+
+        if (tile.Source.Kind is SourceKind.Image or SourceKind.Media &&
+            !string.IsNullOrWhiteSpace(tile.Source.FilePath) &&
+            !File.Exists(tile.Source.FilePath))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    InputSource? ICueBridgeHost.FindSourceByIdOnUi(string sourceId) =>
+        Sources.FirstOrDefault(t => string.Equals(t.Source.Id, sourceId, StringComparison.Ordinal))?.Source;
+
+    void ICueBridgeHost.ApplyCuePreview(InputSource source)
+    {
+        if (_switcherEngine.IsTransitioning)
+        {
+            return;
+        }
+
+        _switcherEngine.SetPreview(source);
+        SyncSwitcherState();
+        UpdateMediaTransportState();
+    }
+
+    void ICueBridgeHost.ApplyCueVideoTransition(InputSource targetSource, CueTransitionMode transition, int? durationMs)
+    {
+        if (_switcherEngine.ProgramSource?.Id == targetSource.Id)
+        {
+            return;
+        }
+
+        if (_switcherEngine.IsTransitioning)
+        {
+            _switcherEngine.Cut();
+        }
+
+        _switcherEngine.SetPreview(targetSource);
+
+        if (transition == CueTransitionMode.Cut)
+        {
+            _switcherEngine.Cut();
+        }
+        else if (transition == CueTransitionMode.Fade)
+        {
+            int fadeMs = durationMs is > 0 ? Math.Clamp(durationMs.Value, 50, 5000) : FadeDurationMs;
+            _switcherEngine.StartFade(fadeMs);
+        }
+    }
+
+    void ICueBridgeHost.ApplyCueMediaStartMode(string sourceId, CueMediaStartMode startMode)
+    {
+        switch (startMode)
+        {
+            case CueMediaStartMode.PlayFromStart:
+                _switcherEngine.MediaSeek(sourceId, TimeSpan.Zero);
+                _switcherEngine.MediaPlay(sourceId);
+                break;
+
+            case CueMediaStartMode.Resume:
+                _switcherEngine.MediaPlay(sourceId);
+                break;
+
+            case CueMediaStartMode.Pause:
+                _switcherEngine.MediaPause(sourceId);
+                break;
+
+            case CueMediaStartMode.Stop:
+                _switcherEngine.MediaStopAndReset(sourceId);
+                break;
+        }
+    }
+
+    void ICueBridgeHost.ApplyCueDskAction(CueOverlayAction action)
+    {
+        if (!string.IsNullOrWhiteSpace(action.SlotId))
+        {
+            DskPresetViewModel? preset = DskPresets.FirstOrDefault(p =>
+                string.Equals(p.Id, action.SlotId, StringComparison.Ordinal))
+                ?? DskPresets.FirstOrDefault(p =>
+                    string.Equals(p.DisplayTitle, action.SlotId, StringComparison.OrdinalIgnoreCase));
+
+            if (preset is not null)
+            {
+                _suppressDskPresetSelection = true;
+                try
+                {
+                    SelectedDskPreset = preset;
+                }
+                finally
+                {
+                    _suppressDskPresetSelection = false;
+                }
+
+                LoadDskPresetIntoEditor(preset.Item);
+            }
+        }
+
+        bool isCurrentlyOnAir = _switcherEngine.CurrentDskState.IsOnAir;
+        switch (action.Mode)
+        {
+            case CueOverlayMode.Show:
+                if (!isCurrentlyOnAir)
+                {
+                    _switcherEngine.ToggleDskOnAir(DskFadeDurationMs);
+                }
+                break;
+
+            case CueOverlayMode.Hide:
+                if (isCurrentlyOnAir)
+                {
+                    _switcherEngine.ToggleDskOnAir(DskFadeDurationMs);
+                }
+                break;
+
+            case CueOverlayMode.Toggle:
+                _switcherEngine.ToggleDskOnAir(DskFadeDurationMs);
+                break;
+        }
+    }
+
+    void ICueBridgeHost.ApplyCuePipAction(CueOverlayAction action)
+    {
+        if (!string.IsNullOrWhiteSpace(action.SlotId))
+        {
+            PipSourceOption? option = PipSourceOptions.FirstOrDefault(o =>
+                string.Equals(o.SourceId, action.SlotId, StringComparison.Ordinal));
+            if (option is not null)
+            {
+                _suppressPipCallbacks = true;
+                try
+                {
+                    SelectedPipSourceOption = option;
+                }
+                finally
+                {
+                    _suppressPipCallbacks = false;
+                }
+
+                PushPipConfigToEngine(markDirty: false);
+            }
+        }
+
+        switch (action.Mode)
+        {
+            case CueOverlayMode.Show:
+                _switcherEngine.SetPipOnAir(true);
+                break;
+
+            case CueOverlayMode.Hide:
+                _switcherEngine.SetPipOnAir(false);
+                break;
+
+            case CueOverlayMode.Toggle:
+                _switcherEngine.TogglePipOnAir();
+                break;
+        }
+    }
+
+    IReadOnlyList<string> ICueBridgeHost.GetTargetBgmTrackIds(bool includeFirstTrackWhenNonePlaying)
+    {
+        var playing = BgmTracks
+            .Where(t => t.IsPlaying)
+            .Select(t => t.TrackId)
+            .ToList();
+
+        if (playing.Count == 0 && includeFirstTrackWhenNonePlaying && BgmTracks.Count > 0)
+        {
+            playing.Add(BgmTracks[0].TrackId);
+        }
+
+        return playing;
+    }
+
+    double ICueBridgeHost.GetBgmTrackVolumeDb(string trackId)
+    {
+        BgmTrackViewModel? track = BgmTracks.FirstOrDefault(t =>
+            string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
+        return track?.VolumeDb ?? 0.0;
+    }
+
+    void ICueBridgeHost.SyncBgmTrackVolumeUi(string trackId, double volumeDb)
+    {
+        BgmTrackViewModel? track = BgmTracks.FirstOrDefault(t =>
+            string.Equals(t.TrackId, trackId, StringComparison.Ordinal));
+        track?.ApplyVolumeDbFromCue(volumeDb);
+    }
+
+    void ICueBridgeHost.ApplyCueStageMessage(string stageMessage)
+    {
+        CurrentCueStageMessage = stageMessage;
+    }
+
+    void ICueBridgeHost.ApplyCueStageTimerCommand(CueStageTimerCommand command, int? durationSec)
+    {
+        // Aggancio pronto per Step 7C (Stage Monitor & timer locale); no-op sicura in Step 7B
+        _logger.Info("Cue", $"Comando Stage Timer '{command}' (durata={durationSec?.ToString() ?? "n/d"}s) registrato per Step 7C");
+    }
+
+    void ICueBridgeHost.CompleteCueExecutionUi(CueItem cue)
+    {
+        SyncSwitcherState();
+        UpdateMediaTransportState();
+        PushWebRemoteSnapshot();
+
+        string numPart = string.IsNullOrWhiteSpace(cue.Number) ? string.Empty : $"[{cue.Number}] ";
+        SetStatus($"Cue {numPart}{cue.Title} eseguito");
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -6911,6 +7229,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _disposed = true;
         _uiRefreshTimer.Stop();
         _uiRefreshTimer.Tick -= OnUiTimerTick;
+
+        CueDock.Dispose();
+        _cueEngine.Dispose();
+        _cueBridge.Dispose();
 
         PreviewAudioStrip.UserModified -= MarkDirty;
         ProgramAudioStrip.UserModified -= MarkDirty;

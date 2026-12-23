@@ -1626,4 +1626,363 @@
     </Setter>
   </Style>
 
+  <!-- ======================================================================= -->
+  <!-- CUE DOCK / SCALETTA OPERATIVA (STEP 7B — BROADCAST DARK MATTE)          -->
+  <!-- ======================================================================= -->
+
+  <!-- Top Bar SCALETTA ToggleButton -->
+  <Style Selector="ToggleButton.bc-cue-dock-toggle">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ToggleButton.bc-cue-dock-toggle:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="#434957" />
+  </Style>
+  <Style Selector="ToggleButton.bc-cue-dock-toggle:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+
+  <!-- Header State Badge (IDLE / LIVE / OVERRIDE) -->
+  <Style Selector="Border.bc-cue-state-badge">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="6,2" />
+  </Style>
+  <Style Selector="Border.bc-cue-state-badge TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-state-badge.is-live">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-state-badge.is-live TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-state-badge.is-override">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-state-badge.is-override TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+
+  <!-- Compact Header Toggle (Settings / Inspector) -->
+  <Style Selector="ToggleButton.bc-cue-header-toggle">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="Padding" Value="6,0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ToggleButton.bc-cue-header-toggle:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.bc-cue-header-toggle:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="#1E293B" />
+    <Setter Property="BorderBrush" Value="#38BDF8" />
+    <Setter Property="Foreground" Value="#E0F2FE" />
+  </Style>
+
+  <!-- Authoring Toolbar Buttons -->
+  <Style Selector="Button.bc-cue-tool-btn">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="23" />
+    <Setter Property="Padding" Value="7,0" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-cue-tool-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="BorderBrush" Value="#4B5263" />
+  </Style>
+  <Style Selector="Button.bc-cue-tool-btn:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+  <Style Selector="Button.bc-cue-tool-btn.accent">
+    <Setter Property="Background" Value="#14291E" />
+    <Setter Property="BorderBrush" Value="#22C55E" />
+    <Setter Property="Foreground" Value="#86EFAC" />
+  </Style>
+  <Style Selector="Button.bc-cue-tool-btn.accent:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#1B3A29" />
+  </Style>
+  <Style Selector="Button.bc-cue-tool-btn.subtle">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="Height" Value="21" />
+    <Setter Property="FontSize" Value="9.5" />
+  </Style>
+  <Style Selector="Button.bc-cue-tool-btn.subtle:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.bc-cue-tool-btn.danger">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="Foreground" Value="#FCA5A5" />
+    <Setter Property="BorderBrush" Value="#4C2023" />
+    <Setter Property="Height" Value="21" />
+    <Setter Property="FontSize" Value="9.5" />
+  </Style>
+  <Style Selector="Button.bc-cue-tool-btn.danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+
+  <!-- Cue List & Rows -->
+  <Style Selector="ListBox.bc-cue-list">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,4" />
+  </Style>
+  <Style Selector="ListBox.bc-cue-list ListBoxItem">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="ListBox.bc-cue-list ListBoxItem:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBox.bc-cue-list ListBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <Style Selector="Border.bc-cue-row">
+    <Setter Property="Background" Value="{StaticResource BgPanelBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+    <Setter Property="BorderThickness" Value="3,1,1,1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="5,5" />
+  </Style>
+  <Style Selector="ListBox.bc-cue-list ListBoxItem:pointerover Border.bc-cue-row">
+    <Setter Property="Background" Value="#20232A" />
+    <Setter Property="BorderBrush" Value="#3E4452" />
+  </Style>
+  <Style Selector="ListBox.bc-cue-list ListBoxItem:selected Border.bc-cue-row">
+    <Setter Property="Background" Value="#222731" />
+    <Setter Property="BorderBrush" Value="#5B657A" />
+  </Style>
+  <Style Selector="Border.bc-cue-row.is-active">
+    <Setter Property="Background" Value="#12261B" />
+    <Setter Property="BorderBrush" Value="#16A34A" />
+  </Style>
+  <Style Selector="ListBox.bc-cue-list ListBoxItem:selected Border.bc-cue-row.is-active">
+    <Setter Property="Background" Value="#163022" />
+    <Setter Property="BorderBrush" Value="#22C55E" />
+  </Style>
+  <Style Selector="Border.bc-cue-row.is-overridden">
+    <Setter Property="Background" Value="#281E0E" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="ListBox.bc-cue-list ListBoxItem:selected Border.bc-cue-row.is-overridden">
+    <Setter Property="Background" Value="#332612" />
+    <Setter Property="BorderBrush" Value="#FBBF24" />
+  </Style>
+  <Style Selector="Border.bc-cue-row.is-standby">
+    <Setter Property="Background" Value="#10222A" />
+    <Setter Property="BorderBrush" Value="#06B6D4" />
+  </Style>
+  <Style Selector="ListBox.bc-cue-list ListBoxItem:selected Border.bc-cue-row.is-standby">
+    <Setter Property="Background" Value="#142C36" />
+    <Setter Property="BorderBrush" Value="#22D3EE" />
+  </Style>
+
+  <!-- Cue Row Action Pills -->
+  <Style Selector="Border.bc-cue-pill">
+    <Setter Property="Background" Value="#1F232B" />
+    <Setter Property="BorderBrush" Value="#343A46" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="4,1" />
+    <Setter Property="Margin" Value="0,2,3,0" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill TextBlock">
+    <Setter Property="Foreground" Value="#CBD5E1" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.video">
+    <Setter Property="Background" Value="#182230" />
+    <Setter Property="BorderBrush" Value="#3B82F6" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.video TextBlock">
+    <Setter Property="Foreground" Value="#93C5FD" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.dsk">
+    <Setter Property="Background" Value="#261D32" />
+    <Setter Property="BorderBrush" Value="#A855F7" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.dsk TextBlock">
+    <Setter Property="Foreground" Value="#D8B4FE" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.pip">
+    <Setter Property="Background" Value="#15282D" />
+    <Setter Property="BorderBrush" Value="#06B6D4" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.pip TextBlock">
+    <Setter Property="Foreground" Value="#67E8F9" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.bgm">
+    <Setter Property="Background" Value="#2A2213" />
+    <Setter Property="BorderBrush" Value="#F59E0B" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.bgm TextBlock">
+    <Setter Property="Foreground" Value="#FCD34D" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.auto">
+    <Setter Property="Background" Value="#132A1C" />
+    <Setter Property="BorderBrush" Value="#22C55E" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.auto TextBlock">
+    <Setter Property="Foreground" Value="#86EFAC" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.stage">
+    <Setter Property="Background" Value="#242730" />
+    <Setter Property="BorderBrush" Value="#64748B" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.note">
+    <Setter Property="Background" Value="#27241D" />
+    <Setter Property="BorderBrush" Value="#A16207" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.note TextBlock">
+    <Setter Property="Foreground" Value="#FDE68A" />
+  </Style>
+
+  <!-- Cue Row Status Pill (ON AIR / OVR / NEXT) -->
+  <Style Selector="Border.bc-cue-status-pill">
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="5,1" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-status-pill.is-active">
+    <Setter Property="Background" Value="#16A34A" />
+    <Setter Property="BorderBrush" Value="#4ADE80" />
+  </Style>
+  <Style Selector="Border.bc-cue-status-pill.is-active TextBlock">
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+  <Style Selector="Border.bc-cue-status-pill.is-overridden">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="BorderBrush" Value="#FDE68A" />
+  </Style>
+  <Style Selector="Border.bc-cue-status-pill.is-overridden TextBlock">
+    <Setter Property="Foreground" Value="#111214" />
+  </Style>
+  <Style Selector="Border.bc-cue-status-pill.is-standby">
+    <Setter Property="Background" Value="#0E7490" />
+    <Setter Property="BorderBrush" Value="#22D3EE" />
+  </Style>
+  <Style Selector="Border.bc-cue-status-pill.is-standby TextBlock">
+    <Setter Property="Foreground" Value="#ECFEFF" />
+  </Style>
+
+  <!-- Inspector Compact Controls -->
+  <Style Selector="TextBox.bc-cue-input">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Padding" Value="6,3" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="ComboBox.bc-cue-combo">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Padding" Value="6,2" />
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="NumericUpDown.bc-cue-num">
+    <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="10.5" />
+  </Style>
+
+  <!-- Secondary GO Bar Buttons (NEXT ↑ / NEXT ↓ / RE-FIRE / RESET) -->
+  <Style Selector="Button.bc-cue-secondary-btn">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="4,0" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="9.5" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-cue-secondary-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceHoverBrush}" />
+    <Setter Property="BorderBrush" Value="#555D6E" />
+  </Style>
+  <Style Selector="Button.bc-cue-secondary-btn:disabled">
+    <Setter Property="Opacity" Value="0.38" />
+  </Style>
+
+  <!-- Primary Broadcast GO Button (#16A34A / Hover #15803D) -->
+  <Style Selector="Button.bc-cue-go-btn">
+    <Setter Property="Background" Value="#16A34A" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+    <Setter Property="BorderBrush" Value="#4ADE80" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="MinHeight" Value="50" />
+    <Setter Property="Padding" Value="12,7" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.bc-cue-go-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#15803D" />
+    <Setter Property="BorderBrush" Value="#86EFAC" />
+  </Style>
+  <Style Selector="Button.bc-cue-go-btn:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="#166534" />
+  </Style>
+  <Style Selector="Button.bc-cue-go-btn:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="#1E232A" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+
 </Styles>

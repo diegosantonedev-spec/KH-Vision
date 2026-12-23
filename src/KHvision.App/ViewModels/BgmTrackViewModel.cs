@@ -156,6 +156,23 @@ public sealed partial class BgmTrackViewModel : ObservableObject
         VolumeDb = 0.0;
     }
 
+    /// <summary>
+    /// Aggiorna il fader UI da una rampa BGM eseguita da Cue senza ri-notificare il motore o sporcare il progetto.
+    /// </summary>
+    public void ApplyVolumeDbFromCue(double volumeDb)
+    {
+        double clamped = Math.Clamp(volumeDb, -60.0, 6.0);
+        _suppressCallbacks = true;
+        try
+        {
+            VolumeDb = clamped;
+        }
+        finally
+        {
+            _suppressCallbacks = false;
+        }
+    }
+
     [RelayCommand]
     private void Remove()
     {

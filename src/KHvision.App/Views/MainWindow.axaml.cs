@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -60,6 +61,7 @@ public partial class MainWindow : Window
     private bool _allowCloseAfterDirtyCheck;
     private bool _isWindowClosed;
     private bool _isShowingUpdateOrNoticeDialog;
+    private double _lastCueDockWidth = 356;
 
     public MainWindow()
     {
@@ -110,6 +112,7 @@ public partial class MainWindow : Window
             _boundViewModel.PickDskLogoRequested -= OnPickDskLogoRequested;
             _boundViewModel.OpenUpdateDialogRequested -= OnOpenUpdateDialogRequested;
             _boundViewModel.OpenNoticesDialogRequested -= OnOpenNoticesDialogRequested;
+            _boundViewModel.CueDock.PropertyChanged -= OnCueDockPropertyChanged;
         }
 
         _boundViewModel = DataContext as MainWindowViewModel;
@@ -138,6 +141,48 @@ public partial class MainWindow : Window
             _boundViewModel.PickDskLogoRequested += OnPickDskLogoRequested;
             _boundViewModel.OpenUpdateDialogRequested += OnOpenUpdateDialogRequested;
             _boundViewModel.OpenNoticesDialogRequested += OnOpenNoticesDialogRequested;
+            _boundViewModel.CueDock.PropertyChanged += OnCueDockPropertyChanged;
+            ApplyCueDockColumnLayout(_boundViewModel.CueDock.IsCueDockVisible);
+        }
+    }
+
+    private void OnCueDockPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CueDockViewModel.IsCueDockVisible) && _boundViewModel is not null)
+        {
+            ApplyCueDockColumnLayout(_boundViewModel.CueDock.IsCueDockVisible);
+        }
+    }
+
+    private void ApplyCueDockColumnLayout(bool isVisible)
+    {
+        if (WorkspaceGrid is null || WorkspaceGrid.ColumnDefinitions.Count < 3)
+        {
+            return;
+        }
+
+        ColumnDefinition dockCol = WorkspaceGrid.ColumnDefinitions[0];
+        ColumnDefinition splitterCol = WorkspaceGrid.ColumnDefinitions[1];
+
+        if (isVisible)
+        {
+            double width = Math.Clamp(_lastCueDockWidth, 320, 440);
+            dockCol.MinWidth = 310;
+            dockCol.MaxWidth = 460;
+            dockCol.Width = new GridLength(width, GridUnitType.Pixel);
+            splitterCol.Width = new GridLength(8, GridUnitType.Pixel);
+        }
+        else
+        {
+            if (dockCol.ActualWidth >= 300)
+            {
+                _lastCueDockWidth = dockCol.ActualWidth;
+            }
+
+            dockCol.MinWidth = 0;
+            dockCol.MaxWidth = double.PositiveInfinity;
+            dockCol.Width = new GridLength(0, GridUnitType.Pixel);
+            splitterCol.Width = new GridLength(0, GridUnitType.Pixel);
         }
     }
 
@@ -365,20 +410,39 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Disattiva Spazio/Invio se il focus è dentro una TextBox o un menu ComboBox aperto
-        if (IsTextInputOrDropdownFocused(e.Source))
-        {
-            return;
-        }
-
+        // Scorciatoia SPAZIO protetta (fase Tunnel):
+        // - Con Cue Dock aperto: esegue Cue GO (solo se nessun dialog/controllo input focalizzato e Standby valido)
+        // - Con Cue Dock chiuso: esegue FADE come in modalità switcher libero
         if (e.Key == Key.Space)
         {
+            if (HasOpenChildOrModalDialog() || IsInputOrSelectionControlFocused(e.Source))
+            {
+                return;
+            }
+
+            if (_boundViewModel.CueDock.IsCueDockVisible)
+            {
+                if (_boundViewModel.CueDock.CanGo && _boundViewModel.CueDock.GoCommand.CanExecute(null))
+                {
+                    e.Handled = true;
+                    _boundViewModel.CueDock.GoCommand.Execute(null);
+                }
+
+                return;
+            }
+
             e.Handled = true;
             if (_boundViewModel.FadeCommand.CanExecute(null))
             {
                 _boundViewModel.FadeCommand.Execute(null);
             }
 
+            return;
+        }
+
+        // Disattiva Invio se il focus è dentro una TextBox o un menu ComboBox aperto
+        if (IsTextInputOrDropdownFocused(e.Source))
+        {
             return;
         }
 
@@ -390,6 +454,59 @@ public partial class MainWindow : Window
                 _boundViewModel.CutCommand.Execute(null);
             }
         }
+    }
+
+    private bool HasOpenChildOrModalDialog()
+    {
+        if (_isShowingUpdateOrNoticeDialog || _isHandlingProjectAction)
+        {
+            return true;
+        }
+
+        foreach (Window owned in OwnedWindows)
+        {
+            if (owned.IsVisible)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsInputOrSelectionControlFocused(object? eventSource)
+    {
+        if (IsProtectedInputControl(eventSource))
+        {
+            return true;
+        }
+
+        IInputElement? focused = FocusManager?.GetFocusedElement();
+        return IsProtectedInputControl(focused);
+    }
+
+    private static bool IsProtectedInputControl(object? candidate)
+    {
+        if (candidate is TextBox or NumericUpDown or ComboBox or AutoCompleteBox or Slider or CheckBox or ToggleSwitch)
+        {
+            return true;
+        }
+
+        if (candidate is Visual visual)
+        {
+            if (visual.FindAncestorOfType<TextBox>(includeSelf: true) is not null ||
+                visual.FindAncestorOfType<NumericUpDown>(includeSelf: true) is not null ||
+                visual.FindAncestorOfType<ComboBox>(includeSelf: true) is not null ||
+                visual.FindAncestorOfType<AutoCompleteBox>(includeSelf: true) is not null ||
+                visual.FindAncestorOfType<Slider>(includeSelf: true) is not null ||
+                visual.FindAncestorOfType<CheckBox>(includeSelf: true) is not null ||
+                visual.FindAncestorOfType<ToggleSwitch>(includeSelf: true) is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool IsTextInputOrDropdownFocused(object? eventSource)
