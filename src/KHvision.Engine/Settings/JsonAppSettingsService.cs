@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using KHvision.Core.Interfaces;
 using KHvision.Core.Localization;
 using KHvision.Core.Models;
@@ -13,12 +12,7 @@ namespace KHvision.Engine.Settings;
 /// </summary>
 public sealed class JsonAppSettingsService : IAppSettingsService
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
+    private static readonly JsonSerializerOptions SerializerOptions = AppSettings.JsonSerializerOptions;
 
     private const int SaveDebounceMs = 120;
 
@@ -198,6 +192,7 @@ public sealed class JsonAppSettingsService : IAppSettingsService
 
     private void WriteNormalizedAtomic(AppSettings normalized)
     {
+        normalized.Normalize();
         normalized.UiLanguage = SupportedLanguages.Normalize(normalized.UiLanguage);
         lock (_ioLock)
         {

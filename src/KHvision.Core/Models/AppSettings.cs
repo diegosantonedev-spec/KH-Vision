@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using KHvision.Core.Captions;
 using KHvision.Core.Localization;
 
 namespace KHvision.Core.Models;
@@ -12,12 +15,25 @@ public sealed class AppSettings
     public const string Canvas1080p = "1920x1080";
     public const string Canvas720p = "1280x720";
 
+    /// <summary>
+    /// Opzioni JSON canoniche per serializzazione e deserializzazione retrocompatibile di settings.json.
+    /// Enum serializzati come stringhe leggibili (accettano anche valori numerici in lettura).
+    /// </summary>
+    public static JsonSerializerOptions JsonSerializerOptions { get; } = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     public VideoAppSettings Video { get; set; } = new();
     public AudioAppSettings Audio { get; set; } = new();
     public KhTimerAppSettings KhTimer { get; set; } = new();
     public GeneralAppSettings General { get; set; } = new();
     public StageMonitorConfig StageMonitor { get; set; } = new();
     public WebRemoteSettings WebRemote { get; set; } = new();
+    public CaptionsSettings Captions { get; set; } = new();
 
     /// <summary>
     /// Lingua dell'interfaccia utente ("en" predefinito, "it" Italiano).
@@ -52,6 +68,8 @@ public sealed class AppSettings
         StageMonitor.Normalize();
         WebRemote ??= new WebRemoteSettings();
         WebRemote.Normalize();
+        Captions ??= new CaptionsSettings();
+        Captions.Normalize();
         UiLanguage = SupportedLanguages.Normalize(UiLanguage);
 
         Video.TargetFps = Video.TargetFps == 60 ? 60 : 50;
@@ -130,6 +148,7 @@ public sealed class AppSettings
         },
         StageMonitor = StageMonitor.Clone(),
         WebRemote = WebRemote.Clone(),
+        Captions = (Captions ?? new CaptionsSettings()).Clone(),
         UiLanguage = SupportedLanguages.Normalize(UiLanguage),
         CheckUpdatesOnStartup = CheckUpdatesOnStartup,
         IncludeBetaUpdates = IncludeBetaUpdates,

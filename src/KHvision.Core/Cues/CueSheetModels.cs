@@ -24,6 +24,7 @@ public sealed class CueItem
     public CueAudioAction? Audio { get; set; }
     public CueStageAction? Stage { get; set; }
     public CueTriggerAction? Trigger { get; set; }
+    public CueCaptionsAction? Captions { get; set; }
 
     /// <summary>
     /// Indica se il Cue può essere selezionato in Standby ed eseguito con GO (esclude i SectionHeader).
@@ -60,6 +61,7 @@ public sealed class CueItem
         Audio?.Normalize();
         Stage?.Normalize();
         Trigger?.Normalize();
+        Captions?.Normalize();
 
         return this;
     }

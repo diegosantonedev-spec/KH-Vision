@@ -1,3 +1,5 @@
+using KHvision.Core.Captions;
+
 namespace KHvision.Core.Cues;
 
 /// <summary>
@@ -167,6 +169,27 @@ public sealed class CueTriggerAction
         }
 
         _autoDelayMs = Math.Max(0, _autoDelayMs);
+        return this;
+    }
+}
+
+/// <summary>
+/// Azione parziale rivolta al modulo Offline Live Captions all'esecuzione di un Cue.
+/// </summary>
+public sealed class CueCaptionsAction
+{
+    public CueCaptionsMode Mode { get; set; } = CueCaptionsMode.NoChange;
+    public string? SourceLanguageOverride { get; set; }
+    public bool? TranslateToEnglishOverride { get; set; }
+
+    public CueCaptionsAction Normalize()
+    {
+        if (!Enum.IsDefined(Mode))
+        {
+            Mode = CueCaptionsMode.NoChange;
+        }
+
+        SourceLanguageOverride = CaptionLanguageHelper.NormalizeOptionalLanguage(SourceLanguageOverride);
         return this;
     }
 }

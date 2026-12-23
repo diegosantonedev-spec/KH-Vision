@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KHvision.Core.Captions;
 using KHvision.Core.Cues;
 using KHvision.Core.Enums;
 
@@ -33,6 +34,7 @@ public sealed class ProjectDocument
     public ProjectKhTimerPreferences? KhTimerPreferences { get; set; }
     public PipConfig? PipConfig { get; set; }
     public ShowCueSheet? ShowCueSheet { get; set; }
+    public ProjectCaptionsOverrides? Captions { get; set; }
     public List<ProjectSourceEntry> Sources { get; set; } = [];
     public List<ProjectBgmTrackEntry> BgmTracks { get; set; } = [];
     public List<DskPresetItem> DskPresets { get; set; } = [];
