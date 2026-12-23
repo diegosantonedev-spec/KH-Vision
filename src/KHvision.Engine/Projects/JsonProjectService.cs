@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using KHvision.Core.Interfaces;
 using KHvision.Core.Models;
 
@@ -12,13 +11,7 @@ namespace KHvision.Engine.Projects;
 /// </summary>
 public sealed class JsonProjectService : IProjectService
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter() }
-    };
+    private static readonly JsonSerializerOptions SerializerOptions = ProjectDocument.JsonSerializerOptions;
 
     private readonly IAppLogger _logger;
 
@@ -98,6 +91,7 @@ public sealed class JsonProjectService : IProjectService
             doc.OutputPreferences ??= new ProjectOutputPreferences();
             doc.AudioPreferences ??= new ProjectAudioPreferences();
             doc.PipConfig = doc.PipConfig?.Normalize();
+            doc.ShowCueSheet = doc.ShowCueSheet?.Normalize();
             doc.Sources ??= [];
             doc.BgmTracks ??= [];
             doc.DskPresets ??= [];
