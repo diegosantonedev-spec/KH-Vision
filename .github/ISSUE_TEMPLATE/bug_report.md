@@ -10,7 +10,7 @@ assignees: ""
 A brief description of the issue and when it happens.
 
 ## Environment
-- **KHvision Version:** (e.g. `0.6.0-beta` — visible in the `Settings` window header)
+- **KHvision Version:** (e.g. `0.7.0-beta` — visible in the `Settings` window header)
 - **Distribution:** (Installer `.exe` / Portable `.zip` / Built from source)
 - **Windows Version & Build:** (run `winver`, e.g. `Windows 11 24H2 Build 26100`)
 - **GPU & Driver Version:** (e.g. `Intel Iris Xe / NVIDIA RTX 4060 — Driver xxx.xx`)

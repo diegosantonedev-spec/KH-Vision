@@ -30,9 +30,9 @@ public partial class UpdateNotificationDialog : Window
         : this(new UpdateCheckResult
         {
             Succeeded = true,
-            CurrentVersion = "0.6.0-beta",
+            CurrentVersion = "0.7.0-beta",
             IsUpdateAvailable = true,
-            TargetVersion = "0.7.0",
+            TargetVersion = "0.8.0",
             TargetChannel = "stable",
             DownloadUrl = UpdateManifestConfig.FallbackReleasesUrl
         })

@@ -1,7 +1,7 @@
 # Third-Party Notices
 
 KHvision is licensed under the [MIT License](LICENSE) (Copyright (c) 2026 Diego Santone).
-This document lists the third-party libraries, runtime binaries, and build tools used by KHvision, along with their exact versions and license terms as verified against the solution project files (`src/KHvision.Core/KHvision.Core.csproj`, `src/KHvision.Engine/KHvision.Engine.csproj`, `src/KHvision.App/KHvision.App.csproj`), `scripts/setup-ffmpeg.ps1`, and `installer/KHvision.iss`.
+This document lists the third-party libraries, runtime binaries, and build tools used by KHvision, along with their exact versions and license terms as verified against the solution project files (`src/KHvision.Core/KHvision.Core.csproj`, `src/KHvision.Engine/KHvision.Engine.csproj`, `src/KHvision.App/KHvision.App.csproj`, `src/KHvision.CaptionsWorker/KHvision.CaptionsWorker.csproj`), `scripts/setup-ffmpeg.ps1`, and `installer/KHvision.iss`.
 
 ---
 
@@ -57,6 +57,14 @@ KHvision uses **FFmpeg 8.1** for video/audio media playback and background music
 | `Avalonia.Fonts.Inter` | `11.3.0` | MIT (package) / SIL OFL 1.1 (Inter font) | Avalonia Team & Rasmus Andersson — <https://rsms.me/inter/> | Embedded Inter UI typeface |
 | `CommunityToolkit.Mvvm` | `8.4.0` | MIT | Microsoft / .NET Foundation — <https://github.com/CommunityToolkit/dotnet> | MVVM source generators and observable primitives |
 | `QRCoder` | `1.6.0` | MIT | Raffael Herrmann — <https://github.com/codebude/QRCoder> | In-memory QR code generation for LAN Web-Remote pairing |
+
+### `KHvision.CaptionsWorker`
+
+| Package | Version | License | Author / Project | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `Whisper.net` | `1.9.6` | MIT | Sandro Hanea — <https://github.com/sandrohanea/whisper.net> | Managed .NET bindings for offline `whisper.cpp` speech recognition |
+| `Whisper.net.Runtime` | `1.9.6` | MIT | Sandro Hanea / Georgi Gerganov (`whisper.cpp`) — <https://github.com/ggml-org/whisper.cpp> | Windows x64 CPU native runtime for offline captions |
+| `Whisper.net.Runtime.Vulkan` | `1.9.6` | MIT | Sandro Hanea / Georgi Gerganov (`whisper.cpp`) — <https://github.com/ggml-org/whisper.cpp> | Windows x64 Vulkan GPU native runtime for offline captions |
 
 ---
 

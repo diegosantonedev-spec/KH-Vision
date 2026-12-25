@@ -5,12 +5,14 @@
 .DESCRIPTION
     1. Legge <Version> automaticamente da Directory.Build.props (senza mai modificarlo) e ricava la versione numerica Windows X.Y.Z.W.
     2. Verifica la presenza delle 5 DLL FFmpeg 8.1 LGPL in native/ffmpeg/.
-    3. Esegue dotnet publish self-contained win-x64 in dist/publish/win-x64/ (staging pulito).
-    4. Copia native/ffmpeg/*.dll e i soli asset brand usati a runtime in dist/publish/win-x64/ verificando tutti i file essenziali.
-    5. Genera sempre lo zip portabile dist/<version>/KHvision-<version>-portable-win-x64.zip.
-    6. Cerca automaticamente ISCC.exe (Inno Setup 6): se presente compila installer/KHvision.iss generando
+    3. Esegue dotnet publish self-contained win-x64 di KHvision.App in dist/publish/win-x64/ (staging pulito).
+    4. Pubblica KHvision.CaptionsWorker self-contained win-x64 in dist/publish/win-x64/captions-worker/ mantenendo
+       solo i runtime Windows x64 (CPU + Vulkan, senza Linux/macOS/ARM/x86/CUDA/Metal).
+    5. Copia native/ffmpeg/*.dll e i soli asset brand usati a runtime in dist/publish/win-x64/ verificando tutti i file essenziali.
+    6. Genera sempre lo zip portabile dist/<version>/KHvision-<version>-portable-win-x64.zip.
+    7. Cerca automaticamente ISCC.exe (Inno Setup 6): se presente compila installer/KHvision.iss generando
        dist/<version>/KHvision-Setup-<version>-win-x64.exe; altrimenti completa la build portabile e mostra il comando winget.
-    7. Genera dist/<version>/SHA256SUMS.txt con gli hash SHA-256 di tutti gli artefatti creati.
+    8. Genera dist/<version>/SHA256SUMS.txt con gli hash SHA-256 di tutti gli artefatti creati.
 #>
 
 [CmdletBinding()]
@@ -21,6 +23,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $PropsPath = Join-Path $RepoRoot 'Directory.Build.props'
 $AppCsproj = Join-Path $RepoRoot 'src\KHvision.App\KHvision.App.csproj'
+$CaptionsWorkerCsproj = Join-Path $RepoRoot 'src\KHvision.CaptionsWorker\KHvision.CaptionsWorker.csproj'
 $FfmpegSourceDir = Join-Path $RepoRoot 'native\ffmpeg'
 $BrandingSourceDir = Join-Path $RepoRoot 'assets\branding'
 $DistDir = Join-Path $RepoRoot 'dist'
@@ -39,6 +42,23 @@ $RequiredBrandingFiles = @(
     'khvision.ico',
     'windows_app_icon.png',
     'logo_white_trimmed.png'
+)
+
+$RequiredCaptionsWorkerFiles = @(
+    'KHvision.CaptionsWorker.exe',
+    'KHvision.CaptionsWorker.dll',
+    'KHvision.CaptionsWorker.deps.json',
+    'KHvision.CaptionsWorker.runtimeconfig.json',
+    'Whisper.net.dll',
+    'runtimes\win-x64\ggml-base-whisper.dll',
+    'runtimes\win-x64\ggml-cpu-whisper.dll',
+    'runtimes\win-x64\ggml-whisper.dll',
+    'runtimes\win-x64\whisper.dll',
+    'runtimes\vulkan\win-x64\ggml-base-whisper.dll',
+    'runtimes\vulkan\win-x64\ggml-cpu-whisper.dll',
+    'runtimes\vulkan\win-x64\ggml-vulkan-whisper.dll',
+    'runtimes\vulkan\win-x64\ggml-whisper.dll',
+    'runtimes\vulkan\win-x64\whisper.dll'
 )
 
 # 1. Legge <Version> da Directory.Build.props (sola lettura)
@@ -107,7 +127,7 @@ if ($missingDlls.Count -gt 0) {
     exit 1
 }
 
-Write-Host '[1/7] Verifica FFmpeg 8.1 LGPL (5/5 DLL presenti): OK' -ForegroundColor Green
+Write-Host '[1/8] Verifica FFmpeg 8.1 LGPL (5/5 DLL presenti): OK' -ForegroundColor Green
 
 # 3. Pulizia cartella publish + dotnet publish Release self-contained win-x64
 New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
@@ -117,7 +137,7 @@ if (Test-Path $PublishDir) {
 }
 New-Item -ItemType Directory -Path $PublishDir -Force | Out-Null
 
-Write-Host '[2/7] Pubblicazione Release self-contained (win-x64)...' -ForegroundColor Cyan
+Write-Host '[2/8] Pubblicazione KHvision.App Release self-contained (win-x64)...' -ForegroundColor Cyan
 & dotnet publish $AppCsproj `
     -c Release `
     -r win-x64 `
@@ -127,11 +147,55 @@ Write-Host '[2/7] Pubblicazione Release self-contained (win-x64)...' -Foreground
     -o $PublishDir
 
 if ($LASTEXITCODE -ne 0) {
-    throw "dotnet publish fallito con exit code $LASTEXITCODE."
+    throw "dotnet publish (KHvision.App) fallito con exit code $LASTEXITCODE."
 }
 
-# 4. Copia native/ffmpeg/*.dll e i soli asset brand usati a runtime nella cartella pubblicata + verifica file essenziali
-Write-Host '[3/7] Copia runtime FFmpeg e asset brand essenziali...' -ForegroundColor Cyan
+# 4. Pubblicazione pulita captions-worker self-contained win-x64 (solo runtime Windows x64 CPU + Vulkan)
+Write-Host '[3/8] Pubblicazione captions-worker self-contained (win-x64 CPU + Vulkan)...' -ForegroundColor Cyan
+$publishWorkerDir = Join-Path $PublishDir 'captions-worker'
+if (Test-Path $publishWorkerDir) {
+    Remove-Item -Path $publishWorkerDir -Recurse -Force
+}
+New-Item -ItemType Directory -Path $publishWorkerDir -Force | Out-Null
+
+& dotnet publish $CaptionsWorkerCsproj `
+    -c Release `
+    -r win-x64 `
+    --self-contained true `
+    -p:DebugType=None `
+    -p:DebugSymbols=false `
+    -o $publishWorkerDir
+
+if ($LASTEXITCODE -ne 0) {
+    throw "dotnet publish (KHvision.CaptionsWorker) fallito con exit code $LASTEXITCODE."
+}
+
+# Rimozione rigorosa di file non-Windows x64 (Linux, macOS, ARM, x86, CUDA, Metal, header/PDB)
+$workerKernelsDir = Join-Path $publishWorkerDir 'kernels'
+if (Test-Path $workerKernelsDir) {
+    Remove-Item -Path $workerKernelsDir -Recurse -Force
+}
+
+Get-ChildItem -Path $publishWorkerDir -File | Where-Object {
+    $_.Extension -in @('.pdb', '.h') -or $_.Name -match '^(ggml-common\.h|ggml-metal-impl\.h)$'
+} | Remove-Item -Force
+
+$workerRuntimesDir = Join-Path $publishWorkerDir 'runtimes'
+if (Test-Path $workerRuntimesDir) {
+    Get-ChildItem -Path $workerRuntimesDir -Directory | Where-Object {
+        $_.Name -notin @('win-x64', 'vulkan')
+    } | Remove-Item -Recurse -Force
+
+    $workerVulkanDir = Join-Path $workerRuntimesDir 'vulkan'
+    if (Test-Path $workerVulkanDir) {
+        Get-ChildItem -Path $workerVulkanDir -Directory | Where-Object {
+            $_.Name -ne 'win-x64'
+        } | Remove-Item -Recurse -Force
+    }
+}
+
+# 5. Copia native/ffmpeg/*.dll e i soli asset brand usati a runtime nella cartella pubblicata + verifica file essenziali
+Write-Host '[4/8] Copia runtime FFmpeg e asset brand essenziali...' -ForegroundColor Cyan
 
 $publishFfmpegDir = Join-Path $PublishDir 'native\ffmpeg'
 New-Item -ItemType Directory -Path $publishFfmpegDir -Force | Out-Null
@@ -157,6 +221,9 @@ foreach ($dll in $RequiredFfmpegDlls) {
 foreach ($asset in $RequiredBrandingFiles) {
     $essentialFiles += (Join-Path $publishBrandingDir $asset)
 }
+foreach ($workerRelPath in $RequiredCaptionsWorkerFiles) {
+    $essentialFiles += (Join-Path $publishWorkerDir $workerRelPath)
+}
 
 foreach ($filePath in $essentialFiles) {
     if (-not (Test-Path $filePath)) {
@@ -164,15 +231,27 @@ foreach ($filePath in $essentialFiles) {
     }
 }
 
-Write-Host '[4/7] Verifica file essenziali in dist/publish/win-x64/: OK' -ForegroundColor Green
+# Verifica assenza runtime non-Windows / CUDA / Metal dentro captions-worker/
+$forbiddenWorkerFiles = Get-ChildItem -Path $publishWorkerDir -Recurse -File | Where-Object {
+    $rel = $_.FullName.Substring($publishWorkerDir.Length + 1).Replace('\', '/')
+    $_.Extension -in @('.so', '.dylib', '.metal', '.h', '.pdb') -or
+    $rel -match '(^|/)(linux|osx|macos|win-x86|win-arm64|arm64|cuda|cublas|cudart|kernels)(/|$)' -or
+    $_.Name -match '(cuda|cublas|cudart|metal)'
+}
+if ($forbiddenWorkerFiles) {
+    $badList = ($forbiddenWorkerFiles | ForEach-Object { $_.FullName }) -join "`n - "
+    throw "Verifica captions-worker fallita: rilevati file non-win-x64 / non consentiti:`n - $badList"
+}
 
-# 5. Generazione archivio portabile ZIP in dist/<version>/
+Write-Host '[5/8] Verifica file essenziali e captions-worker (win-x64 CPU + Vulkan) in dist/publish/win-x64/: OK' -ForegroundColor Green
+
+# 6. Generazione archivio portabile ZIP in dist/<version>/
 $ZipPath = Join-Path $ReleaseDir "KHvision-$Version-portable-win-x64.zip"
 if (Test-Path $ZipPath) {
     Remove-Item -Path $ZipPath -Force
 }
 
-Write-Host "[5/7] Creazione archivio portabile: $(Split-Path $ZipPath -Leaf)..." -ForegroundColor Cyan
+Write-Host "[6/8] Creazione archivio portabile: $(Split-Path $ZipPath -Leaf)..." -ForegroundColor Cyan
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory(
     $PublishDir,
@@ -225,7 +304,7 @@ if ($null -ne $IsccPath) {
         throw "Script Inno Setup non trovato: $IssPath"
     }
 
-    Write-Host "[6/7] Compilazione installer Windows con Inno Setup 6 ($IsccPath)..." -ForegroundColor Cyan
+    Write-Host "[7/8] Compilazione installer Windows con Inno Setup 6 ($IsccPath)..." -ForegroundColor Cyan
     & $IsccPath "/DAppVersion=$Version" "/DAppNumericVersion=$NumericVersion" "/DOutputDir=$ReleaseDir" $IssPath
     if ($LASTEXITCODE -ne 0) {
         throw "ISCC.exe fallito con exit code $LASTEXITCODE."
@@ -240,7 +319,7 @@ if ($null -ne $IsccPath) {
 }
 else {
     Write-Host ''
-    Write-Host '[6/7] Inno Setup 6 (ISCC.exe) non trovato su questo PC.' -ForegroundColor Yellow
+    Write-Host '[7/8] Inno Setup 6 (ISCC.exe) non trovato su questo PC.' -ForegroundColor Yellow
     Write-Host "      La build portabile ZIP e stata completata con successo: $ZipPath ($zipSizeMb MB)" -ForegroundColor Green
     Write-Host ''
     Write-Host '      Per abilitare la generazione automatica del file KHvision-Setup.exe, installa Inno Setup 6:' -ForegroundColor Yellow
@@ -249,8 +328,8 @@ else {
     Write-Host '          .\scripts\build-installer.ps1' -ForegroundColor White
 }
 
-# 7. Generazione SHA256SUMS.txt in dist/<version>/
-Write-Host '[7/7] Generazione checksum SHA-256 (SHA256SUMS.txt)...' -ForegroundColor Cyan
+# 8. Generazione SHA256SUMS.txt in dist/<version>/
+Write-Host '[8/8] Generazione checksum SHA-256 (SHA256SUMS.txt)...' -ForegroundColor Cyan
 $ChecksumPath = Join-Path $ReleaseDir 'SHA256SUMS.txt'
 $checksumLines = [System.Collections.Generic.List[string]]::new()
 foreach ($artifactPath in $GeneratedArtifacts) {

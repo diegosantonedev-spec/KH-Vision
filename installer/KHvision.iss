@@ -1,15 +1,15 @@
 ; ==============================================================================
 ; KHvision — Script Installer Windows Standard (Inno Setup 6)
 ; Compilazione consigliata tramite: .\scripts\build-installer.ps1
-; Compilazione diretta: ISCC.exe /DAppVersion=0.6.0-beta /DAppNumericVersion=0.6.0.0 installer\KHvision.iss
+; Compilazione diretta: ISCC.exe /DAppVersion=0.7.0-beta /DAppNumericVersion=0.7.0.0 installer\KHvision.iss
 ; ==============================================================================
 
 #ifndef AppVersion
-  #define AppVersion "0.6.0-beta"
+  #define AppVersion "0.7.0-beta"
 #endif
 
 #ifndef AppNumericVersion
-  #define AppNumericVersion "0.6.0.0"
+  #define AppNumericVersion "0.7.0.0"
 #endif
 
 #ifndef PublishDir
@@ -64,22 +64,25 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 
-; Nota: i dati utente (%AppData%\KHvision e %LocalAppData%\KHvision\logs) non vengono MAI
-; toccati o eliminati durante installazione, aggiornamento o disinstallazione.
+; Nota: i dati utente (%AppData%\KHvision, %LocalAppData%\KHvision\logs,
+; %LocalAppData%\KHvision\models\captions e %LocalAppData%\KHvision\cache\captions)
+; non vengono MAI toccati o eliminati durante installazione, aggiornamento o disinstallazione.
 ; Tutti i file programma restano in sola lettura dentro {app}.
 
 [Languages]
-Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [InstallDelete]
 Type: files; Name: "{app}\native\ffmpeg\*.dll"
+Type: filesandordirs; Name: "{app}\captions-worker"
 
 [Files]
-Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "captions-worker\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishDir}\captions-worker\*"; DestDir: "{app}\captions-worker"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\assets\branding\khvision.ico"
