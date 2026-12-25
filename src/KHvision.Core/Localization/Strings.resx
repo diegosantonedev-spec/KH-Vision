@@ -1011,7 +1011,37 @@ Save the editor or import from KH Timer.</value></data>
   <data name="Captions_StatusMsg_Resumed" xml:space="preserve"><value>Captions resumed from PANIC CLEAR</value></data>
   <data name="Captions_StatusMsg_PanicCleared" xml:space="preserve"><value>PANIC CLEAR active — captions cleared and muted</value></data>
   <data name="Captions_Telemetry_Idle" xml:space="preserve"><value>IN: -- dB · VAD: IDLE · INF: -- ms</value></data>
-  <data name="Captions_Telemetry_LiveFormat" xml:space="preserve"><value>{0} · IN: {1} dB · VAD: {2} · INF: {3} ms</value></data>
+  <data name="Captions_Telemetry_LiveFormat" xml:space="preserve"><value>LIVE · {0} · IN: {1} dB · VAD: {2} · INF: {3} ms</value></data>
+  <data name="Captions_Telemetry_SyncSrtFormat" xml:space="preserve"><value>SYNC · .SRT FILE (0 ms) · {0}</value></data>
+  <data name="Captions_Telemetry_SyncPreRenderedFormat" xml:space="preserve"><value>SYNC · PRE-RENDERED (0 ms) · {0}</value></data>
+  <data name="Captions_Telemetry_SyncSrtTooltip" xml:space="preserve"><value>Synchronized at 0 ms latency from sidecar .srt file for '{0}' (0% CPU/GPU, live audio tap bypassed)</value></data>
+  <data name="Captions_Telemetry_SyncPreRenderedTooltip" xml:space="preserve"><value>Synchronized at 0 ms latency from pre-rendered captions for '{0}' (live audio tap bypassed)</value></data>
+  <data name="Captions_PreRender_ProgressFormat" xml:space="preserve"><value>PRE-RENDER {0}: {1} · {2}% ({3} / {4})</value></data>
+  <data name="Captions_PreRender_ProgressNoDurFormat" xml:space="preserve"><value>PRE-RENDER {0}: {1} · {2}%</value></data>
+  <data name="Captions_PreRender_RolePgm" xml:space="preserve"><value>PGM</value></data>
+  <data name="Captions_PreRender_RolePvw" xml:space="preserve"><value>PVW</value></data>
+  <data name="Captions_PreRender_RoleStandby" xml:space="preserve"><value>STANDBY</value></data>
+  <data name="Captions_VideoBadge_SidecarTooltip" xml:space="preserve"><value>Loaded from sidecar .srt file ({0} lines · 0 ms sync)</value></data>
+  <data name="Captions_VideoBadge_SidecarSimpleTooltip" xml:space="preserve"><value>Loaded from sidecar .srt file (0 ms sync)</value></data>
+  <data name="Captions_VideoBadge_ReadyLangTooltip" xml:space="preserve"><value>Pre-rendered captions ready ({0} · {1} lines · cached)</value></data>
+  <data name="Captions_VideoBadge_ReadyTooltip" xml:space="preserve"><value>Pre-rendered captions ready ({0} lines · cached)</value></data>
+  <data name="Captions_VideoBadge_PreRenderingTooltip" xml:space="preserve"><value>Pre-rendering video captions: {0}% ({1} / {2})</value></data>
+  <data name="Captions_VideoBadge_PreRenderingNoDurTooltip" xml:space="preserve"><value>Pre-rendering video captions: {0}%</value></data>
+  <data name="Captions_VideoBadge_FailedTooltip" xml:space="preserve"><value>Pre-render error: {0}</value></data>
+  <data name="Captions_Telemetry_ModeIdle" xml:space="preserve"><value>IDLE</value></data>
+  <data name="Captions_Telemetry_ModeLiveFormat" xml:space="preserve"><value>LIVE · {0}</value></data>
+  <data name="Captions_Telemetry_ModeSyncSrt" xml:space="preserve"><value>SYNC · .SRT (0 ms)</value></data>
+  <data name="Captions_Telemetry_ModeSyncPreRendered" xml:space="preserve"><value>SYNC · PRE-RENDERED (0 ms)</value></data>
+  <data name="Captions_Telemetry_ChipInputFormat" xml:space="preserve"><value>IN: {0} dB</value></data>
+  <data name="Captions_Telemetry_ChipVadFormat" xml:space="preserve"><value>VAD: {0}</value></data>
+  <data name="Captions_Telemetry_ChipInfFormat" xml:space="preserve"><value>INF: {0} ms</value></data>
+  <data name="Captions_PreRender_TitleFormat" xml:space="preserve"><value>PRE-RENDER {0}: {1}</value></data>
+  <data name="Captions_PreRender_ReadyTitleFormat" xml:space="preserve"><value>{0} READY: {1}</value></data>
+  <data name="Captions_PreRender_SrtTitleFormat" xml:space="preserve"><value>{0} .SRT: {1}</value></data>
+  <data name="Captions_PreRender_ErrorTitleFormat" xml:space="preserve"><value>PRE-RENDER ERROR ({0}): {1}</value></data>
+  <data name="Captions_PreRender_LinesCountFormat" xml:space="preserve"><value>{0} lines</value></data>
+  <data name="Captions_PreRender_ErrorNoAudio" xml:space="preserve"><value>No decodable audio track</value></data>
+  <data name="Captions_PreRender_ErrorFileMissing" xml:space="preserve"><value>Media file not found</value></data>
   <data name="Captions_Telemetry_VadSpeech" xml:space="preserve"><value>SPEECH</value></data>
   <data name="Captions_Telemetry_VadIdle" xml:space="preserve"><value>IDLE</value></data>
   <data name="Captions_Telemetry_TooltipFormat" xml:space="preserve"><value>Backend: {0} | Input: {1} dB | VAD: {2} | Inference: {3} ms | Dropped audio: {4} | Dropped chunks: {5}</value></data>

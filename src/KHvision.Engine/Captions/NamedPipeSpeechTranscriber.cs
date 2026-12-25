@@ -8,6 +8,18 @@ using KHvision.Core.Interfaces;
 namespace KHvision.Engine.Captions;
 
 /// <summary>
+/// Contratto opzionale per il trascrittore in grado di elaborare finestre audio temporizzate
+/// (look-ahead pre-render sullo stesso worker isolato con priorità inferiore ai chunk live).
+/// </summary>
+public interface ITimedWindowSpeechTranscriber
+{
+    Task<IReadOnlyList<TimedCaptionEntry>> TranscribeTimedWindowAsync(
+        ReadOnlyMemory<float> samples16kMono,
+        TimeSpan windowOffset,
+        CancellationToken ct = default);
+}
+
+/// <summary>
 /// Estensione opzionale di ISpeechTranscriber che trasporta i metadati VAD (IsFinal + SequenceId)
 /// sul protocollo binario del worker isolato.
 /// </summary>
@@ -31,7 +43,7 @@ public interface ISegmentedSpeechTranscriber : ISpeechTranscriber
 /// - Heartbeat Ping/Pong ogni ~5s con timeout ~15s (attività aggiornata su Pong, Segment o inferenza attiva)
 /// - Chiusura deterministica senza processi zombie.
 /// </summary>
-public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
+public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber, ITimedWindowSpeechTranscriber
 {
     public const string WorkerExecutableName = "KHvision.CaptionsWorker.exe";
     public const string WorkerSubdirectoryName = "captions-worker";

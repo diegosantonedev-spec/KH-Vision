@@ -396,6 +396,42 @@ public sealed partial class CueDockViewModel : ObservableObject, IDisposable
         SheetContentChanged?.Invoke();
     }
 
+    public void UpdateVideoCaptionStatusForSource(VideoCaptionStatusSnapshot snapshot)
+    {
+        if (string.IsNullOrWhiteSpace(snapshot.SourceId))
+        {
+            return;
+        }
+
+        foreach (CueItemViewModel item in Cues)
+        {
+            if (item.Model.Type == CueItemType.Standard &&
+                !string.IsNullOrWhiteSpace(item.Model.Video?.TargetSourceId) &&
+                string.Equals(item.Model.Video.TargetSourceId.Trim(), snapshot.SourceId, StringComparison.Ordinal))
+            {
+                item.UpdateTargetVideoCaptionStatus(snapshot);
+            }
+        }
+    }
+
+    public void RefreshVideoCaptionStatuses(Func<string, VideoCaptionStatusSnapshot> getStatus)
+    {
+        ArgumentNullException.ThrowIfNull(getStatus);
+
+        foreach (CueItemViewModel item in Cues)
+        {
+            if (item.Model.Type == CueItemType.Standard &&
+                !string.IsNullOrWhiteSpace(item.Model.Video?.TargetSourceId))
+            {
+                item.UpdateTargetVideoCaptionStatus(getStatus(item.Model.Video.TargetSourceId.Trim()));
+            }
+            else
+            {
+                item.UpdateTargetVideoCaptionStatus(null);
+            }
+        }
+    }
+
     public void UpdateActiveCueProgress(double? remainingSeconds, double? progressRatio)
     {
         CueRuntimeSnapshot snap = _engine.CurrentSnapshot;

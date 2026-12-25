@@ -374,4 +374,106 @@ public sealed class CaptionStabilizerTests
             TimestampUtc: clock.GetUtcNow())));
         Assert.Equal(seqBeforeDup, stabilizer.CurrentState.SequenceNumber);
     }
+
+    [Fact]
+    public void ApplyTimedCaption_ReplacesCleanlyWithoutAccumulating_DeduplicatesAndClearsImmediately()
+    {
+        var clock = new FakeTimeProvider();
+        var stabilizer = new CaptionStabilizer(new CaptionsSettings
+        {
+            MaxCharsPerLine = 32,
+            MaxLines = 2,
+            AutoClearSilenceSec = 6.0
+        }, clock);
+        stabilizer.SetOnAir(true);
+
+        var states = new List<CaptionDisplayState>();
+        var events = new List<CaptionBroadcastEvent>();
+        stabilizer.DisplayStateChanged += (_, s) => states.Add(s);
+        stabilizer.BroadcastEventEmitted += (_, e) => events.Add(e);
+
+        // Seed con un segmento live precedente: ApplyTimedCaption deve sostituire pulitamente senza accodare
+        Assert.True(stabilizer.ProcessSegment(new CaptionSegment(
+            Guid.NewGuid(), "Frase live precedente.", null, "it", IsFinal: true, 0.9f, clock.GetUtcNow())));
+        Assert.Equal("Frase live precedente.", stabilizer.CurrentState.Line1);
+
+        int stateCountBefore = states.Count;
+        int eventCountBefore = events.Count;
+
+        // Cue temporizzato 1 (multi-linea SRT): sostituisce completamente il testo precedente
+        Assert.True(stabilizer.ApplyTimedCaption("Prima riga video\nSeconda riga video", "it", isTranslated: false));
+        Assert.Equal("Prima riga video", stabilizer.CurrentState.Line1);
+        Assert.Equal("Seconda riga video", stabilizer.CurrentState.Line2);
+        Assert.True(stabilizer.CurrentState.IsOnAir);
+        Assert.Null(stabilizer.CurrentState.ExpiresAtUtc);
+        Assert.Equal(stateCountBefore + 1, states.Count);
+        Assert.Equal(eventCountBefore + 1, events.Count);
+        Assert.False(events[^1].IsCleared);
+        Assert.Equal("Prima riga video Seconda riga video", events[^1].Text);
+
+        // Richiamata sullo stesso testo (es. tick successivo 120ms): NO-OP, nessun evento duplicato
+        Assert.False(stabilizer.ApplyTimedCaption("Prima riga video\nSeconda riga video", "it", isTranslated: false));
+        Assert.Equal(stateCountBefore + 1, states.Count);
+        Assert.Equal(eventCountBefore + 1, events.Count);
+
+        // Cue temporizzato 2: sostituisce pulitamente senza accodare al cue 1
+        Assert.True(stabilizer.ApplyTimedCaption("Nuova battuta tradotta", "en", isTranslated: true));
+        Assert.Equal("Nuova battuta tradotta", stabilizer.CurrentState.Line1);
+        Assert.Equal(string.Empty, stabilizer.CurrentState.Line2);
+        Assert.True(stabilizer.CurrentState.IsTranslated);
+        Assert.Equal("Nuova battuta tradotta", events[^1].TranslatedText);
+
+        // Pausa tra battute (null/vuoto): svuota subito senza attendere AutoClearSilenceSec
+        Assert.True(stabilizer.ApplyTimedCaption(null, null, isTranslated: false));
+        Assert.False(stabilizer.CurrentState.HasVisibleText);
+        Assert.Equal(string.Empty, stabilizer.CurrentState.Line1);
+        Assert.Equal(string.Empty, stabilizer.CurrentState.Line2);
+        Assert.True(events[^1].IsCleared);
+
+        // Secondo clear consecutivo su stato già vuoto: NO-OP
+        int countAfterClear = events.Count;
+        Assert.False(stabilizer.ApplyTimedCaption("   ", null, isTranslated: false));
+        Assert.Equal(countAfterClear, events.Count);
+    }
+
+    [Fact]
+    public void ApplyTimedCaption_RespectsPanicClearAndPreservesIsOnAir()
+    {
+        var clock = new FakeTimeProvider();
+        var stabilizer = new CaptionStabilizer(new CaptionsSettings(), clock);
+        stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running);
+        stabilizer.SetOnAir(false);
+
+        var events = new List<CaptionBroadcastEvent>();
+        stabilizer.BroadcastEventEmitted += (_, e) => events.Add(e);
+
+        // Funziona anche in OFF AIR (per anteprima console) mantenendo IsOnAir == false
+        Assert.True(stabilizer.ApplyTimedCaption("Anteprima video", "it", isTranslated: false));
+        Assert.False(stabilizer.CurrentState.IsOnAir);
+        Assert.Equal("Anteprima video", stabilizer.CurrentState.Line1);
+
+        // Attiva ON AIR e poi PANIC CLEAR
+        stabilizer.SetOnAir(true);
+        stabilizer.TriggerPanicClear();
+        Assert.True(stabilizer.CurrentState.IsPanicMuted);
+        Assert.False(stabilizer.CurrentState.HasVisibleText);
+
+        int eventsWhileMuted = events.Count;
+        long seqWhileMuted = stabilizer.CurrentState.SequenceNumber;
+
+        // Durante PANIC CLEAR qualsiasi sottotitolo timed deve essere completamente ignorato
+        Assert.False(stabilizer.ApplyTimedCaption("Non deve comparire in PANIC", "it", isTranslated: false));
+        Assert.False(stabilizer.CurrentState.HasVisibleText);
+        Assert.Equal(eventsWhileMuted, events.Count);
+        Assert.Equal(seqWhileMuted, stabilizer.CurrentState.SequenceNumber);
+
+        // Dopo RESUME accetta subito il sottotitolo temporizzato corrente
+        stabilizer.ResumeFromPanic();
+        Assert.False(stabilizer.CurrentState.IsPanicMuted);
+        Assert.True(stabilizer.ApplyTimedCaption("Sottotitolo ripreso", "it", isTranslated: false));
+        Assert.Equal("Sottotitolo ripreso", stabilizer.CurrentState.Line1);
+        Assert.True(stabilizer.CurrentState.IsOnAir);
+        Assert.Equal("Sottotitolo ripreso", events[^1].Text);
+        Assert.False(events[^1].IsCleared);
+    }
 }

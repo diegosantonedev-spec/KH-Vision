@@ -330,6 +330,15 @@
                                 ToolTip.Tip="{Binding CaptionsBadgeTooltip}">
                           <TextBlock Text="CC" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
                         </Border>
+                        <Border IsVisible="{Binding HasVideoCaptionStatusBadge}"
+                                Classes="bc-cue-pill video-cc"
+                                Classes.is-srt="{Binding IsVideoCaptionSidecar}"
+                                Classes.is-ready="{Binding IsVideoCaptionReady}"
+                                Classes.is-prerender="{Binding IsVideoCaptionPreRendering}"
+                                Classes.is-error="{Binding IsVideoCaptionFailed}"
+                                ToolTip.Tip="{Binding VideoCaptionStatusTooltip}">
+                          <TextBlock Text="{Binding VideoCaptionStatusBadgeText}" FontFamily="{StaticResource MonoFont}" FontSize="8" FontWeight="Bold" />
+                        </Border>
                       </WrapPanel>
 
                       <!-- Avanzamento discreto e tempo residuo su riga ON AIR (video / countdown locale) -->

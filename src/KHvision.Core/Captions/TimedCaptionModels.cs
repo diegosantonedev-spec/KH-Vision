@@ -26,6 +26,26 @@ public enum VideoCaptionPreRenderState
 }
 
 /// <summary>
+/// Ruolo di priorità di una sorgente video attiva nel coordinatore look-ahead (PGM &gt; PVW &gt; STANDBY).
+/// </summary>
+public enum VideoCaptionTargetRole
+{
+    Pgm = 0,
+    Pvw = 1,
+    Standby = 2
+}
+
+/// <summary>
+/// Descrittore leggero di una sorgente video attualmente assegnata a PGM, PVW o STANDBY (NEXT).
+/// </summary>
+public sealed record VideoCaptionTarget(
+    string SourceId,
+    string MediaFilePath,
+    string DisplayName,
+    VideoCaptionTargetRole Role,
+    bool HasAudio = true);
+
+/// <summary>
 /// Singolo sottotitolo temporizzato con intervallo [Start, End) e testo normalizzato.
 /// </summary>
 public sealed record TimedCaptionEntry(
@@ -46,7 +66,9 @@ public sealed record VideoCaptionStatusSnapshot(
     int EntryCount,
     string? Language,
     string? CacheOrSrtPath,
-    string? ErrorMessage)
+    string? ErrorMessage,
+    string? DisplayName = null,
+    VideoCaptionTargetRole? ActiveRole = null)
 {
     public static VideoCaptionStatusSnapshot CreateEmpty(string sourceId) => new(
         SourceId: sourceId ?? string.Empty,
@@ -58,7 +80,9 @@ public sealed record VideoCaptionStatusSnapshot(
         EntryCount: 0,
         Language: null,
         CacheOrSrtPath: null,
-        ErrorMessage: null);
+        ErrorMessage: null,
+        DisplayName: null,
+        ActiveRole: null);
 }
 
 /// <summary>

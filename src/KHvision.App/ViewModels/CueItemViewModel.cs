@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using KHvision.Core.Captions;
@@ -104,6 +105,9 @@ public sealed partial class CueItemViewModel : ObservableObject
     private string _captionsBadgeTooltip = string.Empty;
 
     [ObservableProperty]
+    private VideoCaptionStatusSnapshot _targetVideoCaptionStatus = VideoCaptionStatusSnapshot.CreateEmpty(string.Empty);
+
+    [ObservableProperty]
     private bool _hasActiveProgress;
 
     [ObservableProperty]
@@ -156,6 +160,66 @@ public sealed partial class CueItemViewModel : ObservableObject
     public bool IsActiveNormal => IsActive && !IsOverridden;
     public bool IsActiveRemainingWarning => ActiveRemainingSeverity == CueRemainingSeverity.Warning;
     public bool IsActiveRemainingCritical => ActiveRemainingSeverity == CueRemainingSeverity.Critical;
+
+    public bool HasVideoCaptionStatusBadge =>
+        Model.Type == CueItemType.Standard &&
+        !string.IsNullOrWhiteSpace(Model.Video?.TargetSourceId) &&
+        TargetVideoCaptionStatus.State is VideoCaptionPreRenderState.SidecarSrt
+            or VideoCaptionPreRenderState.Ready
+            or VideoCaptionPreRenderState.PreRendering
+            or VideoCaptionPreRenderState.Failed;
+
+    public bool IsVideoCaptionSidecar =>
+        HasVideoCaptionStatusBadge && TargetVideoCaptionStatus.State == VideoCaptionPreRenderState.SidecarSrt;
+
+    public bool IsVideoCaptionReady =>
+        HasVideoCaptionStatusBadge && TargetVideoCaptionStatus.State == VideoCaptionPreRenderState.Ready;
+
+    public bool IsVideoCaptionPreRendering =>
+        HasVideoCaptionStatusBadge && TargetVideoCaptionStatus.State == VideoCaptionPreRenderState.PreRendering;
+
+    public bool IsVideoCaptionFailed =>
+        HasVideoCaptionStatusBadge && TargetVideoCaptionStatus.State == VideoCaptionPreRenderState.Failed;
+
+    public string VideoCaptionStatusBadgeText => HasVideoCaptionStatusBadge
+        ? TargetVideoCaptionStatus.State switch
+        {
+            VideoCaptionPreRenderState.SidecarSrt => "SRT",
+            VideoCaptionPreRenderState.Ready => "CC ✓",
+            VideoCaptionPreRenderState.PreRendering => string.Create(
+                CultureInfo.InvariantCulture,
+                $"CC {Math.Clamp((int)Math.Round(TargetVideoCaptionStatus.Progress01 * 100.0), 0, 99)}%"),
+            VideoCaptionPreRenderState.Failed => "CC !",
+            _ => string.Empty
+        }
+        : string.Empty;
+
+    public string VideoCaptionStatusTooltip => HasVideoCaptionStatusBadge
+        ? SourceTileViewModel.FormatVideoCaptionTooltip(TargetVideoCaptionStatus)
+        : string.Empty;
+
+    public void UpdateTargetVideoCaptionStatus(VideoCaptionStatusSnapshot? snapshot)
+    {
+        VideoCaptionStatusSnapshot next = snapshot ?? VideoCaptionStatusSnapshot.CreateEmpty(string.Empty);
+        if (TargetVideoCaptionStatus == next)
+        {
+            return;
+        }
+
+        TargetVideoCaptionStatus = next;
+        NotifyVideoCaptionStatusProperties();
+    }
+
+    private void NotifyVideoCaptionStatusProperties()
+    {
+        OnPropertyChanged(nameof(HasVideoCaptionStatusBadge));
+        OnPropertyChanged(nameof(IsVideoCaptionSidecar));
+        OnPropertyChanged(nameof(IsVideoCaptionReady));
+        OnPropertyChanged(nameof(IsVideoCaptionPreRendering));
+        OnPropertyChanged(nameof(IsVideoCaptionFailed));
+        OnPropertyChanged(nameof(VideoCaptionStatusBadgeText));
+        OnPropertyChanged(nameof(VideoCaptionStatusTooltip));
+    }
 
     public void RefreshFromModel(
         Func<string, string?>? resolveSourceName,
@@ -329,6 +393,7 @@ public sealed partial class CueItemViewModel : ObservableObject
         CaptionsBadgeTooltip = Model.Type == CueItemType.Standard
             ? BuildCaptionsBadgeTooltip(Model.Captions?.Mode ?? CueCaptionsMode.NoChange)
             : string.Empty;
+        OnPropertyChanged(nameof(VideoCaptionStatusTooltip));
         OnPropertyChanged(nameof(DisplayTitle));
     }
 

@@ -131,6 +131,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private int _captionRestartGeneration;
     private bool _suppressCaptionsGlossaryDirty;
     private bool _projectGlossaryRestartPending;
+    private string? _lastVideoCaptionTargetsKey;
+    private int _videoCaptionTargetsPushGen;
     private long _lastCpuSampleWallMs;
     private double _lastCpuTotalProcessorMs;
     private int _lastCpuPercent;
@@ -632,7 +634,82 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private string _captionsTelemetryTooltip = LocalizationService.Instance.Get("Captions_Telemetry_Idle");
 
     [ObservableProperty]
+    private string _captionsTelemetryModeChip = LocalizationService.Instance.Get("Captions_Telemetry_ModeIdle");
+
+    [ObservableProperty]
+    private string _captionsTelemetryInputChip = "IN: -- dB";
+
+    [ObservableProperty]
+    private string _captionsTelemetryVadChip = "VAD: IDLE";
+
+    [ObservableProperty]
+    private string _captionsTelemetryInfChip = "INF: -- ms";
+
+    [ObservableProperty]
+    private string _captionsTelemetrySyncSourceName = string.Empty;
+
+    [ObservableProperty]
+    private bool _isCaptionsTelemetryLiveMode = true;
+
+    [ObservableProperty]
+    private bool _isCaptionsTelemetryEngineActive;
+
+    [ObservableProperty]
+    private bool _isCaptionsTelemetryInputWarning;
+
+    [ObservableProperty]
+    private bool _isCaptionsTelemetryVadSpeech;
+
+    [ObservableProperty]
+    private bool _isCaptionsTelemetryInfWarning;
+
+    [ObservableProperty]
     private bool _isCaptionsTelemetryWarning;
+
+    [ObservableProperty]
+    private bool _isCaptionsTelemetrySyncSrt;
+
+    [ObservableProperty]
+    private bool _isCaptionsTelemetrySyncPreRendered;
+
+    [ObservableProperty]
+    private bool _isCaptionsPreRenderingActive;
+
+    [ObservableProperty]
+    private string _captionsPreRenderStatusLine = string.Empty;
+
+    [ObservableProperty]
+    private double _captionsPreRenderProgressPercent;
+
+    [ObservableProperty]
+    private bool _hasCaptionsVideoStatusBar;
+
+    [ObservableProperty]
+    private string _captionsVideoStatusTitle = string.Empty;
+
+    [ObservableProperty]
+    private string _captionsVideoStatusMetric = string.Empty;
+
+    [ObservableProperty]
+    private string _captionsVideoStatusDetail = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasCaptionsVideoStatusDetail;
+
+    [ObservableProperty]
+    private bool _isCaptionsVideoStatusPreRendering;
+
+    [ObservableProperty]
+    private bool _isCaptionsVideoStatusReady;
+
+    [ObservableProperty]
+    private bool _isCaptionsVideoStatusSrt;
+
+    [ObservableProperty]
+    private bool _isCaptionsVideoStatusError;
+
+    [ObservableProperty]
+    private string _captionsVideoStatusTooltip = string.Empty;
 
     [ObservableProperty]
     private string _projectCaptionsGlossaryText = string.Empty;
@@ -747,6 +824,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             programAudioTapSource: _audioEngine as ICaptionAudioTapSource,
             logger: _logger);
         _captionPipeline.DisplayStateChanged += OnCaptionDisplayStateChanged;
+        _captionPipeline.VideoCaptionStatusChanged += OnVideoCaptionStatusChanged;
         CaptionsSettings initialCaptionsEffective = _captionPipeline.UpdateLiveConfiguration(
             _appSettings.Captions,
             _projectCaptionsOverrides,
@@ -775,6 +853,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         _switcherEngine.Start();
         SyncSwitcherState();
+        PushActiveVideoCaptionTargets(force: true);
         PushWebRemoteSnapshot(force: true);
         if (_appSettings.WebRemote.Enabled)
         {
@@ -2211,6 +2290,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 : null;
             IsDirty = relinkedPaths is { Count: > 0 };
             SyncSwitcherState();
+            PushActiveVideoCaptionTargets(force: true);
             UpdateMediaTransportState();
             NotifyDeckManagementStates();
 
@@ -2522,6 +2602,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         finally
         {
             IsCaptionsBusy = false;
+            PushActiveVideoCaptionTargets(force: true);
             NotifyCaptionsComputedProperties();
         }
     }
@@ -2571,69 +2652,431 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
     private void UpdateCaptionsTelemetryTick()
     {
-        if (!_captionPipeline.IsRunning || CaptionsStatus != CaptionPipelineStatus.Running)
+        CaptionRuntimeTelemetry telemetry = _captionPipeline.CurrentTelemetry;
+        VideoCaptionStatusSnapshot? activeJob = _captionPipeline.ActivePreRenderJob;
+
+        string line;
+        string tooltip;
+        string modeChip;
+        string inputChip = LocalizationService.Instance.Format("Captions_Telemetry_ChipInputFormat", "--");
+        string vadChip = LocalizationService.Instance.Format(
+            "Captions_Telemetry_ChipVadFormat",
+            LocalizationService.Instance.Get("Captions_Telemetry_VadIdle"));
+        string infChip = LocalizationService.Instance.Format("Captions_Telemetry_ChipInfFormat", "--");
+        string syncSourceName = string.Empty;
+        bool isLiveMode = true;
+        bool isEngineActive = false;
+        bool inputWarning = false;
+        bool vadSpeech = false;
+        bool infWarning = false;
+        bool warning = false;
+        bool isSyncSrt = false;
+        bool isSyncPre = false;
+
+        if (telemetry.PlaybackMode == CaptionPlaybackMode.SyncSidecarSrt)
         {
-            string idle = LocalizationService.Instance.Get("Captions_Telemetry_Idle");
-            if (!string.Equals(CaptionsTelemetryLine, idle, StringComparison.Ordinal))
+            syncSourceName = string.IsNullOrWhiteSpace(telemetry.ActiveSyncSourceName)
+                ? (ProgramSource?.Name ?? string.Empty)
+                : telemetry.ActiveSyncSourceName;
+            line = LocalizationService.Instance.Format("Captions_Telemetry_SyncSrtFormat", syncSourceName);
+            tooltip = LocalizationService.Instance.Format("Captions_Telemetry_SyncSrtTooltip", syncSourceName);
+            modeChip = LocalizationService.Instance.Get("Captions_Telemetry_ModeSyncSrt");
+            isLiveMode = false;
+            isSyncSrt = true;
+        }
+        else if (telemetry.PlaybackMode == CaptionPlaybackMode.SyncPreRendered)
+        {
+            syncSourceName = string.IsNullOrWhiteSpace(telemetry.ActiveSyncSourceName)
+                ? (ProgramSource?.Name ?? string.Empty)
+                : telemetry.ActiveSyncSourceName;
+            line = LocalizationService.Instance.Format("Captions_Telemetry_SyncPreRenderedFormat", syncSourceName);
+            tooltip = LocalizationService.Instance.Format("Captions_Telemetry_SyncPreRenderedTooltip", syncSourceName);
+            modeChip = LocalizationService.Instance.Get("Captions_Telemetry_ModeSyncPreRendered");
+            isLiveMode = false;
+            isSyncPre = true;
+        }
+        else if (!_captionPipeline.IsRunning || CaptionsStatus != CaptionPipelineStatus.Running)
+        {
+            line = LocalizationService.Instance.Get("Captions_Telemetry_Idle");
+            tooltip = line;
+            modeChip = LocalizationService.Instance.Get("Captions_Telemetry_ModeIdle");
+        }
+        else
+        {
+            string backendStr = string.IsNullOrWhiteSpace(telemetry.ActiveBackend)
+                ? "CPU"
+                : telemetry.ActiveBackend.Trim().ToUpperInvariant();
+            string inputDbStr = Math.Round(telemetry.InputLevelDb).ToString("0", CultureInfo.InvariantCulture);
+            string vadStr = telemetry.IsSpeechActive
+                ? LocalizationService.Instance.Get("Captions_Telemetry_VadSpeech")
+                : LocalizationService.Instance.Get("Captions_Telemetry_VadIdle");
+            string infStr = telemetry.LastInferenceMs > 0
+                ? telemetry.LastInferenceMs.ToString(CultureInfo.InvariantCulture)
+                : "--";
+
+            line = LocalizationService.Instance.Format(
+                "Captions_Telemetry_LiveFormat",
+                backendStr,
+                inputDbStr,
+                vadStr,
+                infStr);
+            tooltip = LocalizationService.Instance.Format(
+                "Captions_Telemetry_TooltipFormat",
+                backendStr,
+                inputDbStr,
+                vadStr,
+                infStr,
+                telemetry.DroppedAudioSamples,
+                telemetry.DroppedWorkerChunks);
+
+            modeChip = LocalizationService.Instance.Format("Captions_Telemetry_ModeLiveFormat", backendStr);
+            inputChip = LocalizationService.Instance.Format("Captions_Telemetry_ChipInputFormat", inputDbStr);
+            vadChip = LocalizationService.Instance.Format("Captions_Telemetry_ChipVadFormat", vadStr);
+            infChip = LocalizationService.Instance.Format("Captions_Telemetry_ChipInfFormat", infStr);
+            isEngineActive = true;
+            inputWarning = telemetry.InputLevelDb < -38.0;
+            vadSpeech = telemetry.IsSpeechActive;
+            infWarning = telemetry.LastInferenceMs > 1200;
+            warning = infWarning || inputWarning;
+        }
+
+        if (!string.Equals(CaptionsTelemetryLine, line, StringComparison.Ordinal)) CaptionsTelemetryLine = line;
+        if (!string.Equals(CaptionsTelemetryTooltip, tooltip, StringComparison.Ordinal)) CaptionsTelemetryTooltip = tooltip;
+        if (!string.Equals(CaptionsTelemetryModeChip, modeChip, StringComparison.Ordinal)) CaptionsTelemetryModeChip = modeChip;
+        if (!string.Equals(CaptionsTelemetryInputChip, inputChip, StringComparison.Ordinal)) CaptionsTelemetryInputChip = inputChip;
+        if (!string.Equals(CaptionsTelemetryVadChip, vadChip, StringComparison.Ordinal)) CaptionsTelemetryVadChip = vadChip;
+        if (!string.Equals(CaptionsTelemetryInfChip, infChip, StringComparison.Ordinal)) CaptionsTelemetryInfChip = infChip;
+        if (!string.Equals(CaptionsTelemetrySyncSourceName, syncSourceName, StringComparison.Ordinal)) CaptionsTelemetrySyncSourceName = syncSourceName;
+        if (IsCaptionsTelemetryLiveMode != isLiveMode) IsCaptionsTelemetryLiveMode = isLiveMode;
+        if (IsCaptionsTelemetryEngineActive != isEngineActive) IsCaptionsTelemetryEngineActive = isEngineActive;
+        if (IsCaptionsTelemetryInputWarning != inputWarning) IsCaptionsTelemetryInputWarning = inputWarning;
+        if (IsCaptionsTelemetryVadSpeech != vadSpeech) IsCaptionsTelemetryVadSpeech = vadSpeech;
+        if (IsCaptionsTelemetryInfWarning != infWarning) IsCaptionsTelemetryInfWarning = infWarning;
+        if (IsCaptionsTelemetryWarning != warning) IsCaptionsTelemetryWarning = warning;
+        if (IsCaptionsTelemetrySyncSrt != isSyncSrt) IsCaptionsTelemetrySyncSrt = isSyncSrt;
+        if (IsCaptionsTelemetrySyncPreRendered != isSyncPre) IsCaptionsTelemetrySyncPreRendered = isSyncPre;
+
+        UpdateCaptionsVideoStatusBar(activeJob);
+    }
+
+    private void UpdateCaptionsVideoStatusBar(VideoCaptionStatusSnapshot? activeJob)
+    {
+        // Priorità visualizzazione nel tab CAPTIONS:
+        // 1) Job PRE-RENDER attivo (PGM / PVW / STANDBY)
+        // 2) Stato video di PGM (Ready / SidecarSrt / Failed)
+        // 3) Stato video di PVW (Ready / SidecarSrt / Failed)
+        // 4) Stato video di STANDBY (Ready / SidecarSrt / Failed)
+        VideoCaptionStatusSnapshot? chosen = null;
+        VideoCaptionTargetRole chosenRole = VideoCaptionTargetRole.Pvw;
+        string chosenFallbackName = string.Empty;
+
+        if (activeJob is { State: VideoCaptionPreRenderState.PreRendering })
+        {
+            chosen = activeJob;
+            chosenRole = activeJob.ActiveRole ?? VideoCaptionTargetRole.Pvw;
+            chosenFallbackName = activeJob.DisplayName ?? activeJob.SourceId;
+        }
+        else
+        {
+            if (ProgramSource is { Kind: SourceKind.Media } pgmMedia)
             {
-                CaptionsTelemetryLine = idle;
+                VideoCaptionStatusSnapshot snap = _captionPipeline.GetVideoCaptionStatus(pgmMedia.Id);
+                if (snap.State is VideoCaptionPreRenderState.Ready or VideoCaptionPreRenderState.SidecarSrt or VideoCaptionPreRenderState.Failed or VideoCaptionPreRenderState.PreRendering)
+                {
+                    chosen = snap;
+                    chosenRole = VideoCaptionTargetRole.Pgm;
+                    chosenFallbackName = pgmMedia.Name;
+                }
             }
 
-            if (!string.Equals(CaptionsTelemetryTooltip, idle, StringComparison.Ordinal))
+            if (chosen is null && PreviewSource is { Kind: SourceKind.Media } pvwMedia)
             {
-                CaptionsTelemetryTooltip = idle;
+                VideoCaptionStatusSnapshot snap = _captionPipeline.GetVideoCaptionStatus(pvwMedia.Id);
+                if (snap.State is VideoCaptionPreRenderState.Ready or VideoCaptionPreRenderState.SidecarSrt or VideoCaptionPreRenderState.Failed or VideoCaptionPreRenderState.PreRendering)
+                {
+                    chosen = snap;
+                    chosenRole = VideoCaptionTargetRole.Pvw;
+                    chosenFallbackName = pvwMedia.Name;
+                }
             }
 
-            if (IsCaptionsTelemetryWarning)
+            if (chosen is null)
             {
-                IsCaptionsTelemetryWarning = false;
+                VideoCaptionTarget? standbyTarget = ResolveStandbyCueVideoCaptionTarget();
+                if (standbyTarget is not null)
+                {
+                    VideoCaptionStatusSnapshot snap = _captionPipeline.GetVideoCaptionStatus(standbyTarget.SourceId);
+                    if (snap.State is VideoCaptionPreRenderState.Ready or VideoCaptionPreRenderState.SidecarSrt or VideoCaptionPreRenderState.Failed or VideoCaptionPreRenderState.PreRendering)
+                    {
+                        chosen = snap;
+                        chosenRole = VideoCaptionTargetRole.Standby;
+                        chosenFallbackName = standbyTarget.DisplayName;
+                    }
+                }
             }
+        }
 
+        if (chosen is null || chosen.State == VideoCaptionPreRenderState.None)
+        {
+            if (IsCaptionsPreRenderingActive) IsCaptionsPreRenderingActive = false;
+            if (CaptionsPreRenderStatusLine.Length > 0) CaptionsPreRenderStatusLine = string.Empty;
+            if (CaptionsPreRenderProgressPercent != 0.0) CaptionsPreRenderProgressPercent = 0.0;
+            if (HasCaptionsVideoStatusBar) HasCaptionsVideoStatusBar = false;
+            if (CaptionsVideoStatusTitle.Length > 0) CaptionsVideoStatusTitle = string.Empty;
+            if (CaptionsVideoStatusMetric.Length > 0) CaptionsVideoStatusMetric = string.Empty;
+            if (CaptionsVideoStatusDetail.Length > 0) CaptionsVideoStatusDetail = string.Empty;
+            if (HasCaptionsVideoStatusDetail) HasCaptionsVideoStatusDetail = false;
+            if (IsCaptionsVideoStatusPreRendering) IsCaptionsVideoStatusPreRendering = false;
+            if (IsCaptionsVideoStatusReady) IsCaptionsVideoStatusReady = false;
+            if (IsCaptionsVideoStatusSrt) IsCaptionsVideoStatusSrt = false;
+            if (IsCaptionsVideoStatusError) IsCaptionsVideoStatusError = false;
+            if (CaptionsVideoStatusTooltip.Length > 0) CaptionsVideoStatusTooltip = string.Empty;
             return;
         }
 
-        CaptionRuntimeTelemetry telemetry = _captionPipeline.CurrentTelemetry;
-        string backendStr = string.IsNullOrWhiteSpace(telemetry.ActiveBackend)
-            ? "CPU"
-            : telemetry.ActiveBackend.Trim().ToUpperInvariant();
-        string inputDbStr = Math.Round(telemetry.InputLevelDb).ToString("0", CultureInfo.InvariantCulture);
-        string vadStr = telemetry.IsSpeechActive
-            ? LocalizationService.Instance.Get("Captions_Telemetry_VadSpeech")
-            : LocalizationService.Instance.Get("Captions_Telemetry_VadIdle");
-        string infStr = telemetry.LastInferenceMs > 0
-            ? telemetry.LastInferenceMs.ToString(CultureInfo.InvariantCulture)
-            : "--";
-
-        string line = LocalizationService.Instance.Format(
-            "Captions_Telemetry_LiveFormat",
-            backendStr,
-            inputDbStr,
-            vadStr,
-            infStr);
-        string tooltip = LocalizationService.Instance.Format(
-            "Captions_Telemetry_TooltipFormat",
-            backendStr,
-            inputDbStr,
-            vadStr,
-            infStr,
-            telemetry.DroppedAudioSamples,
-            telemetry.DroppedWorkerChunks);
-        bool warning = telemetry.LastInferenceMs > 1200 || telemetry.InputLevelDb < -38.0;
-
-        if (!string.Equals(CaptionsTelemetryLine, line, StringComparison.Ordinal))
+        string roleLabel = chosenRole switch
         {
-            CaptionsTelemetryLine = line;
+            VideoCaptionTargetRole.Pgm => LocalizationService.Instance.Get("Captions_PreRender_RolePgm"),
+            VideoCaptionTargetRole.Pvw => LocalizationService.Instance.Get("Captions_PreRender_RolePvw"),
+            _ => LocalizationService.Instance.Get("Captions_PreRender_RoleStandby")
+        };
+
+        string displayName = !string.IsNullOrWhiteSpace(chosen.DisplayName)
+            ? chosen.DisplayName
+            : (!string.IsNullOrWhiteSpace(chosenFallbackName) ? chosenFallbackName : chosen.SourceId);
+
+        string title;
+        string metric;
+        string detail = string.Empty;
+        bool isPre = false;
+        bool isReady = false;
+        bool isSrt = false;
+        bool isErr = false;
+        double progressPct = 0.0;
+        string legacyPreLine = string.Empty;
+
+        switch (chosen.State)
+        {
+            case VideoCaptionPreRenderState.PreRendering:
+            {
+                isPre = true;
+                int pct = Math.Clamp((int)Math.Round(chosen.Progress01 * 100.0), 0, 100);
+                progressPct = Math.Clamp(chosen.Progress01 * 100.0, 0.0, 100.0);
+                title = LocalizationService.Instance.Format("Captions_PreRender_TitleFormat", roleLabel, displayName);
+                metric = chosen.TotalDuration > TimeSpan.Zero
+                    ? string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{pct}% ({SourceTileViewModel.FormatDurationShort(chosen.CoveredDuration)} / {SourceTileViewModel.FormatDurationShort(chosen.TotalDuration)})")
+                    : string.Create(CultureInfo.InvariantCulture, $"{pct}%");
+                legacyPreLine = chosen.TotalDuration > TimeSpan.Zero
+                    ? LocalizationService.Instance.Format(
+                        "Captions_PreRender_ProgressFormat",
+                        roleLabel,
+                        displayName,
+                        pct,
+                        SourceTileViewModel.FormatDurationShort(chosen.CoveredDuration),
+                        SourceTileViewModel.FormatDurationShort(chosen.TotalDuration))
+                    : LocalizationService.Instance.Format(
+                        "Captions_PreRender_ProgressNoDurFormat",
+                        roleLabel,
+                        displayName,
+                        pct);
+                break;
+            }
+
+            case VideoCaptionPreRenderState.Ready:
+            {
+                isReady = true;
+                title = LocalizationService.Instance.Format("Captions_PreRender_ReadyTitleFormat", roleLabel, displayName);
+                metric = LocalizationService.Instance.Format("Captions_PreRender_LinesCountFormat", chosen.EntryCount);
+                break;
+            }
+
+            case VideoCaptionPreRenderState.SidecarSrt:
+            {
+                isSrt = true;
+                title = LocalizationService.Instance.Format("Captions_PreRender_SrtTitleFormat", roleLabel, displayName);
+                metric = chosen.EntryCount > 0
+                    ? LocalizationService.Instance.Format("Captions_PreRender_LinesCountFormat", chosen.EntryCount)
+                    : ".SRT";
+                break;
+            }
+
+            case VideoCaptionPreRenderState.Failed:
+            {
+                isErr = true;
+                title = LocalizationService.Instance.Format("Captions_PreRender_ErrorTitleFormat", roleLabel, displayName);
+                metric = "ERR";
+                detail = SourceTileViewModel.LocalizePreRenderError(chosen.ErrorMessage);
+                break;
+            }
+
+            default:
+                return;
         }
 
-        if (!string.Equals(CaptionsTelemetryTooltip, tooltip, StringComparison.Ordinal))
+        string statusTooltip = SourceTileViewModel.FormatVideoCaptionTooltip(chosen);
+        if (string.IsNullOrWhiteSpace(statusTooltip))
         {
-            CaptionsTelemetryTooltip = tooltip;
+            statusTooltip = string.IsNullOrWhiteSpace(detail) ? $"{title} · {metric}" : $"{title} — {detail}";
         }
 
-        if (IsCaptionsTelemetryWarning != warning)
+        bool hasDetail = !string.IsNullOrWhiteSpace(detail);
+
+        if (IsCaptionsPreRenderingActive != isPre) IsCaptionsPreRenderingActive = isPre;
+        if (!string.Equals(CaptionsPreRenderStatusLine, legacyPreLine, StringComparison.Ordinal)) CaptionsPreRenderStatusLine = legacyPreLine;
+        if (Math.Abs(CaptionsPreRenderProgressPercent - progressPct) >= 0.25 || (!isPre && CaptionsPreRenderProgressPercent != 0.0)) CaptionsPreRenderProgressPercent = progressPct;
+
+        if (!HasCaptionsVideoStatusBar) HasCaptionsVideoStatusBar = true;
+        if (!string.Equals(CaptionsVideoStatusTitle, title, StringComparison.Ordinal)) CaptionsVideoStatusTitle = title;
+        if (!string.Equals(CaptionsVideoStatusMetric, metric, StringComparison.Ordinal)) CaptionsVideoStatusMetric = metric;
+        if (!string.Equals(CaptionsVideoStatusDetail, detail, StringComparison.Ordinal)) CaptionsVideoStatusDetail = detail;
+        if (HasCaptionsVideoStatusDetail != hasDetail) HasCaptionsVideoStatusDetail = hasDetail;
+        if (IsCaptionsVideoStatusPreRendering != isPre) IsCaptionsVideoStatusPreRendering = isPre;
+        if (IsCaptionsVideoStatusReady != isReady) IsCaptionsVideoStatusReady = isReady;
+        if (IsCaptionsVideoStatusSrt != isSrt) IsCaptionsVideoStatusSrt = isSrt;
+        if (IsCaptionsVideoStatusError != isErr) IsCaptionsVideoStatusError = isErr;
+        if (!string.Equals(CaptionsVideoStatusTooltip, statusTooltip, StringComparison.Ordinal)) CaptionsVideoStatusTooltip = statusTooltip;
+    }
+
+    private void OnVideoCaptionStatusChanged(object? sender, VideoCaptionStatusSnapshot snapshot)
+    {
+        if (_disposed)
         {
-            IsCaptionsTelemetryWarning = warning;
+            return;
         }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            SourceTileViewModel? tile = Sources.FirstOrDefault(t =>
+                string.Equals(t.Source.Id, snapshot.SourceId, StringComparison.Ordinal));
+            tile?.UpdateCaptionStatus(snapshot);
+
+            CueDock?.UpdateVideoCaptionStatusForSource(snapshot);
+            UpdateCaptionsTelemetryTick();
+        }, DispatcherPriority.Background);
+    }
+
+    /// <summary>
+    /// Trigger rigoroso del pre-render video (Step 8C.4):
+    /// invia al coordinatore ESCLUSIVAMENTE i 3 slot attivi (PGM &gt; PVW &gt; STANDBY).
+    /// Eseguito su ThreadPool per garantire zero I/O filesystem sul thread UI.
+    /// Pienamente operativo anche in SAFE LOCK.
+    /// </summary>
+    private void PushActiveVideoCaptionTargets(bool force = false)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        VideoCaptionTarget? pgmTarget = TryCreateVideoCaptionTarget(ProgramSource, VideoCaptionTargetRole.Pgm);
+        VideoCaptionTarget? pvwTarget = TryCreateVideoCaptionTarget(PreviewSource, VideoCaptionTargetRole.Pvw);
+        VideoCaptionTarget? standbyTarget = ResolveStandbyCueVideoCaptionTarget();
+
+        string key = string.Join('|',
+            pgmTarget?.SourceId ?? string.Empty,
+            pgmTarget?.MediaFilePath ?? string.Empty,
+            pvwTarget?.SourceId ?? string.Empty,
+            pvwTarget?.MediaFilePath ?? string.Empty,
+            standbyTarget?.SourceId ?? string.Empty,
+            standbyTarget?.MediaFilePath ?? string.Empty);
+
+        if (!force && string.Equals(key, _lastVideoCaptionTargetsKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastVideoCaptionTargetsKey = key;
+        int gen = Interlocked.Increment(ref _videoCaptionTargetsPushGen);
+
+        _ = Task.Run(() =>
+        {
+            if (_disposed || gen != Volatile.Read(ref _videoCaptionTargetsPushGen))
+            {
+                return;
+            }
+
+            try
+            {
+                _captionPipeline.UpdateVideoCaptionTargets(pgmTarget, pvwTarget, standbyTarget);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn("Captions", $"Errore aggiornamento target video pre-render: {ex.Message}");
+            }
+        });
+    }
+
+    private VideoCaptionTarget? ResolveStandbyCueVideoCaptionTarget()
+    {
+        if (_cueEngine is null)
+        {
+            return null;
+        }
+
+        Guid? standbyCueId = _cueEngine.CurrentSnapshot.StandbyCueId;
+        if (!standbyCueId.HasValue)
+        {
+            return null;
+        }
+
+        CueItem? standbyCue = FindActiveCueModel(standbyCueId);
+        if (standbyCue is null ||
+            standbyCue.Type != CueItemType.Standard ||
+            string.IsNullOrWhiteSpace(standbyCue.Video?.TargetSourceId))
+        {
+            return null;
+        }
+
+        string targetId = standbyCue.Video.TargetSourceId.Trim();
+        SourceTileViewModel? tile = Sources.FirstOrDefault(t =>
+            string.Equals(t.Source.Id, targetId, StringComparison.Ordinal));
+        return TryCreateVideoCaptionTarget(tile?.Source, VideoCaptionTargetRole.Standby);
+    }
+
+    private static VideoCaptionTarget? TryCreateVideoCaptionTarget(
+        InputSource? source,
+        VideoCaptionTargetRole role)
+    {
+        if (source is null ||
+            source.Kind != SourceKind.Media ||
+            string.IsNullOrWhiteSpace(source.FilePath))
+        {
+            return null;
+        }
+
+        return new VideoCaptionTarget(
+            SourceId: source.Id,
+            MediaFilePath: source.FilePath,
+            DisplayName: source.Name,
+            Role: role,
+            HasAudio: source.HasAudio);
+    }
+
+    private void SyncProgramVideoCaptionsTick()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (ProgramSource is { Kind: SourceKind.Media } pgmVideo)
+        {
+            MediaTransportState? state = _switcherEngine.GetMediaTransportState(pgmVideo.Id);
+            if (state.HasValue)
+            {
+                _captionPipeline.SyncProgramVideoPosition(pgmVideo.Id, state.Value.Position, state.Value.IsPlaying);
+                return;
+            }
+        }
+
+        _captionPipeline.SyncProgramVideoPosition(null, TimeSpan.Zero, isPlaying: false);
     }
 
     /// <summary>
@@ -2833,6 +3276,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             out bool restartRequired);
 
         _switcherEngine.SetCaptionOverlay(_captionPipeline.CurrentState, effective);
+        PushActiveVideoCaptionTargets(force: true);
         NotifyCaptionsComputedProperties();
 
         if (allowBackgroundRestart && restartRequired)
@@ -2862,6 +3306,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 }
 
                 await _captionPipeline.StartAsync(settingsSnapshot, overridesSnapshot).ConfigureAwait(false);
+                if (!_disposed)
+                {
+                    Dispatcher.UIThread.Post(() => PushActiveVideoCaptionTargets(force: true), DispatcherPriority.Background);
+                }
             }
             catch (Exception ex)
             {
@@ -4952,6 +5400,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             _projectCaptionsOverrides,
             out bool captionsRestartRequired);
         _switcherEngine.SetCaptionOverlay(_captionPipeline.CurrentState, effectiveCaptions);
+        PushActiveVideoCaptionTargets(force: true);
         NotifyCaptionsComputedProperties();
         if (captionsRestartRequired)
         {
@@ -7451,12 +7900,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             IsStageOvertimeBlinkLit = false;
         }
 
-        // 4. Telemetria Status Bar ogni ~500ms, progress Auto-Follow/Cue ogni ~120ms & sync Web-Remote (max 4 Hz)
+        // 4. Telemetria Status Bar ogni ~500ms, progress Auto-Follow/Cue & sync sottotitoli video 0 ms ogni ~120ms & sync Web-Remote (max 4 Hz)
         _cueProgressAccumulator += delta;
         if (_cueProgressAccumulator >= 0.12)
         {
             _cueProgressAccumulator = 0.0;
             UpdateCueRuntimeTelemetryTick();
+            SyncProgramVideoCaptionsTick();
         }
 
         _telemetryAccumulator += delta;
@@ -7870,8 +8320,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         var pvw = _switcherEngine.PreviewSource;
         var pgm = _switcherEngine.ProgramSource;
 
-        bool previewChanged = PreviewSource?.Id != pvw?.Id || !string.Equals(PreviewSource?.Name, pvw?.Name, StringComparison.Ordinal);
-        bool programChanged = ProgramSource?.Id != pgm?.Id || !string.Equals(ProgramSource?.Name, pgm?.Name, StringComparison.Ordinal);
+        bool previewChanged = PreviewSource?.Id != pvw?.Id ||
+                              !string.Equals(PreviewSource?.Name, pvw?.Name, StringComparison.Ordinal) ||
+                              !string.Equals(PreviewSource?.FilePath, pvw?.FilePath, StringComparison.Ordinal) ||
+                              PreviewSource?.HasAudio != pvw?.HasAudio;
+        bool programChanged = ProgramSource?.Id != pgm?.Id ||
+                              !string.Equals(ProgramSource?.Name, pgm?.Name, StringComparison.Ordinal) ||
+                              !string.Equals(ProgramSource?.FilePath, pgm?.FilePath, StringComparison.Ordinal) ||
+                              ProgramSource?.HasAudio != pgm?.HasAudio;
 
         bool transitionChanged = IsTransitioning != _switcherEngine.IsTransitioning;
         PreviewSource = pvw;
@@ -7918,6 +8374,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 tile.IsPreview = tile.Source.Id == pvwId;
                 tile.IsProgram = tile.Source.Id == pgmId;
             }
+
+            PushActiveVideoCaptionTargets();
         }
 
         if (previewChanged || programChanged || ftbChanged || dskChanged || pipChanged || transitionChanged)
@@ -8269,6 +8727,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             return;
         }
 
+        CueDock.RefreshVideoCaptionStatuses(_captionPipeline.GetVideoCaptionStatus);
+        PushActiveVideoCaptionTargets();
         UpdateCueRuntimeTelemetryTick();
         PushWebRemoteSnapshot();
     }
@@ -8296,6 +8756,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             _lastActiveCueRunToken = Guid.Empty;
         }
 
+        PushActiveVideoCaptionTargets();
         UpdateCueRuntimeTelemetryTick();
         PushWebRemoteSnapshot();
     }
@@ -8658,6 +9119,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
         // Arresto pulito e deterministico della pipeline Captions + terminazione immediata del worker isolato
         _captionPipeline.DisplayStateChanged -= OnCaptionDisplayStateChanged;
+        _captionPipeline.VideoCaptionStatusChanged -= OnVideoCaptionStatusChanged;
         try
         {
             Task.Run(async () => await _captionPipeline.DisposeAsync().ConfigureAwait(false))

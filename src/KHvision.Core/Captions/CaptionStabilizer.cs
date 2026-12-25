@@ -250,6 +250,200 @@ public sealed class CaptionStabilizer
     }
 
     /// <summary>
+    /// Applica un sottotitolo temporizzato (.srt affiancato o pre-renderizzato a 0 ms) sostituendo pulitamente
+    /// il testo corrente senza accumulare frasi precedenti:
+    /// - Rispetta integralmente IsOnAir (invariato) e IsPanicMuted (se attivo, ignora senza mostrare nulla)
+    /// - Se <paramref name="text"/> è null/vuoto, svuota subito Line1..Line3 senza attendere AutoClearSilenceSec
+    /// - Emette DisplayStateChanged e BroadcastEventEmitted solo se il testo formattato è effettivamente cambiato.
+    /// </summary>
+    public bool ApplyTimedCaption(string? text, string? detectedLanguage, bool isTranslated)
+    {
+        CaptionDisplayState? nextState = null;
+        CaptionBroadcastEvent? broadcastEvent = null;
+
+        lock (_sync)
+        {
+            if (_currentState.IsPanicMuted)
+            {
+                return false;
+            }
+
+            _committedSegments.Clear();
+            _interimSegment = null;
+
+            DateTimeOffset now = _timeProvider.GetUtcNow();
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                if (!_currentState.HasVisibleText && _currentState.ExpiresAtUtc is null)
+                {
+                    return false;
+                }
+
+                long clearSeq = _currentState.SequenceNumber + 1;
+                nextState = _currentState with
+                {
+                    Line1 = string.Empty,
+                    Line2 = string.Empty,
+                    Line3 = string.Empty,
+                    IsTranslated = false,
+                    SequenceNumber = clearSeq,
+                    UpdatedAtUtc = now,
+                    ExpiresAtUtc = null
+                };
+                _currentState = nextState;
+
+                broadcastEvent = new CaptionBroadcastEvent(
+                    SequenceNumber: clearSeq,
+                    TimestampUtc: now,
+                    SourceLanguage: null,
+                    Text: string.Empty,
+                    TranslatedText: null,
+                    IsFinal: true,
+                    IsCleared: true);
+            }
+            else
+            {
+                List<string> visibleLines = WrapTimedLines(
+                    text,
+                    _settings.MaxCharsPerLine,
+                    _settings.MaxLines);
+
+                string line1 = visibleLines.Count > 0 ? visibleLines[0] : string.Empty;
+                string line2 = visibleLines.Count > 1 ? visibleLines[1] : string.Empty;
+                string line3 = visibleLines.Count > 2 ? visibleLines[2] : string.Empty;
+
+                if (string.IsNullOrEmpty(line1) && string.IsNullOrEmpty(line2) && string.IsNullOrEmpty(line3))
+                {
+                    if (!_currentState.HasVisibleText && _currentState.ExpiresAtUtc is null)
+                    {
+                        return false;
+                    }
+
+                    long clearSeq = _currentState.SequenceNumber + 1;
+                    nextState = _currentState with
+                    {
+                        Line1 = string.Empty,
+                        Line2 = string.Empty,
+                        Line3 = string.Empty,
+                        IsTranslated = false,
+                        SequenceNumber = clearSeq,
+                        UpdatedAtUtc = now,
+                        ExpiresAtUtc = null
+                    };
+                    _currentState = nextState;
+
+                    broadcastEvent = new CaptionBroadcastEvent(
+                        SequenceNumber: clearSeq,
+                        TimestampUtc: now,
+                        SourceLanguage: null,
+                        Text: string.Empty,
+                        TranslatedText: null,
+                        IsFinal: true,
+                        IsCleared: true);
+                }
+                else
+                {
+                    string? normalizedLang = CaptionLanguageHelper.NormalizeOptionalLanguage(detectedLanguage);
+                    if (string.Equals(normalizedLang, CaptionLanguageHelper.AutoLanguage, StringComparison.Ordinal))
+                    {
+                        normalizedLang = null;
+                    }
+
+                    if (string.Equals(_currentState.Line1, line1, StringComparison.Ordinal) &&
+                        string.Equals(_currentState.Line2, line2, StringComparison.Ordinal) &&
+                        string.Equals(_currentState.Line3, line3, StringComparison.Ordinal) &&
+                        _currentState.IsTranslated == isTranslated &&
+                        _currentState.ExpiresAtUtc is null)
+                    {
+                        return false;
+                    }
+
+                    long nextSeq = _currentState.SequenceNumber + 1;
+                    nextState = _currentState with
+                    {
+                        Line1 = line1,
+                        Line2 = line2,
+                        Line3 = line3,
+                        DetectedLanguage = normalizedLang ?? _currentState.DetectedLanguage,
+                        IsTranslated = isTranslated,
+                        SequenceNumber = nextSeq,
+                        UpdatedAtUtc = now,
+                        ExpiresAtUtc = null
+                    };
+                    _currentState = nextState;
+
+                    string combinedVisible = string.Join(' ', visibleLines);
+                    broadcastEvent = new CaptionBroadcastEvent(
+                        SequenceNumber: nextSeq,
+                        TimestampUtc: now,
+                        SourceLanguage: normalizedLang ?? _currentState.DetectedLanguage,
+                        Text: combinedVisible,
+                        TranslatedText: isTranslated ? combinedVisible : null,
+                        IsFinal: true,
+                        IsCleared: false);
+                }
+            }
+        }
+
+        if (nextState is not null)
+        {
+            DisplayStateChanged?.Invoke(this, nextState);
+        }
+
+        if (broadcastEvent is not null)
+        {
+            BroadcastEventEmitted?.Invoke(this, broadcastEvent);
+        }
+
+        return nextState is not null;
+    }
+
+    private static List<string> WrapTimedLines(string text, int maxCharsPerLine, int maxLines)
+    {
+        int clampedMaxChars = Math.Clamp(maxCharsPerLine, CaptionsSettings.MinMaxCharsPerLine, CaptionsSettings.MaxMaxCharsPerLine);
+        int clampedMaxLines = Math.Clamp(maxLines, CaptionsSettings.MinMaxLines, CaptionsSettings.MaxMaxLines);
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return [];
+        }
+
+        string normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n');
+
+        if (!normalized.Contains('\n'))
+        {
+            return WrapAndRollLines(normalized, clampedMaxChars, clampedMaxLines);
+        }
+
+        string[] explicitLines = normalized.Split('\n');
+        var wrapped = new List<string>(explicitLines.Length + 2);
+
+        for (int i = 0; i < explicitLines.Length; i++)
+        {
+            string segment = explicitLines[i].Trim();
+            if (segment.Length == 0)
+            {
+                continue;
+            }
+
+            List<string> partLines = WrapAndRollLines(segment, clampedMaxChars, CaptionsSettings.MaxMaxLines * 4);
+            for (int j = 0; j < partLines.Count; j++)
+            {
+                wrapped.Add(partLines[j]);
+            }
+        }
+
+        if (wrapped.Count <= clampedMaxLines)
+        {
+            return wrapped;
+        }
+
+        return wrapped.GetRange(wrapped.Count - clampedMaxLines, clampedMaxLines);
+    }
+
+    /// <summary>
     /// Svuota istantaneamente il testo in onda e blocca ogni nuovo segmento finché non viene chiamato ResumeFromPanic().
     /// </summary>
     public void TriggerPanicClear()

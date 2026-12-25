@@ -563,6 +563,151 @@ public sealed class CaptionPipelineServiceTests : IDisposable
         Assert.False(pipeline.IsPartialThrottlingActive);
     }
 
+    [Fact]
+    public async Task HybridSync_BypassesLiveAudioTapForCoveredVideo_SyncsAtZeroMsAndReturnsToLiveOnCameraSwitch()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        string mediaDir = Path.Combine(_tempDir, "media");
+        string cacheDir = Path.Combine(_tempDir, "cache");
+        Directory.CreateDirectory(mediaDir);
+        Directory.CreateDirectory(cacheDir);
+
+        string videoPath = Path.Combine(mediaDir, "promo.mp4");
+        File.WriteAllBytes(videoPath, new byte[2048]);
+        string sidecarPath = Path.Combine(mediaDir, "promo.it.srt");
+        File.WriteAllText(
+            sidecarPath,
+            "1\n00:00:01,000 --> 00:00:04,000\nPrima battuta del video.\n\n2\n00:00:06,000 --> 00:00:09,000\nSeconda battuta sincronizzata.\n");
+
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var diskCache = new CaptionTrackDiskCache(cacheDir);
+        var clock = new FakeTimeProvider();
+        var transcriber = new FakeSegmentedSpeechTranscriber { SimulatedBackend = "Vulkan" };
+        var fakeTap = new FakeAudioTapSource();
+        var broadcastSink = new RecordingBroadcastSink("HybridSink");
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () => transcriber,
+            programAudioTapSource: fakeTap,
+            timeProvider: clock,
+            diskCache: diskCache);
+
+        using IDisposable sinkReg = pipeline.RegisterBroadcastSink(broadcastSink);
+
+        await pipeline.StartAsync(new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            SourceLanguage = "it",
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm
+        });
+        pipeline.SetOnAir(true);
+
+        // Carica video con sidecar .srt in PGM
+        pipeline.UpdateVideoCaptionTargets(
+            pgm: new VideoCaptionTarget("vid-promo", videoPath, "Promo.mp4", VideoCaptionTargetRole.Pgm),
+            pvw: null,
+            standby: null);
+
+        Assert.Equal(VideoCaptionPreRenderState.SidecarSrt, pipeline.GetVideoCaptionStatus("vid-promo").State);
+
+        // 1. Posizione 2.0s in riproduzione -> attiva bypass live + sync 0 ms su battuta 1
+        pipeline.SyncProgramVideoPosition("vid-promo", TimeSpan.FromSeconds(2.0), isPlaying: true);
+
+        Assert.True(pipeline.IsLiveAudioBypassActive);
+        Assert.Equal(CaptionPlaybackMode.SyncSidecarSrt, pipeline.CurrentTelemetry.PlaybackMode);
+        Assert.Equal("Promo.mp4", pipeline.CurrentTelemetry.ActiveSyncSourceName);
+        Assert.Equal("Prima battuta del video.", pipeline.CurrentState.Line1);
+
+        // Alimenta audio live nel ring buffer mentre bypass è attivo -> ZERO chunk inviati al worker live
+        int chunksBeforeBypass = transcriber.FinalChunksCount + transcriber.InterimChunksCount;
+        FeedStereoSpeechAndSilence(fakeTap.AttachedBuffer!, speechMs: 1200, silenceMs: 600);
+        for (int step = 0; step < 12; step++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(20));
+            await Task.Delay(5);
+        }
+
+        Assert.Equal(chunksBeforeBypass, transcriber.FinalChunksCount + transcriber.InterimChunksCount);
+        Assert.Equal(0, fakeTap.AttachedBuffer!.AvailableToRead); // Ring buffer drenato senza overflow
+
+        // Eventuale segmento live in ritardo arrivato dal worker viene scartato senza sovrascrivere il video
+        transcriber.EmitTimedSegment("Rumore live da ignorare", 250, clock.GetUtcNow());
+        Assert.Equal("Prima battuta del video.", pipeline.CurrentState.Line1);
+
+        // 2. Pausa tra battute (5.0s) -> svuota immediatamente
+        pipeline.SyncProgramVideoPosition("vid-promo", TimeSpan.FromSeconds(5.0), isPlaying: true);
+        Assert.False(pipeline.CurrentState.HasVisibleText);
+
+        // 3. Seconda battuta (7.0s) -> appare istantaneamente a 0 ms e viene distribuita ai broadcast sink
+        pipeline.SyncProgramVideoPosition("vid-promo", TimeSpan.FromSeconds(7.0), isPlaying: true);
+        Assert.Equal("Seconda battuta sincronizzata.", pipeline.CurrentState.Line1);
+        Assert.Contains(broadcastSink.Events, e => e.Text == "Seconda battuta sincronizzata." && !e.IsCleared);
+
+        // 4. Switch PGM su telecamera (sourceId = null / non-video) -> disattiva bypass, pulisce residuo e rientra in Live
+        pipeline.SyncProgramVideoPosition(null, TimeSpan.Zero, isPlaying: false);
+
+        Assert.False(pipeline.IsLiveAudioBypassActive);
+        Assert.Equal(CaptionPlaybackMode.Live, pipeline.CurrentTelemetry.PlaybackMode);
+        Assert.Null(pipeline.CurrentTelemetry.ActiveSyncSourceName);
+        Assert.False(pipeline.CurrentState.HasVisibleText);
+
+        // Ora l'audio live riprende regolarmente a inviare chunk al worker
+        FeedStereoSpeechAndSilence(fakeTap.AttachedBuffer!, speechMs: 1200, silenceMs: 600);
+        for (int step = 0; step < 25 && transcriber.FinalChunksCount == 0; step++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(20));
+            await Task.Delay(5);
+        }
+
+        Assert.True(transcriber.FinalChunksCount >= 1);
+    }
+
+    [Fact]
+    public async Task HybridSync_SidecarSrtWorksAtZeroMsEvenWhenWorkerIsStopped()
+    {
+        string mediaDir = Path.Combine(_tempDir, "media-offline");
+        string cacheDir = Path.Combine(_tempDir, "cache-offline");
+        Directory.CreateDirectory(mediaDir);
+        Directory.CreateDirectory(cacheDir);
+
+        string videoPath = Path.Combine(mediaDir, "intro.mp4");
+        File.WriteAllBytes(videoPath, new byte[1024]);
+        File.WriteAllText(
+            Path.Combine(mediaDir, "intro.srt"),
+            "1\n00:00:00,500 --> 00:00:03,500\nSottotitolo SRT senza worker.\n");
+
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var diskCache = new CaptionTrackDiskCache(cacheDir);
+        var clock = new FakeTimeProvider();
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            timeProvider: clock,
+            diskCache: diskCache);
+
+        // Worker NON avviato, ma utente attiva ON AIR
+        Assert.False(pipeline.IsRunning);
+        pipeline.SetOnAir(true);
+
+        pipeline.UpdateVideoCaptionTargets(
+            pgm: new VideoCaptionTarget("vid-intro", videoPath, "Intro.mp4", VideoCaptionTargetRole.Pgm),
+            pvw: null,
+            standby: null);
+
+        pipeline.SyncProgramVideoPosition("vid-intro", TimeSpan.FromSeconds(1.5), isPlaying: true);
+
+        Assert.Equal(CaptionPlaybackMode.SyncSidecarSrt, pipeline.CurrentTelemetry.PlaybackMode);
+        Assert.Equal("Intro.mp4", pipeline.CurrentTelemetry.ActiveSyncSourceName);
+        Assert.Equal("Sottotitolo SRT senza worker.", pipeline.CurrentState.Line1);
+        Assert.True(pipeline.CurrentState.IsOnAir);
+
+        // Pausa video -> pulisce subito e torna a stato idle
+        pipeline.SyncProgramVideoPosition("vid-intro", TimeSpan.FromSeconds(1.5), isPlaying: false);
+        Assert.False(pipeline.CurrentState.HasVisibleText);
+        Assert.Equal(CaptionPlaybackMode.Live, pipeline.CurrentTelemetry.PlaybackMode);
+    }
+
     private static void FeedStereoSpeechAndSilence(SpscAudioRingBuffer buffer, int speechMs, int silenceMs)
     {
         int speechFrames = 48000 * speechMs / 1000;

@@ -71,5 +71,16 @@ public interface ICaptionPipeline : IAsyncDisposable
     void ApplyCueAction(CueCaptionsAction action);
     IDisposable RegisterBroadcastSink(ICaptionBroadcastSink sink);
 
+    void UpdateVideoCaptionTargets(
+        VideoCaptionTarget? pgm,
+        VideoCaptionTarget? pvw,
+        VideoCaptionTarget? standby);
+
+    void SyncProgramVideoPosition(string? sourceId, TimeSpan position, bool isPlaying);
+
+    VideoCaptionStatusSnapshot GetVideoCaptionStatus(string sourceId);
+    VideoCaptionStatusSnapshot? ActivePreRenderJob { get; }
+
     event EventHandler<CaptionDisplayState>? DisplayStateChanged;
+    event EventHandler<VideoCaptionStatusSnapshot>? VideoCaptionStatusChanged;
 }

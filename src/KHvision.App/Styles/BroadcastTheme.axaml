@@ -1944,6 +1944,34 @@
   <Style Selector="Border.bc-cue-pill.captions TextBlock">
     <Setter Property="Foreground" Value="#5EEAD4" />
   </Style>
+  <Style Selector="Border.bc-cue-pill.video-cc.is-srt">
+    <Setter Property="Background" Value="#0E2A30" />
+    <Setter Property="BorderBrush" Value="#22D3EE" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.video-cc.is-srt TextBlock">
+    <Setter Property="Foreground" Value="#67E8F9" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.video-cc.is-ready">
+    <Setter Property="Background" Value="#132A1C" />
+    <Setter Property="BorderBrush" Value="#22C55E" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.video-cc.is-ready TextBlock">
+    <Setter Property="Foreground" Value="#86EFAC" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.video-cc.is-prerender">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.video-cc.is-prerender TextBlock">
+    <Setter Property="Foreground" Value="#FCD34D" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.video-cc.is-error">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+  <Style Selector="Border.bc-cue-pill.video-cc.is-error TextBlock">
+    <Setter Property="Foreground" Value="#FCA5A5" />
+  </Style>
 
   <!-- Cue Row Status Pill (ON AIR / OVR / NEXT) -->
   <Style Selector="Border.bc-cue-status-pill">
@@ -2231,12 +2259,142 @@
     <Setter Property="Foreground" Value="#111214" />
   </Style>
 
-  <!-- Micro-telemetria live Captions (IN / VAD / INF) -->
+  <!-- Micro-telemetria live Captions (IN / VAD / INF / SYNC 0 ms / PRE-RENDER) -->
   <Style Selector="TextBlock.bc-captions-telemetry">
     <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
   </Style>
   <Style Selector="TextBlock.bc-captions-telemetry.is-warning">
     <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="TextBlock.bc-captions-telemetry.is-sync-srt">
+    <Setter Property="Foreground" Value="#22D3EE" />
+  </Style>
+  <Style Selector="TextBlock.bc-captions-telemetry.is-sync-prerendered">
+    <Setter Property="Foreground" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+
+  <Style Selector="ProgressBar.bc-captions-prerender-progress">
+    <Setter Property="Height" Value="3" />
+    <Setter Property="MinHeight" Value="3" />
+    <Setter Property="MinWidth" Value="40" />
+    <Setter Property="Background" Value="#0E1115" />
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+    <Setter Property="CornerRadius" Value="1" />
+  </Style>
+
+  <!-- Micro-chip telemetria responsive nel tab CAPTIONS (zero troncamento INF/dB/VAD) -->
+  <Style Selector="Border.bc-captions-chip">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="5,2" />
+    <Setter Property="Margin" Value="0,0,4,4" />
+  </Style>
+  <Style Selector="Border.bc-captions-chip TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-chip.is-live">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-chip.is-live TextBlock">
+    <Setter Property="Foreground" Value="#86EFAC" />
+  </Style>
+  <Style Selector="Border.bc-captions-chip.is-warning">
+    <Setter Property="Background" Value="{StaticResource WarningAmberBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-chip.is-warning TextBlock">
+    <Setter Property="Foreground" Value="#FCD34D" />
+  </Style>
+  <Style Selector="Border.bc-captions-chip.is-sync-srt">
+    <Setter Property="Background" Value="#0E2A30" />
+    <Setter Property="BorderBrush" Value="#22D3EE" />
+  </Style>
+  <Style Selector="Border.bc-captions-chip.is-sync-srt TextBlock">
+    <Setter Property="Foreground" Value="#67E8F9" />
+  </Style>
+  <Style Selector="Border.bc-captions-chip.is-sync-prerendered">
+    <Setter Property="Background" Value="{StaticResource PreviewGreenBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-chip.is-sync-prerendered TextBlock">
+    <Setter Property="Foreground" Value="#86EFAC" />
+  </Style>
+
+  <!-- Barra responsive stato video nel tab CAPTIONS (PRE-RENDER / READY / .SRT / ERROR) -->
+  <Style Selector="Border.bc-captions-video-status">
+    <Setter Property="Background" Value="{StaticResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="6,4" />
+  </Style>
+  <Style Selector="Border.bc-captions-video-status.is-prerender">
+    <Setter Property="Background" Value="#221A0C" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-video-status.is-prerender TextBlock">
+    <Setter Property="Foreground" Value="#FCD34D" />
+  </Style>
+  <Style Selector="Border.bc-captions-video-status.is-ready">
+    <Setter Property="Background" Value="#102418" />
+    <Setter Property="BorderBrush" Value="{StaticResource PreviewGreenBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-video-status.is-ready TextBlock">
+    <Setter Property="Foreground" Value="#86EFAC" />
+  </Style>
+  <Style Selector="Border.bc-captions-video-status.is-srt">
+    <Setter Property="Background" Value="#0C2228" />
+    <Setter Property="BorderBrush" Value="#22D3EE" />
+  </Style>
+  <Style Selector="Border.bc-captions-video-status.is-srt TextBlock">
+    <Setter Property="Foreground" Value="#67E8F9" />
+  </Style>
+  <Style Selector="Border.bc-captions-video-status.is-error">
+    <Setter Property="Background" Value="{StaticResource ProgramRedBgBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+  <Style Selector="Border.bc-captions-video-status.is-error TextBlock">
+    <Setter Property="Foreground" Value="#FCA5A5" />
+  </Style>
+
+  <!-- Micro-badge stato sottotitoli video sulla tile del Deck (CC · SRT / CC · READY / CC 45% / CC · ERR) -->
+  <Style Selector="Border.bc-tile-cc-badge">
+    <Setter Property="Background" Value="#D9111214" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="4,1" />
+  </Style>
+  <Style Selector="Border.bc-tile-cc-badge.is-srt">
+    <Setter Property="Background" Value="#E60E2A30" />
+    <Setter Property="BorderBrush" Value="#22D3EE" />
+  </Style>
+  <Style Selector="Border.bc-tile-cc-badge.is-srt TextBlock">
+    <Setter Property="Foreground" Value="#67E8F9" />
+  </Style>
+  <Style Selector="Border.bc-tile-cc-badge.is-ready">
+    <Setter Property="Background" Value="#E6132A1C" />
+    <Setter Property="BorderBrush" Value="#22C55E" />
+  </Style>
+  <Style Selector="Border.bc-tile-cc-badge.is-ready TextBlock">
+    <Setter Property="Foreground" Value="#86EFAC" />
+  </Style>
+  <Style Selector="Border.bc-tile-cc-badge.is-prerender">
+    <Setter Property="Background" Value="#E6261D0D" />
+    <Setter Property="BorderBrush" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+  <Style Selector="Border.bc-tile-cc-badge.is-prerender TextBlock">
+    <Setter Property="Foreground" Value="#FCD34D" />
+  </Style>
+  <Style Selector="Border.bc-tile-cc-badge.is-error">
+    <Setter Property="Background" Value="#E6351618" />
+    <Setter Property="BorderBrush" Value="{StaticResource ProgramRedBrush}" />
+  </Style>
+  <Style Selector="Border.bc-tile-cc-badge.is-error TextBlock">
+    <Setter Property="Foreground" Value="#FCA5A5" />
   </Style>
 
 </Styles>

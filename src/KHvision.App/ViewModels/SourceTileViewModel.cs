@@ -5,6 +5,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KHvision.Core.Captions;
 using KHvision.Core.Enums;
 using KHvision.Core.Localization;
 using KHvision.Core.Models;
@@ -41,6 +42,9 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private long _thumbnailVersion;
 
+    [ObservableProperty]
+    private VideoCaptionStatusSnapshot _captionStatus;
+
     public SourceTileViewModel(
         InputSource source,
         Action<InputSource> onSelectPreview,
@@ -54,6 +58,7 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
         _onSelectPreview = onSelectPreview;
         _onRemove = onRemove;
         _isSignalLost = source.IsSignalLost;
+        _captionStatus = VideoCaptionStatusSnapshot.CreateEmpty(source.Id);
 
         if (thumbnailBgra is not null && thumbWidth > 0 && thumbHeight > 0)
         {
@@ -106,6 +111,130 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
     public bool IsVideo => Source.Kind == SourceKind.Media;
     public bool IsWindowCapture => Source.Kind == SourceKind.AppCapture;
     public bool IsCamera => Source.Kind == SourceKind.Camera;
+
+    public bool HasVideoCaptionBadge =>
+        IsVideo &&
+        CaptionStatus.State is VideoCaptionPreRenderState.SidecarSrt
+            or VideoCaptionPreRenderState.Ready
+            or VideoCaptionPreRenderState.PreRendering
+            or VideoCaptionPreRenderState.Failed;
+
+    public bool IsVideoCaptionSidecar =>
+        IsVideo && CaptionStatus.State == VideoCaptionPreRenderState.SidecarSrt;
+
+    public bool IsVideoCaptionReady =>
+        IsVideo && CaptionStatus.State == VideoCaptionPreRenderState.Ready;
+
+    public bool IsVideoCaptionPreRendering =>
+        IsVideo && CaptionStatus.State == VideoCaptionPreRenderState.PreRendering;
+
+    public bool IsVideoCaptionFailed =>
+        IsVideo && CaptionStatus.State == VideoCaptionPreRenderState.Failed;
+
+    public string VideoCaptionBadgeText => IsVideo
+        ? CaptionStatus.State switch
+        {
+            VideoCaptionPreRenderState.SidecarSrt => "CC · SRT",
+            VideoCaptionPreRenderState.Ready => "CC · READY",
+            VideoCaptionPreRenderState.PreRendering => string.Create(
+                CultureInfo.InvariantCulture,
+                $"CC {Math.Clamp((int)Math.Round(CaptionStatus.Progress01 * 100.0), 0, 99)}%"),
+            VideoCaptionPreRenderState.Failed => "CC · ERR",
+            _ => string.Empty
+        }
+        : string.Empty;
+
+    public string VideoCaptionBadgeTooltip => IsVideo
+        ? FormatVideoCaptionTooltip(CaptionStatus)
+        : string.Empty;
+
+    public void UpdateCaptionStatus(VideoCaptionStatusSnapshot snapshot)
+    {
+        if (CaptionStatus == snapshot)
+        {
+            return;
+        }
+
+        CaptionStatus = snapshot;
+        NotifyCaptionStatusProperties();
+    }
+
+    internal static string FormatVideoCaptionTooltip(VideoCaptionStatusSnapshot status)
+    {
+        return status.State switch
+        {
+            VideoCaptionPreRenderState.SidecarSrt => status.EntryCount > 0
+                ? LocalizationService.Instance.Format("Captions_VideoBadge_SidecarTooltip", status.EntryCount)
+                : LocalizationService.Instance.Get("Captions_VideoBadge_SidecarSimpleTooltip"),
+
+            VideoCaptionPreRenderState.Ready => !string.IsNullOrWhiteSpace(status.Language)
+                ? LocalizationService.Instance.Format(
+                    "Captions_VideoBadge_ReadyLangTooltip",
+                    status.Language.Trim().ToUpperInvariant(),
+                    status.EntryCount)
+                : LocalizationService.Instance.Format("Captions_VideoBadge_ReadyTooltip", status.EntryCount),
+
+            VideoCaptionPreRenderState.PreRendering => status.TotalDuration > TimeSpan.Zero
+                ? LocalizationService.Instance.Format(
+                    "Captions_VideoBadge_PreRenderingTooltip",
+                    Math.Clamp((int)Math.Round(status.Progress01 * 100.0), 0, 99),
+                    FormatDurationShort(status.CoveredDuration),
+                    FormatDurationShort(status.TotalDuration))
+                : LocalizationService.Instance.Format(
+                    "Captions_VideoBadge_PreRenderingNoDurTooltip",
+                    Math.Clamp((int)Math.Round(status.Progress01 * 100.0), 0, 99)),
+
+            VideoCaptionPreRenderState.Failed => LocalizationService.Instance.Format(
+                "Captions_VideoBadge_FailedTooltip",
+                LocalizePreRenderError(status.ErrorMessage)),
+
+            _ => string.Empty
+        };
+    }
+
+    internal static string LocalizePreRenderError(string? rawError)
+    {
+        if (string.IsNullOrWhiteSpace(rawError))
+        {
+            return LocalizationService.Instance.Get("Captions_PreRender_ErrorNoAudio");
+        }
+
+        string trimmed = rawError.Trim();
+        if (string.Equals(trimmed, "No decodable audio track", StringComparison.OrdinalIgnoreCase))
+        {
+            return LocalizationService.Instance.Get("Captions_PreRender_ErrorNoAudio");
+        }
+
+        if (string.Equals(trimmed, "Media file not found", StringComparison.OrdinalIgnoreCase))
+        {
+            return LocalizationService.Instance.Get("Captions_PreRender_ErrorFileMissing");
+        }
+
+        return trimmed;
+    }
+
+    internal static string FormatDurationShort(TimeSpan ts)
+    {
+        if (ts < TimeSpan.Zero)
+        {
+            ts = TimeSpan.Zero;
+        }
+
+        return ts.TotalHours >= 1.0
+            ? $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+            : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+    }
+
+    private void NotifyCaptionStatusProperties()
+    {
+        OnPropertyChanged(nameof(HasVideoCaptionBadge));
+        OnPropertyChanged(nameof(IsVideoCaptionSidecar));
+        OnPropertyChanged(nameof(IsVideoCaptionReady));
+        OnPropertyChanged(nameof(IsVideoCaptionPreRendering));
+        OnPropertyChanged(nameof(IsVideoCaptionFailed));
+        OnPropertyChanged(nameof(VideoCaptionBadgeText));
+        OnPropertyChanged(nameof(VideoCaptionBadgeTooltip));
+    }
 
     /// <summary>
     /// Aggiorna in-place la miniatura della tile (usato dalle sorgenti live WGC al primo frame/resize).
@@ -215,6 +344,7 @@ public sealed partial class SourceTileViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(ShortTag));
         OnPropertyChanged(nameof(InputGainBadgeText));
+        OnPropertyChanged(nameof(VideoCaptionBadgeTooltip));
     }
 
     public void Dispose()

@@ -54,3 +54,13 @@ public enum CueCaptionsMode
     OffAir = 2,
     PanicClear = 3
 }
+
+/// <summary>
+/// Modalità attiva di generazione/sincronizzazione dei sottotitoli in onda (Step 8C.4).
+/// </summary>
+public enum CaptionPlaybackMode
+{
+    Live = 0,
+    SyncPreRendered = 1,
+    SyncSidecarSrt = 2
+}

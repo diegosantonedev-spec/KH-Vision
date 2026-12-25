@@ -356,7 +356,11 @@ public readonly record struct CaptionRuntimeTelemetry(
     int LastInferenceMs,
     long DroppedAudioSamples,
     long DroppedWorkerChunks,
-    string ActiveBackend = "")
+    string ActiveBackend = "",
+    CaptionPlaybackMode PlaybackMode = CaptionPlaybackMode.Live,
+    string? ActiveSyncSourceName = null,
+    string? ActivePreRenderSummary = null,
+    double? ActivePreRenderProgress01 = null)
 {
     public const double SilenceFloorDb = -96.0;
 
@@ -366,5 +370,9 @@ public readonly record struct CaptionRuntimeTelemetry(
         LastInferenceMs: 0,
         DroppedAudioSamples: 0,
         DroppedWorkerChunks: 0,
-        ActiveBackend: string.Empty);
+        ActiveBackend: string.Empty,
+        PlaybackMode: CaptionPlaybackMode.Live,
+        ActiveSyncSourceName: null,
+        ActivePreRenderSummary: null,
+        ActivePreRenderProgress01: null);
 }
