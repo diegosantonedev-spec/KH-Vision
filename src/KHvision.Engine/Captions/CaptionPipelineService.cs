@@ -17,6 +17,8 @@ namespace KHvision.Engine.Captions;
 /// </summary>
 public sealed class CaptionPipelineService : ICaptionPipeline
 {
+    public const int SlowInferencePartialSuppressionThresholdMs = 1200;
+
     private static readonly TimeSpan[] DefaultRestartBackoffDelays =
     [
         TimeSpan.FromSeconds(1),
@@ -38,6 +40,7 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     private readonly VoiceActivityChunkerOptions _vadOptions;
     private readonly TimeSpan[] _restartBackoffDelays;
     private readonly TimeSpan _stableRunResetWindow;
+    private readonly string _debugWavOutputPath;
 
     private readonly CaptionStabilizer _stabilizer;
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
@@ -53,6 +56,7 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     private ISpeechTranscriber? _activeTranscriber;
     private SpscAudioRingBuffer? _ringBuffer;
     private ICaptionAudioCapture? _dedicatedCapture;
+    private DebugWavCaptureSink? _activeDebugWavSink;
     private bool _programTapAttached;
 
     private CancellationTokenSource? _runCts;
@@ -62,6 +66,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     private Channel<CaptionSegment>? _translationChannel;
     private Task? _restartSupervisorTask;
 
+    private long _currentInputLevelDbBits = BitConverter.DoubleToInt64Bits(CaptionRuntimeTelemetry.SilenceFloorDb);
+    private int _isSpeechActive;
     private int _restartInProgress;
     private int _consecutiveRestartAttempts;
     private DateTimeOffset? _lastHealthyStartUtc;
@@ -79,7 +85,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         TimeProvider? timeProvider = null,
         VoiceActivityChunkerOptions? vadOptions = null,
         TimeSpan[]? restartBackoffDelays = null,
-        TimeSpan? stableRunResetWindow = null)
+        TimeSpan? stableRunResetWindow = null,
+        string? debugWavOutputPath = null)
     {
         _modelManager = modelManager ?? throw new ArgumentNullException(nameof(modelManager));
         _logger = logger ?? NullAppLogger.Instance;
@@ -91,6 +98,9 @@ public sealed class CaptionPipelineService : ICaptionPipeline
             ? (TimeSpan[])restartBackoffDelays.Clone()
             : DefaultRestartBackoffDelays;
         _stableRunResetWindow = stableRunResetWindow ?? DefaultStableRunResetWindow;
+        _debugWavOutputPath = string.IsNullOrWhiteSpace(debugWavOutputPath)
+            ? DebugWavCaptureSink.GetDefaultDebugWavPath()
+            : debugWavOutputPath.Trim();
 
         _transcriberFactory = transcriberFactory
             ?? (() => new NamedPipeSpeechTranscriber(_modelManager, _logger, _timeProvider));
@@ -103,6 +113,29 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     }
 
     public CaptionDisplayState CurrentState => _stabilizer.CurrentState;
+
+    public CaptionRuntimeTelemetry CurrentTelemetry
+    {
+        get
+        {
+            if (!_isRunning || _disposed)
+            {
+                return CaptionRuntimeTelemetry.Empty;
+            }
+
+            double inputDb = BitConverter.Int64BitsToDouble(Volatile.Read(ref _currentInputLevelDbBits));
+            bool isSpeech = Volatile.Read(ref _isSpeechActive) != 0;
+            ISegmentedSpeechTranscriber? segmented = Volatile.Read(ref _activeTranscriber) as ISegmentedSpeechTranscriber;
+
+            return new CaptionRuntimeTelemetry(
+                InputLevelDb: inputDb,
+                IsSpeechActive: isSpeech,
+                LastInferenceMs: segmented?.LastInferenceMs ?? 0,
+                DroppedAudioSamples: DroppedAudioSamples,
+                DroppedWorkerChunks: segmented?.DroppedWorkerChunks ?? 0,
+                ActiveBackend: segmented?.ActiveBackend ?? string.Empty);
+        }
+    }
 
     public CaptionsSettings EffectiveSettings
     {
@@ -149,6 +182,7 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                  !string.Equals(prevEffective.DedicatedInputDeviceId, effective.DedicatedInputDeviceId, StringComparison.OrdinalIgnoreCase) ||
                  !string.Equals(prevEffective.SourceLanguage, effective.SourceLanguage, StringComparison.OrdinalIgnoreCase) ||
                  prevEffective.TranslateToEnglish != effective.TranslateToEnglish ||
+                 prevEffective.InferenceMode != effective.InferenceMode ||
                  prevEffective.CpuThreads != effective.CpuThreads ||
                  !AreStringListsEqual(prevGlossary, nextGlossary));
         }
@@ -383,6 +417,69 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         return new SinkRegistration(this, id);
     }
 
+    /// <summary>
+    /// Registra on-demand su disco (%LocalAppData%\KHvision\logs\captions-debug-16k.wav)
+    /// un campione WAV PCM 16-bit 16 kHz mono dello stream post-resampler/post-conditioner.
+    /// Zero impatto sul callback WASAPI o sul thread UI.
+    /// </summary>
+    public async Task<string> CaptureDebugAudioSampleAsync(TimeSpan duration, CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (!_isRunning)
+        {
+            throw new InvalidOperationException("Cannot capture debug audio sample while captions pipeline is not running.");
+        }
+
+        TimeSpan effectiveDuration = duration <= TimeSpan.Zero ? TimeSpan.FromSeconds(10) : duration;
+        if (effectiveDuration > TimeSpan.FromSeconds(60))
+        {
+            effectiveDuration = TimeSpan.FromSeconds(60);
+        }
+
+        var sink = new DebugWavCaptureSink(effectiveDuration);
+        if (Interlocked.CompareExchange(ref _activeDebugWavSink, sink, null) is not null)
+        {
+            throw new InvalidOperationException("A diagnostic WAV capture is already in progress.");
+        }
+
+        try
+        {
+            using CancellationTokenRegistration cancelReg = ct.Register(static s => ((DebugWavCaptureSink)s!).Cancel(), sink);
+            TimeSpan wallTimeout = effectiveDuration + TimeSpan.FromSeconds(2);
+            using var timeoutCts = new CancellationTokenSource();
+            Task timeoutTask = Task.Delay(wallTimeout, _timeProvider, timeoutCts.Token);
+
+            Task completed = await Task.WhenAny(sink.CompletionTask, timeoutTask).ConfigureAwait(false);
+            float[] capturedSamples;
+            if (ReferenceEquals(completed, sink.CompletionTask))
+            {
+                timeoutCts.Cancel();
+                capturedSamples = await sink.CompletionTask.ConfigureAwait(false);
+            }
+            else
+            {
+                ct.ThrowIfCancellationRequested();
+                capturedSamples = sink.CompleteEarly();
+            }
+
+            string targetPath = _debugWavOutputPath;
+            string writtenPath = await Task.Run(
+                () => DebugWavCaptureSink.WriteWavFileAtomic(targetPath, capturedSamples),
+                CancellationToken.None).ConfigureAwait(false);
+
+            double capturedSec = (double)capturedSamples.Length / DebugWavCaptureSink.TargetSampleRate;
+            _logger.Info(
+                "Captions",
+                $"Diagnostic 16 kHz mono WAV captured ({capturedSec:0.00}s, {capturedSamples.Length} samples): '{writtenPath}'");
+            return writtenPath;
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _activeDebugWavSink, null, sink);
+        }
+    }
+
     private (SpscAudioRingBuffer RingBuffer, int SampleRate, int Channels) StartAudioSourceLocked(CaptionsSettings effective)
     {
         if (effective.AudioSourceMode == CaptionAudioSourceMode.ProgramPreBgm)
@@ -415,7 +512,10 @@ public sealed class CaptionPipelineService : ICaptionPipeline
             _logger.Warn("Captions", "Dedicated capture did not start immediately; pipeline remains alive waiting for audio.");
         }
 
-        return (dedicatedBuffer, Math.Max(8000, capture.SourceSampleRate), Math.Max(1, capture.SourceChannels));
+        int resolvedRate = Math.Max(8000, capture.SourceSampleRate);
+        int resolvedChannels = Math.Max(1, capture.SourceChannels);
+        dedicatedBuffer.UpdateFormatMetadata(resolvedRate, resolvedChannels);
+        return (dedicatedBuffer, resolvedRate, resolvedChannels);
     }
 
     private void StopAudioSourceLocked()
@@ -465,8 +565,12 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         CancellationToken ct)
     {
         var resampler = new PcmResampler16k(sourceSampleRate, sourceChannels);
+        var conditioner = new AudioSpeechConditioner16k(PcmResampler16k.TargetSampleRate);
         var vad = new VoiceActivityChunker(_vadOptions);
-        float[] rawScratch = new float[8192];
+
+        // Mantieni sempre letture allineate a frame completi (es. anche per sorgenti 3ch/6ch)
+        int alignedRawBatch = Math.Max(sourceChannels, (8192 / sourceChannels) * sourceChannels);
+        float[] rawScratch = new float[alignedRawBatch];
         float[] resampledScratch = new float[resampler.GetMaxOutputSamples(rawScratch.Length)];
         var emittedChunks = new List<VadAudioChunk>(4);
 
@@ -480,12 +584,42 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                     int outCount = resampler.Resample(rawScratch.AsSpan(0, read), resampledScratch);
                     if (outCount > 0)
                     {
-                        emittedChunks.Clear();
-                        vad.Process(resampledScratch.AsSpan(0, outCount), emittedChunks);
+                        Span<float> conditionedSpan = resampledScratch.AsSpan(0, outCount);
 
+                        // 1. Filtro passa-alto 85 Hz + misura livello live in dBFS (pre-AGC)
+                        double inputDb = conditioner.ProcessHighPassInPlace(conditionedSpan);
+                        Volatile.Write(ref _currentInputLevelDbBits, BitConverter.DoubleToInt64Bits(inputDb));
+
+                        // 2. Eventuale registrazione diagnostica 10s WAV 16 kHz mono (post-resampler / post-HPF)
+                        DebugWavCaptureSink? debugSink = Volatile.Read(ref _activeDebugWavSink);
+                        if (debugSink is not null)
+                        {
+                            if (debugSink.AppendSamples(conditionedSpan))
+                            {
+                                Interlocked.CompareExchange(ref _activeDebugWavSink, null, debugSink);
+                            }
+                        }
+
+                        // 3. Throttling adattivo parziali + VAD con isteresi & overlap 300ms
+                        int lastInfMs = (Volatile.Read(ref _activeTranscriber) as ISegmentedSpeechTranscriber)?.LastInferenceMs ?? 0;
+                        bool suppressInterims = lastInfMs > SlowInferencePartialSuppressionThresholdMs;
+                        vad.SuppressInterims = suppressInterims;
+
+                        emittedChunks.Clear();
+                        vad.Process(conditionedSpan, emittedChunks);
+                        Volatile.Write(ref _isSpeechActive, vad.IsSpeechActive ? 1 : 0);
+
+                        // 4. AGC per chunk parlato (-12 dBFS, max +20 dB) + soft limiter (-1 dBFS) -> worker Whisper
                         for (int i = 0; i < emittedChunks.Count; i++)
                         {
-                            await ForwardChunkToTranscriberAsync(emittedChunks[i], ct).ConfigureAwait(false);
+                            VadAudioChunk chunk = emittedChunks[i];
+                            if (!chunk.IsFinal && suppressInterims)
+                            {
+                                continue;
+                            }
+
+                            conditioner.NormalizeSpeechChunkInPlace(chunk.Samples16kMono);
+                            await ForwardChunkToTranscriberAsync(chunk, ct).ConfigureAwait(false);
                         }
                     }
 
@@ -506,6 +640,13 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         catch (Exception ex)
         {
             _logger.Warn("Captions", $"Audio pump loop error: {ex.Message}");
+        }
+        finally
+        {
+            Volatile.Write(ref _isSpeechActive, 0);
+            Volatile.Write(
+                ref _currentInputLevelDbBits,
+                BitConverter.DoubleToInt64Bits(CaptionRuntimeTelemetry.SilenceFloorDb));
         }
     }
 
@@ -864,6 +1005,13 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     private async Task StopInternalAsync(bool setDisabledStatus)
     {
         _isRunning = false;
+        Volatile.Write(ref _isSpeechActive, 0);
+        Volatile.Write(
+            ref _currentInputLevelDbBits,
+            BitConverter.DoubleToInt64Bits(CaptionRuntimeTelemetry.SilenceFloorDb));
+
+        DebugWavCaptureSink? pendingDebugSink = Interlocked.Exchange(ref _activeDebugWavSink, null);
+        pendingDebugSink?.Cancel();
 
         CancellationTokenSource? runCts = _runCts;
         _runCts = null;

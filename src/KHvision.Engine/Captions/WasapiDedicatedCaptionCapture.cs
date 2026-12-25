@@ -75,6 +75,7 @@ public sealed class WasapiDedicatedCaptionCapture : ICaptionAudioCapture
 
                 SourceSampleRate = Math.Max(8000, format.SampleRate);
                 SourceChannels = Math.Max(1, format.Channels);
+                _ringBuffer.UpdateFormatMetadata(SourceSampleRate, SourceChannels);
                 _captureFormat = format;
                 _device = device;
                 _capture = capture;
@@ -122,7 +123,13 @@ public sealed class WasapiDedicatedCaptionCapture : ICaptionAudioCapture
         }
 
         int bytesPerSample = Math.Max(1, format.BitsPerSample / 8);
-        int sampleCount = e.BytesRecorded / bytesPerSample;
+        int frameBytes = format.BlockAlign > 0
+            ? format.BlockAlign
+            : bytesPerSample * Math.Max(1, format.Channels);
+        int completeBytes = frameBytes > 0
+            ? (e.BytesRecorded / frameBytes) * frameBytes
+            : e.BytesRecorded;
+        int sampleCount = completeBytes / bytesPerSample;
         if (sampleCount <= 0)
         {
             return;
@@ -134,7 +141,7 @@ public sealed class WasapiDedicatedCaptionCapture : ICaptionAudioCapture
             _conversionScratch = new float[Math.Max(sampleCount, _conversionScratch.Length * 2)];
         }
 
-        int converted = ConvertBytesToFloat(e.Buffer.AsSpan(0, e.BytesRecorded), format, _conversionScratch);
+        int converted = ConvertBytesToFloat(e.Buffer.AsSpan(0, completeBytes), format, _conversionScratch);
         if (converted > 0)
         {
             _ringBuffer.Write(_conversionScratch.AsSpan(0, converted));

@@ -36,7 +36,8 @@ public sealed record CaptionPipeInitRequest(
 public sealed record CaptionPipeInitAck(
     bool Ok,
     string? Error,
-    string? RuntimeInfo);
+    string? RuntimeInfo,
+    string? ActiveBackend = null);
 
 public sealed record CaptionPipeAudioChunk(
     bool IsFinal,
@@ -49,7 +50,9 @@ public sealed record CaptionPipeSegmentMessage(
     bool IsFinal,
     float Confidence,
     DateTimeOffset TimestampUtc,
-    int SequenceId = 0);
+    int SequenceId = 0,
+    int InferenceMs = 0,
+    long DroppedChunks = 0);
 
 public sealed record CaptionPipeErrorMessage(
     string Code,

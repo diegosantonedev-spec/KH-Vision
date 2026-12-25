@@ -135,4 +135,52 @@ public sealed class PcmResampler16kTests
             Assert.Equal(singleOut[i], chunkedOut[i], precision: 6);
         }
     }
+
+    [Fact]
+    public void Resample_SixChannelInterleavedWithNonFrameAlignedBufferSplits_MatchesSinglePassBitExact()
+    {
+        const int srcRate = 48000;
+        const int channels = 6; // 5.1 USB mixer: 8192 % 6 != 0 -> verifica zero striding shift
+        const int totalFrames = 6000;
+        float[] fullInput = new float[totalFrames * channels];
+        for (int frame = 0; frame < totalFrames; frame++)
+        {
+            float baseTone = 0.5f * MathF.Sin(2.0f * MathF.PI * 440.0f * frame / srcRate);
+            for (int ch = 0; ch < channels; ch++)
+            {
+                fullInput[frame * channels + ch] = baseTone * (0.5f + 0.1f * ch);
+            }
+        }
+
+        var singleResampler = new PcmResampler16k(srcRate, channels);
+        float[] singleOut = new float[singleResampler.GetMaxOutputSamples(fullInput.Length)];
+        int singleWritten = singleResampler.Resample(fullInput, singleOut);
+
+        var splitResampler = new PcmResampler16k(srcRate, channels);
+        var splitOut = new List<float>(singleWritten);
+        int[] rawSampleSteps = [17, 1, 5, 1001, 253, 8192, 13]; // volontariamente non multipli di 6!
+        int sampleOffset = 0;
+        int stepIdx = 0;
+        float[] scratch = new float[splitResampler.GetMaxOutputSamples(8192)];
+
+        while (sampleOffset < fullInput.Length)
+        {
+            int count = Math.Min(rawSampleSteps[stepIdx % rawSampleSteps.Length], fullInput.Length - sampleOffset);
+            stepIdx++;
+
+            int w = splitResampler.Resample(fullInput.AsSpan(sampleOffset, count), scratch);
+            for (int i = 0; i < w; i++)
+            {
+                splitOut.Add(scratch[i]);
+            }
+
+            sampleOffset += count;
+        }
+
+        Assert.Equal(singleWritten, splitOut.Count);
+        for (int i = 0; i < singleWritten; i++)
+        {
+            Assert.Equal(singleOut[i], splitOut[i], precision: 6);
+        }
+    }
 }

@@ -301,4 +301,77 @@ public sealed class CaptionStabilizerTests
         Assert.Equal(2, observedEventSeqs.Count);
         Assert.True(observedEventSeqs[1] > observedEventSeqs[0]);
     }
+
+    [Fact]
+    public void ProcessSegment_MultipleInterimsEvenWithDifferentIds_ReplaceDraftWithoutDuplicationAndCommitCleanly()
+    {
+        var clock = new FakeTimeProvider();
+        var stabilizer = new CaptionStabilizer(new CaptionsSettings { MaxCharsPerLine = 48, MaxLines = 2 }, clock);
+
+        Assert.True(stabilizer.ProcessSegment(new CaptionSegment(
+            Guid.NewGuid(), "Questa mattina parliamo", null, "it", IsFinal: false, 0.7f, clock.GetUtcNow())));
+        Assert.Equal("Questa mattina parliamo", stabilizer.CurrentState.Line1);
+
+        Assert.True(stabilizer.ProcessSegment(new CaptionSegment(
+            Guid.NewGuid(), "Questa mattina parliamo di regia", null, "it", IsFinal: false, 0.85f, clock.GetUtcNow())));
+        Assert.Equal("Questa mattina parliamo di regia", stabilizer.CurrentState.Line1);
+        Assert.Equal(string.Empty, stabilizer.CurrentState.Line2);
+
+        Assert.True(stabilizer.ProcessSegment(new CaptionSegment(
+            Guid.NewGuid(), "Questa mattina parliamo di regia live.", null, "it", IsFinal: true, 0.95f, clock.GetUtcNow())));
+        Assert.Equal("Questa mattina parliamo di regia live.", stabilizer.CurrentState.Line1);
+        Assert.Equal(string.Empty, stabilizer.CurrentState.Line2);
+    }
+
+    [Fact]
+    public void ProcessSegment_ForcedCutOverlap_DeduplicatesBoundaryWordsAcrossFinalAndInterimSegments()
+    {
+        var clock = new FakeTimeProvider();
+        var stabilizer = new CaptionStabilizer(new CaptionsSettings { MaxCharsPerLine = 64, MaxLines = 2 }, clock);
+
+        // Segmento 1 chiuso al taglio forzato 4.2s
+        Assert.True(stabilizer.ProcessSegment(new CaptionSegment(
+            Guid.NewGuid(),
+            "E poi disse ai suoi",
+            null,
+            "it",
+            IsFinal: true,
+            Confidence: 0.95f,
+            TimestampUtc: clock.GetUtcNow())));
+        Assert.Equal("E poi disse ai suoi", stabilizer.CurrentState.Line1);
+
+        // Intermedio del segmento 2 con overlap 300 ms ("ai suoi" ripetuto all'inizio)
+        Assert.True(stabilizer.ProcessSegment(new CaptionSegment(
+            Guid.NewGuid(),
+            "ai suoi discepoli di",
+            null,
+            "it",
+            IsFinal: false,
+            Confidence: 0.85f,
+            TimestampUtc: clock.GetUtcNow())));
+        Assert.Equal("E poi disse ai suoi discepoli di", stabilizer.CurrentState.Line1);
+
+        // Finale del segmento 2: consolida senza duplicare "ai suoi"
+        Assert.True(stabilizer.ProcessSegment(new CaptionSegment(
+            Guid.NewGuid(),
+            "Ai suoi discepoli di ascoltare.",
+            null,
+            "it",
+            IsFinal: true,
+            Confidence: 0.96f,
+            TimestampUtc: clock.GetUtcNow())));
+        Assert.Equal("E poi disse ai suoi discepoli di ascoltare.", stabilizer.CurrentState.Line1);
+
+        // Duplicato completo del suffisso viene scartato senza incrementare SequenceNumber
+        long seqBeforeDup = stabilizer.CurrentState.SequenceNumber;
+        Assert.False(stabilizer.ProcessSegment(new CaptionSegment(
+            Guid.NewGuid(),
+            "di ascoltare",
+            null,
+            "it",
+            IsFinal: true,
+            Confidence: 0.8f,
+            TimestampUtc: clock.GetUtcNow())));
+        Assert.Equal(seqBeforeDup, stabilizer.CurrentState.SequenceNumber);
+    }
 }

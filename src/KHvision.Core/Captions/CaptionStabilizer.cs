@@ -175,7 +175,32 @@ public sealed class CaptionStabilizer
             }
 
             string displayText = isTranslated ? cleanedTranslation! : sourceEval.CleanedText;
-            UpdateRollingBufferLocked(segment.Id, displayText, segment.IsFinal);
+            string? previousCommittedText = GetPreviousCommittedTextForComparisonLocked(segment.Id, segment.IsFinal);
+            string dedupedDisplayText = CaptionOverlapMerger.RemoveOverlappingPrefix(previousCommittedText, displayText);
+
+            if (string.IsNullOrWhiteSpace(dedupedDisplayText))
+            {
+                // L'intero segmento coincide con la coda del segmento appena confermato:
+                // evita duplicati o saltellamenti sul display.
+                if (segment.IsFinal)
+                {
+                    _interimSegment = null;
+                }
+
+                return false;
+            }
+
+            string broadcastSourceText = isTranslated
+                ? sourceEval.CleanedText
+                : dedupedDisplayText;
+            string? broadcastTranslatedText = isTranslated
+                ? dedupedDisplayText
+                : cleanedTranslation;
+
+            if (!UpdateRollingBufferLocked(segment.Id, dedupedDisplayText, segment.IsFinal))
+            {
+                return false;
+            }
 
             string combinedDisplayText = BuildCombinedTextLocked();
             List<string> visibleLines = WrapAndRollLines(
@@ -213,8 +238,8 @@ public sealed class CaptionStabilizer
                 SequenceNumber: nextSeq,
                 TimestampUtc: now,
                 SourceLanguage: detectedLanguage,
-                Text: sourceEval.CleanedText,
-                TranslatedText: cleanedTranslation,
+                Text: broadcastSourceText,
+                TranslatedText: broadcastTranslatedText,
                 IsFinal: segment.IsFinal,
                 IsCleared: false);
         }
@@ -438,12 +463,29 @@ public sealed class CaptionStabilizer
         return wrapped.GetRange(wrapped.Count - clampedMaxLines, clampedMaxLines);
     }
 
-    private void UpdateRollingBufferLocked(Guid segmentId, string displayText, bool isFinal)
+    private string? GetPreviousCommittedTextForComparisonLocked(Guid segmentId, bool isFinal)
+    {
+        if (_committedSegments.Count == 0)
+        {
+            return null;
+        }
+
+        // Se stiamo aggiornando in-place lo stesso segmento finale già confermato, confronta con quello precedente.
+        if (isFinal && segmentId != Guid.Empty && _committedSegments[^1].Id == segmentId)
+        {
+            return _committedSegments.Count >= 2 ? _committedSegments[^2].Text : null;
+        }
+
+        return _committedSegments[^1].Text;
+    }
+
+    private bool UpdateRollingBufferLocked(Guid segmentId, string displayText, bool isFinal)
     {
         if (!isFinal)
         {
+            // Sostituisce sempre la bozza attiva corrente anziché accodare/duplicare intermedi
             _interimSegment = new BufferedSegment(segmentId, displayText);
-            return;
+            return true;
         }
 
         _interimSegment = null;
@@ -458,7 +500,7 @@ public sealed class CaptionStabilizer
                  string.Equals(_committedSegments[^1].Text, displayText, StringComparison.OrdinalIgnoreCase))
         {
             // Evita duplicati identici consecutivi sullo stesso enunciato.
-            return;
+            return false;
         }
         else
         {
@@ -466,6 +508,7 @@ public sealed class CaptionStabilizer
         }
 
         TrimCommittedBufferLocked();
+        return true;
     }
 
     private void TrimCommittedBufferLocked()

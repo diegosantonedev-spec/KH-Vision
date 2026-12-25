@@ -54,6 +54,7 @@ public interface ICaptionBroadcastSink
 public interface ICaptionPipeline : IAsyncDisposable
 {
     CaptionDisplayState CurrentState { get; }
+    CaptionRuntimeTelemetry CurrentTelemetry { get; }
 
     Task StartAsync(
         CaptionsSettings settings,
@@ -61,6 +62,8 @@ public interface ICaptionPipeline : IAsyncDisposable
         CancellationToken ct = default);
 
     Task StopAsync(CancellationToken ct = default);
+
+    Task<string> CaptureDebugAudioSampleAsync(TimeSpan duration, CancellationToken ct = default);
 
     void SetOnAir(bool onAir);
     void TriggerPanicClear();

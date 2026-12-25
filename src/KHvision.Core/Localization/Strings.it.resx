@@ -1010,6 +1010,18 @@ Salva l'editor o importa da KH Timer.</value></data>
   <data name="Captions_StatusMsg_OffAir" xml:space="preserve"><value>Sottotitoli rimossi dalla diretta (OFF AIR)</value></data>
   <data name="Captions_StatusMsg_Resumed" xml:space="preserve"><value>Sottotitoli riattivati dopo PANIC CLEAR</value></data>
   <data name="Captions_StatusMsg_PanicCleared" xml:space="preserve"><value>PANIC CLEAR attivo — sottotitoli puliti e silenziati</value></data>
+  <data name="Captions_Telemetry_Idle" xml:space="preserve"><value>IN: -- dB · VAD: IDLE · INF: -- ms</value></data>
+  <data name="Captions_Telemetry_LiveFormat" xml:space="preserve"><value>{0} · IN: {1} dB · VAD: {2} · INF: {3} ms</value></data>
+  <data name="Captions_Telemetry_VadSpeech" xml:space="preserve"><value>SPEECH</value></data>
+  <data name="Captions_Telemetry_VadIdle" xml:space="preserve"><value>IDLE</value></data>
+  <data name="Captions_Telemetry_TooltipFormat" xml:space="preserve"><value>Backend: {0} | Ingresso: {1} dB | VAD: {2} | Inferenza: {3} ms | Campioni audio persi: {4} | Chunk persi: {5}</value></data>
+  <data name="Captions_Btn_SaveDebugWav" xml:space="preserve"><value>Salva WAV 10s</value></data>
+  <data name="Captions_Btn_SaveDebugWavRecording" xml:space="preserve"><value>REG 10s...</value></data>
+  <data name="Captions_Btn_SaveDebugWavTooltip" xml:space="preserve"><value>Registra 10 secondi di audio diagnostico mono 16 kHz in ingresso al motore vocale (richiede motore attivo, bloccato in SAFE LOCK)</value></data>
+  <data name="Captions_StatusMsg_DebugWavRecording" xml:space="preserve"><value>Registrazione WAV diagnostico 10s (16 kHz mono)...</value></data>
+  <data name="Captions_StatusMsg_DebugWavSaved" xml:space="preserve"><value>WAV diagnostico salvato: {0}</value></data>
+  <data name="Captions_StatusMsg_DebugWavFailed" xml:space="preserve"><value>Registrazione WAV diagnostico non riuscita: {0}</value></data>
+  <data name="SafeLock_CaptionsDebugWav" xml:space="preserve"><value>SAFE LOCK attivo: la registrazione WAV diagnostica è disabilitata</value></data>
   <data name="Settings_Tab_Captions" xml:space="preserve"><value>SOTTOTITOLI</value></data>
   <data name="Settings_Captions_ModelManagerTitle" xml:space="preserve"><value>MODELLI VOCALI (100% OFFLINE)</value></data>
   <data name="Settings_Captions_OpenModelsFolder" xml:space="preserve"><value>Apri Cartella Modelli</value></data>
@@ -1044,6 +1056,9 @@ Salva l'editor o importa da KH Timer.</value></data>
   <data name="Settings_Captions_CaptureDeviceOffline" xml:space="preserve"><value>{0} (Scollegato)</value></data>
   <data name="Settings_Captions_SourceLanguage" xml:space="preserve"><value>LINGUA PARLATA</value></data>
   <data name="Settings_Captions_Lang_Auto" xml:space="preserve"><value>Rilevamento automatico (auto)</value></data>
+  <data name="Settings_Captions_Acceleration" xml:space="preserve"><value>ACCELERAZIONE</value></data>
+  <data name="Settings_Captions_Accel_AutoGpu" xml:space="preserve"><value>Auto GPU (Vulkan) con fallback CPU</value></data>
+  <data name="Settings_Captions_Accel_CpuOnly" xml:space="preserve"><value>Solo CPU (Modalità sicura)</value></data>
   <data name="Settings_Captions_CpuThreads" xml:space="preserve"><value>THREAD CPU</value></data>
   <data name="Settings_Captions_CpuThreadsHint" xml:space="preserve"><value>0 = Auto (carico CPU bilanciato)</value></data>
   <data name="Settings_Captions_TranslateToEnglish" xml:space="preserve"><value>Traduci sottotitoli in Inglese</value></data>

@@ -11,7 +11,7 @@ public enum CaptionAudioSourceMode
 
 /// <summary>
 /// Modalità di inferenza per il trascrittore locale.
-/// CpuOnly è il default sicuro per non contendere VRAM al compositor D3D11.
+/// AutoGpuFallbackCpu utilizza Vulkan GPU quando disponibile con fallback automatico e sicuro su CPU.
 /// </summary>
 public enum CaptionInferenceMode
 {

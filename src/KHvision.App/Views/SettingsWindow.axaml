@@ -1049,6 +1049,21 @@
                         Click="OnRefreshCaptionCaptureDevicesClick" />
               </Grid>
 
+              <!-- Accelerazione GPU Vulkan / Solo CPU -->
+              <Grid ColumnDefinitions="160,10,*">
+                <TextBlock Grid.Column="0"
+                           Text="{loc:T Settings_Captions_Acceleration}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <ComboBox x:Name="CaptionInferenceModeCombo"
+                          Grid.Column="2"
+                          Classes="bc-combo"
+                          HorizontalAlignment="Stretch"
+                          SelectionChanged="OnFormSelectionChanged" />
+              </Grid>
+
               <!-- Lingua parlata + Traduzione in inglese + Thread CPU -->
               <Grid ColumnDefinitions="160,10,*,16,Auto,8,92">
                 <TextBlock Grid.Column="0"

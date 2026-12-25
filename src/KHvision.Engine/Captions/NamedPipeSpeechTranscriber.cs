@@ -12,6 +12,10 @@ namespace KHvision.Engine.Captions;
 /// </summary>
 public interface ISegmentedSpeechTranscriber : ISpeechTranscriber
 {
+    int LastInferenceMs => 0;
+    long DroppedWorkerChunks => 0;
+    string ActiveBackend => string.Empty;
+
     ValueTask PushAudioChunkAsync(
         ReadOnlyMemory<float> samples16kMono,
         bool isFinal,
@@ -58,6 +62,9 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
     private int _inFlightChunks;
     private long _heartbeatNonce;
     private int _fallbackSequenceId;
+    private int _lastInferenceMs;
+    private long _droppedWorkerChunks;
+    private volatile string _activeBackend = string.Empty;
     private volatile CaptionPipelineStatus _status = CaptionPipelineStatus.Disabled;
     private volatile string? _lastError;
     private volatile bool _disposed;
@@ -83,6 +90,9 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
     public CaptionPipelineStatus Status => _status;
     public string? LastError => _lastError;
     public string? WorkerRuntimeInfo { get; private set; }
+    public string ActiveBackend => _activeBackend;
+    public int LastInferenceMs => Volatile.Read(ref _lastInferenceMs);
+    public long DroppedWorkerChunks => Volatile.Read(ref _droppedWorkerChunks);
 
     public event EventHandler<CaptionSegment>? SegmentReceived;
     public event EventHandler<CaptionPipelineStatus>? StatusChanged;
@@ -142,6 +152,7 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
 
             _lastError = null;
             WorkerRuntimeInfo = null;
+            _activeBackend = string.Empty;
             SetStatus(CaptionPipelineStatus.Starting);
 
             string pipeName = CaptionPipeProtocol.CreatePipeName(Environment.ProcessId);
@@ -212,8 +223,11 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
                 }
 
                 WorkerRuntimeInfo = ack.RuntimeInfo;
+                _activeBackend = ResolveActiveBackendLabel(ack);
                 TouchActivity();
                 Interlocked.Exchange(ref _inFlightChunks, 0);
+                Volatile.Write(ref _lastInferenceMs, 0);
+                Volatile.Write(ref _droppedWorkerChunks, 0);
 
                 CancellationToken sessionCt = _sessionCts.Token;
                 _readerTask = Task.Run(() => ReadLoopAsync(pipe, sessionCt), CancellationToken.None);
@@ -325,6 +339,16 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
                     {
                         DecrementInFlight();
                         CaptionPipeSegmentMessage msg = CaptionPipeProtocol.DecodeSegment(frame.Payload);
+                        if (msg.InferenceMs >= 0)
+                        {
+                            Volatile.Write(ref _lastInferenceMs, msg.InferenceMs);
+                        }
+
+                        if (msg.DroppedChunks > 0)
+                        {
+                            Volatile.Write(ref _droppedWorkerChunks, msg.DroppedChunks);
+                        }
+
                         Guid segmentId = CreateDeterministicSegmentGuid(msg.SequenceId);
                         var segment = new CaptionSegment(
                             Id: segmentId,
@@ -461,6 +485,8 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
         _stderrDrainTask = null;
         _stdoutDrainTask = null;
 
+        _activeBackend = string.Empty;
+
         if (pipe is not null && pipe.IsConnected)
         {
             try
@@ -505,7 +531,7 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
             {
                 if (!process.HasExited)
                 {
-                    bool exited = process.WaitForExit(1500);
+                    bool exited = process.WaitForExit(2500);
                     if (!exited && !process.HasExited)
                     {
                         process.Kill(entireProcessTree: true);
@@ -619,6 +645,22 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
         {
             _logger.Warn("Captions", $"Error in StatusChanged listener: {ex.Message}");
         }
+    }
+
+    private static string ResolveActiveBackendLabel(CaptionPipeInitAck ack)
+    {
+        if (!string.IsNullOrWhiteSpace(ack.ActiveBackend))
+        {
+            return ack.ActiveBackend.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(ack.RuntimeInfo) &&
+            ack.RuntimeInfo.Contains("Vulkan", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Vulkan";
+        }
+
+        return "CPU";
     }
 
     private static Guid CreateDeterministicSegmentGuid(int sequenceId)

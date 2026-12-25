@@ -130,4 +130,29 @@ public sealed class SpscAudioRingBufferTests
         await Task.WhenAll(producer, consumer);
         Assert.Equal(0, rb.AvailableToRead);
     }
+
+    [Fact]
+    public void Write_MultiChannelOverflow_PreservesWholeFrameAlignmentWithoutChannelStrideShift()
+    {
+        // Capacità 1024 con 6 canali: 1024 % 6 == 4 -> un overflow naive spezzerebbe un frame spostando i canali!
+        var rb = new SpscAudioRingBuffer(capacitySamples: 1024, sampleRate: 48000, channels: 6);
+
+        // Scrivi 170 frame completi (1020 campioni): restano 4 slot liberi (< 1 frame da 6 canali)
+        float[] initial = new float[170 * 6];
+        for (int i = 0; i < initial.Length; i++)
+        {
+            initial[i] = i;
+        }
+
+        Assert.Equal(1020, rb.Write(initial));
+
+        // Scrivere 2 nuovi frame (12 campioni) quando ci sono solo 4 slot liberi deve droppare tutti i 12 campioni
+        // anziché scrivere 4/6 di un frame!
+        float[] overflowFrames = new float[12];
+        int written = rb.Write(overflowFrames);
+        Assert.Equal(0, written);
+        Assert.Equal(12, rb.DroppedSamples);
+        Assert.Equal(1020, rb.AvailableToRead);
+        Assert.Equal(0, rb.AvailableToRead % 6);
+    }
 }

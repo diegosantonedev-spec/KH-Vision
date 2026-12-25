@@ -32,6 +32,7 @@ public partial class SettingsWindow : Window
     private readonly List<AudioDeviceOption> _cueDeviceOptions = [];
     private readonly List<AudioDeviceOption> _captionCaptureDeviceOptions = [];
     private readonly List<CaptionLanguageOption> _captionLanguageOptions = [];
+    private readonly List<CaptionInferenceModeOption> _captionInferenceModeOptions = [];
     private readonly List<CaptionPositionOption> _captionPositionOptions = [];
     private readonly ObservableCollection<CaptionModelRowViewModel> _captionModelRows = [];
 
@@ -130,6 +131,8 @@ public partial class SettingsWindow : Window
         string? selectedStageMon = (StageMonitorCombo.SelectedItem as MonitorOption)?.DeviceName;
         string selectedCaptionLang = (CaptionSourceLanguageCombo.SelectedItem as CaptionLanguageOption)?.Code
             ?? CaptionLanguageHelper.AutoLanguage;
+        CaptionInferenceMode selectedCaptionInferenceMode = (CaptionInferenceModeCombo.SelectedItem as CaptionInferenceModeOption)?.Mode
+            ?? CaptionInferenceMode.AutoGpuFallbackCpu;
         CaptionPositionPreset selectedCaptionPos = (CaptionPositionPresetCombo.SelectedItem as CaptionPositionOption)?.Preset
             ?? CaptionPositionPreset.AutoAvoidLowerThird;
         string? selectedCaptionCaptureId = (CaptionDedicatedDeviceCombo.SelectedItem as AudioDeviceOption)?.DeviceId
@@ -141,6 +144,7 @@ public partial class SettingsWindow : Window
             PopulateMonitorCombos(_viewModel, selectedLiveMon, selectedStageMon);
             PopulateAudioDeviceCombos(_viewModel, selectedMasterId, selectedCueId);
             PopulateCaptionLanguageCombo(selectedCaptionLang);
+            PopulateCaptionInferenceModeCombo(selectedCaptionInferenceMode);
             PopulateCaptionPositionCombo(selectedCaptionPos);
             RefreshCaptionCaptureComboLabels(selectedCaptionCaptureId);
             foreach (CaptionModelRowViewModel row in _captionModelRows)
@@ -438,6 +442,7 @@ public partial class SettingsWindow : Window
         CaptionAudioMode: _selectedCaptionAudioMode,
         CaptionDedicatedDeviceId: GetSelectedCaptionCaptureDeviceId(),
         CaptionSourceLanguage: (CaptionSourceLanguageCombo.SelectedItem as CaptionLanguageOption)?.Code ?? CaptionLanguageHelper.AutoLanguage,
+        CaptionInferenceMode: (CaptionInferenceModeCombo.SelectedItem as CaptionInferenceModeOption)?.Mode ?? CaptionInferenceMode.AutoGpuFallbackCpu,
         CaptionTranslateToEnglish: CaptionTranslateToEnglishCheckBox.IsChecked == true,
         CaptionCpuThreads: GetCaptionCpuThreadsValue(),
         CaptionPositionPreset: (CaptionPositionPresetCombo.SelectedItem as CaptionPositionOption)?.Preset ?? CaptionPositionPreset.AutoAvoidLowerThird,
@@ -1082,6 +1087,7 @@ public partial class SettingsWindow : Window
             ?? _captionCaptureDeviceOptions[0];
 
         PopulateCaptionLanguageCombo(normalized.SourceLanguage);
+        PopulateCaptionInferenceModeCombo(normalized.InferenceMode);
         PopulateCaptionPositionCombo(normalized.PositionPreset);
 
         CaptionTranslateToEnglishCheckBox.IsChecked = normalized.TranslateToEnglish;
@@ -1605,6 +1611,23 @@ public partial class SettingsWindow : Window
             ?? _captionLanguageOptions[0];
     }
 
+    private void PopulateCaptionInferenceModeCombo(CaptionInferenceMode selectedMode)
+    {
+        var loc = LocalizationService.Instance;
+        _captionInferenceModeOptions.Clear();
+        _captionInferenceModeOptions.Add(new CaptionInferenceModeOption(
+            CaptionInferenceMode.AutoGpuFallbackCpu,
+            loc.Get("Settings_Captions_Accel_AutoGpu")));
+        _captionInferenceModeOptions.Add(new CaptionInferenceModeOption(
+            CaptionInferenceMode.CpuOnly,
+            loc.Get("Settings_Captions_Accel_CpuOnly")));
+
+        CaptionInferenceModeCombo.ItemsSource = null;
+        CaptionInferenceModeCombo.ItemsSource = _captionInferenceModeOptions;
+        CaptionInferenceModeCombo.SelectedItem = _captionInferenceModeOptions.FirstOrDefault(o => o.Mode == selectedMode)
+            ?? _captionInferenceModeOptions[0];
+    }
+
     private void PopulateCaptionPositionCombo(CaptionPositionPreset selectedPreset)
     {
         var loc = LocalizationService.Instance;
@@ -1709,7 +1732,7 @@ public partial class SettingsWindow : Window
         TranslateToEnglish = CaptionTranslateToEnglishCheckBox.IsChecked == true,
         AudioSourceMode = _selectedCaptionAudioMode,
         DedicatedInputDeviceId = GetSelectedCaptionCaptureDeviceId(),
-        InferenceMode = _viewModel?.GetCurrentAppSettings().Captions.InferenceMode ?? CaptionInferenceMode.CpuOnly,
+        InferenceMode = (CaptionInferenceModeCombo.SelectedItem as CaptionInferenceModeOption)?.Mode ?? CaptionInferenceMode.AutoGpuFallbackCpu,
         CpuThreads = GetCaptionCpuThreadsValue(),
         AutoClearSilenceSec = GetCaptionAutoClearSecValue(),
         MaxCharsPerLine = GetCaptionMaxCharsValue(),
@@ -1778,6 +1801,11 @@ public partial class SettingsWindow : Window
         public override string ToString() => Label;
     }
 
+    private sealed record CaptionInferenceModeOption(CaptionInferenceMode Mode, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
     private sealed record CaptionPositionOption(CaptionPositionPreset Preset, string Label)
     {
         public override string ToString() => Label;
@@ -1812,6 +1840,7 @@ public partial class SettingsWindow : Window
         CaptionAudioSourceMode CaptionAudioMode,
         string? CaptionDedicatedDeviceId,
         string CaptionSourceLanguage,
+        CaptionInferenceMode CaptionInferenceMode,
         bool CaptionTranslateToEnglish,
         int CaptionCpuThreads,
         CaptionPositionPreset CaptionPositionPreset,

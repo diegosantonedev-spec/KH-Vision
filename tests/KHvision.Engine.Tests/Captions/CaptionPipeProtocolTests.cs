@@ -19,7 +19,7 @@ public sealed class CaptionPipeProtocolTests
             InferenceMode: "CpuOnly",
             GlossaryHints: ["KHvision", "Mario Rossi"]);
 
-        var initAck = new CaptionPipeInitAck(Ok: true, Error: null, RuntimeInfo: "Whisper.net CPU (threads=4)");
+        var initAck = new CaptionPipeInitAck(Ok: true, Error: null, RuntimeInfo: "Whisper.net Vulkan (loaded=Vulkan)", ActiveBackend: "Vulkan");
 
         float[] pcm = [0.0f, -1.0f, 1.0f, 0.12345679f, -0.9876543f, float.Epsilon, -0.0001234f];
         var segment = new CaptionPipeSegmentMessage(
@@ -28,7 +28,9 @@ public sealed class CaptionPipeProtocolTests
             IsFinal: true,
             Confidence: 0.94f,
             TimestampUtc: new DateTimeOffset(2026, 12, 23, 14, 30, 0, TimeSpan.Zero),
-            SequenceId: 42);
+            SequenceId: 42,
+            InferenceMs: 340,
+            DroppedChunks: 2);
 
         var errMsg = new CaptionPipeErrorMessage("MODEL_LOAD", "Corrupt file", IsFatal: true);
 
@@ -61,7 +63,8 @@ public sealed class CaptionPipeProtocolTests
         CaptionPipeInitAck decodedAck = CaptionPipeProtocol.DecodeInitAck(f2.Payload);
         Assert.True(decodedAck.Ok);
         Assert.Null(decodedAck.Error);
-        Assert.Equal("Whisper.net CPU (threads=4)", decodedAck.RuntimeInfo);
+        Assert.Equal("Whisper.net Vulkan (loaded=Vulkan)", decodedAck.RuntimeInfo);
+        Assert.Equal("Vulkan", decodedAck.ActiveBackend);
 
         // 3. AudioChunk (bit-exact float32)
         CaptionPipeFrame? f3 = await CaptionPipeProtocol.ReadFrameAsync(stream);
@@ -126,5 +129,19 @@ public sealed class CaptionPipeProtocolTests
 
         await Assert.ThrowsAsync<InvalidDataException>(
             async () => await CaptionPipeProtocol.WriteFrameAsync(stream, CaptionPipeMessageType.AudioChunk, oversized));
+    }
+
+    [Fact]
+    public void DecodeSegment_LegacyJsonWithoutInferenceMetrics_DefaultsToZero()
+    {
+        byte[] legacyJson = System.Text.Encoding.UTF8.GetBytes(
+            """{"text":"Ciao","detectedLanguage":"it","isFinal":true,"confidence":0.9,"timestampUtc":"2026-12-24T12:00:00Z","sequenceId":7}""");
+
+        CaptionPipeSegmentMessage decoded = CaptionPipeProtocol.DecodeSegment(legacyJson);
+
+        Assert.Equal("Ciao", decoded.Text);
+        Assert.Equal(7, decoded.SequenceId);
+        Assert.Equal(0, decoded.InferenceMs);
+        Assert.Equal(0, decoded.DroppedChunks);
     }
 }

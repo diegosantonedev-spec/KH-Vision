@@ -1010,6 +1010,18 @@ Save the editor or import from KH Timer.</value></data>
   <data name="Captions_StatusMsg_OffAir" xml:space="preserve"><value>Captions taken OFF AIR</value></data>
   <data name="Captions_StatusMsg_Resumed" xml:space="preserve"><value>Captions resumed from PANIC CLEAR</value></data>
   <data name="Captions_StatusMsg_PanicCleared" xml:space="preserve"><value>PANIC CLEAR active — captions cleared and muted</value></data>
+  <data name="Captions_Telemetry_Idle" xml:space="preserve"><value>IN: -- dB · VAD: IDLE · INF: -- ms</value></data>
+  <data name="Captions_Telemetry_LiveFormat" xml:space="preserve"><value>{0} · IN: {1} dB · VAD: {2} · INF: {3} ms</value></data>
+  <data name="Captions_Telemetry_VadSpeech" xml:space="preserve"><value>SPEECH</value></data>
+  <data name="Captions_Telemetry_VadIdle" xml:space="preserve"><value>IDLE</value></data>
+  <data name="Captions_Telemetry_TooltipFormat" xml:space="preserve"><value>Backend: {0} | Input: {1} dB | VAD: {2} | Inference: {3} ms | Dropped audio: {4} | Dropped chunks: {5}</value></data>
+  <data name="Captions_Btn_SaveDebugWav" xml:space="preserve"><value>Save 10s WAV</value></data>
+  <data name="Captions_Btn_SaveDebugWavRecording" xml:space="preserve"><value>REC 10s...</value></data>
+  <data name="Captions_Btn_SaveDebugWavTooltip" xml:space="preserve"><value>Record 10 seconds of 16 kHz mono diagnostic audio entering the speech engine (requires running engine, locked in SAFE LOCK)</value></data>
+  <data name="Captions_StatusMsg_DebugWavRecording" xml:space="preserve"><value>Recording 10s diagnostic WAV (16 kHz mono)...</value></data>
+  <data name="Captions_StatusMsg_DebugWavSaved" xml:space="preserve"><value>Diagnostic WAV saved: {0}</value></data>
+  <data name="Captions_StatusMsg_DebugWavFailed" xml:space="preserve"><value>Diagnostic WAV capture failed: {0}</value></data>
+  <data name="SafeLock_CaptionsDebugWav" xml:space="preserve"><value>SAFE LOCK active: diagnostic WAV recording is disabled</value></data>
   <data name="Settings_Tab_Captions" xml:space="preserve"><value>CAPTIONS</value></data>
   <data name="Settings_Captions_ModelManagerTitle" xml:space="preserve"><value>SPEECH MODELS (100% OFFLINE)</value></data>
   <data name="Settings_Captions_OpenModelsFolder" xml:space="preserve"><value>Open Models Folder</value></data>
@@ -1044,6 +1056,9 @@ Save the editor or import from KH Timer.</value></data>
   <data name="Settings_Captions_CaptureDeviceOffline" xml:space="preserve"><value>{0} (Disconnected)</value></data>
   <data name="Settings_Captions_SourceLanguage" xml:space="preserve"><value>SPOKEN LANGUAGE</value></data>
   <data name="Settings_Captions_Lang_Auto" xml:space="preserve"><value>Auto-detect (auto)</value></data>
+  <data name="Settings_Captions_Acceleration" xml:space="preserve"><value>ACCELERATION</value></data>
+  <data name="Settings_Captions_Accel_AutoGpu" xml:space="preserve"><value>Auto GPU (Vulkan) with CPU fallback</value></data>
+  <data name="Settings_Captions_Accel_CpuOnly" xml:space="preserve"><value>CPU Only (Safe Mode)</value></data>
   <data name="Settings_Captions_CpuThreads" xml:space="preserve"><value>CPU THREADS</value></data>
   <data name="Settings_Captions_CpuThreadsHint" xml:space="preserve"><value>0 = Auto (balanced CPU load)</value></data>
   <data name="Settings_Captions_TranslateToEnglish" xml:space="preserve"><value>Translate captions to English</value></data>

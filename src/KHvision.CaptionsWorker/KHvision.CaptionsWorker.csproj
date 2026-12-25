@@ -11,9 +11,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Runtime CPU-first standard: zero pacchetti CUDA/Vulkan/CoreML pesanti -->
+    <!-- Runtime CPU + Vulkan (Windows x64 filtrati dal target MSBuild in KHvision.Engine, zero CUDA) -->
     <PackageReference Include="Whisper.net" Version="1.9.6" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.6" />
   </ItemGroup>
 
   <ItemGroup>

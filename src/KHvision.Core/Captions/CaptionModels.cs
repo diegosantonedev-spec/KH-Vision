@@ -168,7 +168,7 @@ public sealed class CaptionsSettings
     public bool TranslateToEnglish { get; set; }
     public CaptionAudioSourceMode AudioSourceMode { get; set; } = CaptionAudioSourceMode.DedicatedInputDevice;
     public string? DedicatedInputDeviceId { get; set; }
-    public CaptionInferenceMode InferenceMode { get; set; } = CaptionInferenceMode.CpuOnly;
+    public CaptionInferenceMode InferenceMode { get; set; } = CaptionInferenceMode.AutoGpuFallbackCpu;
     public int CpuThreads { get; set; }
     public double AutoClearSilenceSec { get; set; } = DefaultAutoClearSilenceSec;
     public int MaxCharsPerLine { get; set; } = DefaultMaxCharsPerLine;
@@ -201,7 +201,7 @@ public sealed class CaptionsSettings
 
         if (!Enum.IsDefined(InferenceMode))
         {
-            InferenceMode = CaptionInferenceMode.CpuOnly;
+            InferenceMode = CaptionInferenceMode.AutoGpuFallbackCpu;
         }
 
         CpuThreads = Math.Clamp(CpuThreads, MinCpuThreads, MaxCpuThreads);
@@ -345,3 +345,26 @@ public sealed record CaptionBroadcastEvent(
     string? TranslatedText,
     bool IsFinal,
     bool IsCleared);
+
+/// <summary>
+/// Snapshot leggero e zero-allocazione della telemetria runtime della pipeline Offline Live Captions,
+/// letto dal timer UI (~250 ms) senza eventi ad alta frequenza.
+/// </summary>
+public readonly record struct CaptionRuntimeTelemetry(
+    double InputLevelDb,
+    bool IsSpeechActive,
+    int LastInferenceMs,
+    long DroppedAudioSamples,
+    long DroppedWorkerChunks,
+    string ActiveBackend = "")
+{
+    public const double SilenceFloorDb = -96.0;
+
+    public static CaptionRuntimeTelemetry Empty { get; } = new(
+        InputLevelDb: SilenceFloorDb,
+        IsSpeechActive: false,
+        LastInferenceMs: 0,
+        DroppedAudioSamples: 0,
+        DroppedWorkerChunks: 0,
+        ActiveBackend: string.Empty);
+}

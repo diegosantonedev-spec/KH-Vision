@@ -41,11 +41,22 @@
       <_CaptionsWorkerOutDir>$(MSBuildThisFileDirectory)..\KHvision.CaptionsWorker\bin\$(Configuration)\net10.0\</_CaptionsWorkerOutDir>
     </PropertyGroup>
     <ItemGroup Condition="Exists('$(_CaptionsWorkerOutDir)')">
-      <_CaptionsWorkerFiles Include="$(_CaptionsWorkerOutDir)**\*"
-                            Exclude="$(_CaptionsWorkerOutDir)**\*.pdb;$(_CaptionsWorkerOutDir)kernels\**\*;$(_CaptionsWorkerOutDir)ggml-common.h;$(_CaptionsWorkerOutDir)ggml-metal-impl.h;$(_CaptionsWorkerOutDir)runtimes\linux*\**\*;$(_CaptionsWorkerOutDir)runtimes\macos*\**\*;$(_CaptionsWorkerOutDir)runtimes\win-arm64\**\*;$(_CaptionsWorkerOutDir)runtimes\win-x86\**\*" />
-      <ContentWithTargetPath Include="@(_CaptionsWorkerFiles)">
+      <!-- Copia solo i file root del worker + i soli runtime Windows x64 (CPU e Vulkan), escludendo Linux/macOS/ARM/x86/CUDA/Metal -->
+      <_CaptionsWorkerRootFiles Include="$(_CaptionsWorkerOutDir)*"
+                                Exclude="$(_CaptionsWorkerOutDir)*.pdb;$(_CaptionsWorkerOutDir)ggml-common.h;$(_CaptionsWorkerOutDir)ggml-metal-impl.h" />
+      <_CaptionsWorkerCpuWinX64Files Include="$(_CaptionsWorkerOutDir)runtimes\win-x64\**\*" />
+      <_CaptionsWorkerVulkanWinX64Files Include="$(_CaptionsWorkerOutDir)runtimes\vulkan\win-x64\**\*" />
+      <ContentWithTargetPath Include="@(_CaptionsWorkerRootFiles)">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-        <TargetPath>captions-worker\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
+        <TargetPath>captions-worker\%(Filename)%(Extension)</TargetPath>
+      </ContentWithTargetPath>
+      <ContentWithTargetPath Include="@(_CaptionsWorkerCpuWinX64Files)">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <TargetPath>captions-worker\runtimes\win-x64\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
+      </ContentWithTargetPath>
+      <ContentWithTargetPath Include="@(_CaptionsWorkerVulkanWinX64Files)">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <TargetPath>captions-worker\runtimes\vulkan\win-x64\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
       </ContentWithTargetPath>
     </ItemGroup>
   </Target>

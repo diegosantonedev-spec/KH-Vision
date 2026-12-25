@@ -2231,4 +2231,12 @@
     <Setter Property="Foreground" Value="#111214" />
   </Style>
 
+  <!-- Micro-telemetria live Captions (IN / VAD / INF) -->
+  <Style Selector="TextBlock.bc-captions-telemetry">
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+  </Style>
+  <Style Selector="TextBlock.bc-captions-telemetry.is-warning">
+    <Setter Property="Foreground" Value="{StaticResource WarningAmberBrush}" />
+  </Style>
+
 </Styles>

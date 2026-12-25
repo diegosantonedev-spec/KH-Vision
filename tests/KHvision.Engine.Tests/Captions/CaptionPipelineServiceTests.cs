@@ -401,6 +401,108 @@ public sealed class CaptionPipelineServiceTests : IDisposable
         Assert.True(transcriber.PushedAudioChunks >= 1);
     }
 
+    [Fact]
+    public async Task AdaptivePartialThrottling_WhenInferenceExceeds1200ms_SuppressesInterimsAndResumesWhenFast()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var clock = new FakeTimeProvider();
+        var transcriber = new FakeSegmentedSpeechTranscriber
+        {
+            SimulatedInferenceMs = 2400, // > 1200ms (slow CPU)
+            SimulatedBackend = "CPU"
+        };
+        var fakeTap = new FakeAudioTapSource();
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () => transcriber,
+            programAudioTapSource: fakeTap,
+            timeProvider: clock);
+
+        await pipeline.StartAsync(new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm
+        });
+
+        Assert.Equal("CPU", pipeline.CurrentTelemetry.ActiveBackend);
+
+        // 1. Con INF = 2400 ms (> 1200 ms): invia 2.5s di parlato continuo + 600ms silenzio -> ZERO intermedi, solo 1 finale
+        FeedStereoSpeechAndSilence(fakeTap.AttachedBuffer!, speechMs: 2500, silenceMs: 600);
+        for (int step = 0; step < 30 && transcriber.FinalChunksCount < 1; step++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(20));
+            await Task.Delay(5);
+        }
+
+        Assert.Equal(0, transcriber.InterimChunksCount);
+        Assert.True(transcriber.FinalChunksCount >= 1);
+
+        // 2. Ora simula GPU Vulkan veloce (INF = 380 ms <= 1200 ms): gli intermedi riprendono regolarmente
+        transcriber.SimulatedInferenceMs = 380;
+        transcriber.SimulatedBackend = "Vulkan";
+        Assert.Equal("Vulkan", pipeline.CurrentTelemetry.ActiveBackend);
+
+        int finalsBefore = transcriber.FinalChunksCount;
+        FeedStereoSpeechAndSilence(fakeTap.AttachedBuffer!, speechMs: 2500, silenceMs: 600);
+        for (int step = 0; step < 30 && transcriber.FinalChunksCount <= finalsBefore; step++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(20));
+            await Task.Delay(5);
+        }
+
+        Assert.True(transcriber.InterimChunksCount >= 2, $"Expected >=2 interims when INF <= 1200ms, got {transcriber.InterimChunksCount}");
+        Assert.True(transcriber.FinalChunksCount > finalsBefore);
+    }
+
+    [Fact]
+    public async Task UpdateLiveConfiguration_ChangingInferenceMode_RequiresWorkerRestart()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var clock = new FakeTimeProvider();
+        var transcriber = new FakeSpeechTranscriber();
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () => transcriber,
+            timeProvider: clock);
+
+        var settings = new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm,
+            InferenceMode = CaptionInferenceMode.AutoGpuFallbackCpu
+        };
+
+        await pipeline.StartAsync(settings);
+
+        CaptionsSettings sameMode = settings.Clone();
+        pipeline.UpdateLiveConfiguration(sameMode, null, out bool restartSame);
+        Assert.False(restartSame);
+
+        CaptionsSettings switchedToCpu = settings.Clone();
+        switchedToCpu.InferenceMode = CaptionInferenceMode.CpuOnly;
+        pipeline.UpdateLiveConfiguration(switchedToCpu, null, out bool restartSwitched);
+        Assert.True(restartSwitched);
+    }
+
+    private static void FeedStereoSpeechAndSilence(SpscAudioRingBuffer buffer, int speechMs, int silenceMs)
+    {
+        int speechFrames = 48000 * speechMs / 1000;
+        int silenceFrames = 48000 * silenceMs / 1000;
+        float[] stereo = new float[(speechFrames + silenceFrames) * 2];
+        for (int i = 0; i < speechFrames; i++)
+        {
+            float s = 0.25f * MathF.Sin(2.0f * MathF.PI * 440.0f * i / 48000.0f);
+            stereo[i * 2] = s;
+            stereo[i * 2 + 1] = s;
+        }
+
+        buffer.Write(stereo);
+    }
+
     private void CreateInstalledModel(CaptionModelDescriptor descriptor)
     {
         string path = Path.Combine(_tempDir, descriptor.FileName);
@@ -487,6 +589,64 @@ public sealed class CaptionPipelineServiceTests : IDisposable
         {
             Status = CaptionPipelineStatus.Faulted;
             StatusChanged?.Invoke(this, Status);
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class FakeSegmentedSpeechTranscriber : ISegmentedSpeechTranscriber
+    {
+        private int _interimChunks;
+        private int _finalChunks;
+
+        public CaptionPipelineStatus Status { get; private set; } = CaptionPipelineStatus.Disabled;
+        public int SimulatedInferenceMs { get; set; }
+        public string SimulatedBackend { get; set; } = "CPU";
+        public int LastInferenceMs => SimulatedInferenceMs;
+        public long DroppedWorkerChunks => 0;
+        public string ActiveBackend => SimulatedBackend;
+        public int InterimChunksCount => Volatile.Read(ref _interimChunks);
+        public int FinalChunksCount => Volatile.Read(ref _finalChunks);
+
+        public event EventHandler<CaptionSegment>? SegmentReceived;
+        public event EventHandler<CaptionPipelineStatus>? StatusChanged;
+
+        public Task StartAsync(CaptionsSettings settings, IReadOnlyList<string>? glossaryHints, CancellationToken ct = default)
+        {
+            Status = CaptionPipelineStatus.Running;
+            StatusChanged?.Invoke(this, Status);
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken ct = default)
+        {
+            Status = CaptionPipelineStatus.Disabled;
+            return Task.CompletedTask;
+        }
+
+        public ValueTask PushAudio16kMonoAsync(ReadOnlyMemory<float> samples, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _finalChunks);
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask PushAudioChunkAsync(
+            ReadOnlyMemory<float> samples16kMono,
+            bool isFinal,
+            int sequenceId,
+            CancellationToken ct = default)
+        {
+            if (isFinal)
+            {
+                Interlocked.Increment(ref _finalChunks);
+            }
+            else
+            {
+                Interlocked.Increment(ref _interimChunks);
+            }
+
+            _ = SegmentReceived;
+            return ValueTask.CompletedTask;
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

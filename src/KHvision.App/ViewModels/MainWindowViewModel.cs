@@ -623,6 +623,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private bool _isCaptionsBusy;
 
     [ObservableProperty]
+    private bool _isCaptionsDebugWavRecording;
+
+    [ObservableProperty]
+    private string _captionsTelemetryLine = LocalizationService.Instance.Get("Captions_Telemetry_Idle");
+
+    [ObservableProperty]
+    private string _captionsTelemetryTooltip = LocalizationService.Instance.Get("Captions_Telemetry_Idle");
+
+    [ObservableProperty]
+    private bool _isCaptionsTelemetryWarning;
+
+    [ObservableProperty]
     private string _projectCaptionsGlossaryText = string.Empty;
 
     public bool StageCueHasStageNote => StageShowCueStrip && !string.IsNullOrWhiteSpace(CurrentCueStageMessage);
@@ -890,8 +902,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             ? LocalizationService.Instance.Get("Captions_Btn_Stop")
             : LocalizationService.Instance.Get("Captions_Btn_Start"));
 
-    // SAFE LOCK: START/STOP motore e modifica glossario/impostazioni sono bloccati; ON AIR e PANIC CLEAR restano sempre operativi
+    // SAFE LOCK: START/STOP motore, WAV diagnostico e modifica glossario/impostazioni sono bloccati; ON AIR e PANIC CLEAR restano sempre operativi
     public bool CanToggleCaptionsEngine => !IsSafeLocked && !IsCaptionsBusy;
+
+    public bool CanCaptureCaptionsDebugWav =>
+        !IsSafeLocked &&
+        !IsCaptionsBusy &&
+        !IsCaptionsDebugWavRecording &&
+        CaptionsStatus == CaptionPipelineStatus.Running;
+
+    public string CaptionsDebugWavButtonLabel => IsCaptionsDebugWavRecording
+        ? LocalizationService.Instance.Get("Captions_Btn_SaveDebugWavRecording")
+        : LocalizationService.Instance.Get("Captions_Btn_SaveDebugWav");
 
     public string CaptionsOnAirButtonLabel => IsCaptionsOnAir
         ? LocalizationService.Instance.Get("Captions_Btn_OnAir")
@@ -2505,6 +2527,116 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     }
 
     /// <summary>
+    /// Registra on-demand 10s di WAV diagnostico 16 kHz mono dello stream post-resampler/post-conditioner.
+    /// Disabilitato se la pipeline non è Running o se SAFE LOCK è attivo.
+    /// </summary>
+    [RelayCommand]
+    private async Task CaptureCaptionsDebugWavAsync()
+    {
+        if (IsSafeLocked)
+        {
+            SetStatus(LocalizationService.Instance.Get("SafeLock_CaptionsDebugWav"), isWarning: true);
+            return;
+        }
+
+        if (!CanCaptureCaptionsDebugWav)
+        {
+            return;
+        }
+
+        IsCaptionsDebugWavRecording = true;
+        NotifyCaptionsComputedProperties();
+        SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_DebugWavRecording"));
+
+        try
+        {
+            string savedPath = await _captionPipeline.CaptureDebugAudioSampleAsync(TimeSpan.FromSeconds(10));
+            SetStatus(LocalizationService.Instance.Format("Captions_StatusMsg_DebugWavSaved", savedPath));
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatus(LocalizationService.Instance.Format("Captions_StatusMsg_DebugWavFailed", "canceled"), isWarning: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"Registrazione WAV diagnostico fallita: {ex.Message}");
+            SetStatus(LocalizationService.Instance.Format("Captions_StatusMsg_DebugWavFailed", ex.Message), isWarning: true);
+        }
+        finally
+        {
+            IsCaptionsDebugWavRecording = false;
+            NotifyCaptionsComputedProperties();
+        }
+    }
+
+    private void UpdateCaptionsTelemetryTick()
+    {
+        if (!_captionPipeline.IsRunning || CaptionsStatus != CaptionPipelineStatus.Running)
+        {
+            string idle = LocalizationService.Instance.Get("Captions_Telemetry_Idle");
+            if (!string.Equals(CaptionsTelemetryLine, idle, StringComparison.Ordinal))
+            {
+                CaptionsTelemetryLine = idle;
+            }
+
+            if (!string.Equals(CaptionsTelemetryTooltip, idle, StringComparison.Ordinal))
+            {
+                CaptionsTelemetryTooltip = idle;
+            }
+
+            if (IsCaptionsTelemetryWarning)
+            {
+                IsCaptionsTelemetryWarning = false;
+            }
+
+            return;
+        }
+
+        CaptionRuntimeTelemetry telemetry = _captionPipeline.CurrentTelemetry;
+        string backendStr = string.IsNullOrWhiteSpace(telemetry.ActiveBackend)
+            ? "CPU"
+            : telemetry.ActiveBackend.Trim().ToUpperInvariant();
+        string inputDbStr = Math.Round(telemetry.InputLevelDb).ToString("0", CultureInfo.InvariantCulture);
+        string vadStr = telemetry.IsSpeechActive
+            ? LocalizationService.Instance.Get("Captions_Telemetry_VadSpeech")
+            : LocalizationService.Instance.Get("Captions_Telemetry_VadIdle");
+        string infStr = telemetry.LastInferenceMs > 0
+            ? telemetry.LastInferenceMs.ToString(CultureInfo.InvariantCulture)
+            : "--";
+
+        string line = LocalizationService.Instance.Format(
+            "Captions_Telemetry_LiveFormat",
+            backendStr,
+            inputDbStr,
+            vadStr,
+            infStr);
+        string tooltip = LocalizationService.Instance.Format(
+            "Captions_Telemetry_TooltipFormat",
+            backendStr,
+            inputDbStr,
+            vadStr,
+            infStr,
+            telemetry.DroppedAudioSamples,
+            telemetry.DroppedWorkerChunks);
+        bool warning = telemetry.LastInferenceMs > 1200 || telemetry.InputLevelDb < -38.0;
+
+        if (!string.Equals(CaptionsTelemetryLine, line, StringComparison.Ordinal))
+        {
+            CaptionsTelemetryLine = line;
+        }
+
+        if (!string.Equals(CaptionsTelemetryTooltip, tooltip, StringComparison.Ordinal))
+        {
+            CaptionsTelemetryTooltip = tooltip;
+        }
+
+        if (IsCaptionsTelemetryWarning != warning)
+        {
+            IsCaptionsTelemetryWarning = warning;
+        }
+    }
+
+    /// <summary>
     /// Toggle CAPTIONS ON AIR sul layer GPU — SEMPRE operativo anche in SAFE LOCK.
     /// </summary>
     [RelayCommand]
@@ -2602,6 +2734,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         OnPropertyChanged(nameof(IsCaptionsModelMissing));
         OnPropertyChanged(nameof(CaptionsStartStopButtonLabel));
         OnPropertyChanged(nameof(CanToggleCaptionsEngine));
+        OnPropertyChanged(nameof(CanCaptureCaptionsDebugWav));
+        OnPropertyChanged(nameof(CaptionsDebugWavButtonLabel));
+        UpdateCaptionsTelemetryTick();
         OnPropertyChanged(nameof(CaptionsOnAirButtonLabel));
         OnPropertyChanged(nameof(CaptionsPanicButtonLabel));
         OnPropertyChanged(nameof(HasCaptionsPreviewText));
@@ -7336,6 +7471,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         {
             _webRemoteSnapshotAccumulator = 0.0;
             PushWebRemoteSnapshot();
+            UpdateCaptionsTelemetryTick();
         }
 
         // 5. Orologio di sistema (formatta solo al cambio effettivo del secondo: zero allocazioni inutili)

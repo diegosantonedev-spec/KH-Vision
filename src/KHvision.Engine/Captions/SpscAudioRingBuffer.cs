@@ -42,6 +42,8 @@ public sealed class SpscAudioRingBuffer
     private readonly int _capacity;
     private readonly int _mask;
 
+    private int _sampleRate;
+    private int _channels;
     private long _writePos;
     private long _readPos;
     private long _droppedSamples;
@@ -64,13 +66,29 @@ public sealed class SpscAudioRingBuffer
         _capacity = NextPowerOfTwo(Math.Max(MinCapacitySamples, capacitySamples));
         _mask = _capacity - 1;
         _buffer = new float[_capacity];
-        SampleRate = sampleRate;
-        Channels = channels;
+        _sampleRate = sampleRate;
+        _channels = channels;
     }
 
     public int Capacity => _capacity;
-    public int SampleRate { get; }
-    public int Channels { get; }
+    public int SampleRate => Volatile.Read(ref _sampleRate);
+    public int Channels => Volatile.Read(ref _channels);
+
+    /// <summary>
+    /// Aggiorna i metadati reali di formato (es. dopo l'apertura di un dispositivo WASAPI dedicato).
+    /// </summary>
+    internal void UpdateFormatMetadata(int sampleRate, int channels)
+    {
+        if (sampleRate > 0)
+        {
+            Volatile.Write(ref _sampleRate, sampleRate);
+        }
+
+        if (channels > 0)
+        {
+            Volatile.Write(ref _channels, channels);
+        }
+    }
 
     public int AvailableToRead
     {
@@ -113,10 +131,22 @@ public sealed class SpscAudioRingBuffer
         }
 
         int toWrite = samples.Length <= free ? samples.Length : free;
+        int channels = Volatile.Read(ref _channels);
+        if (channels > 1 && toWrite < samples.Length)
+        {
+            // In overflow multi-canale, scrivi sempre frame interi per non spostare mai lo stride dei canali.
+            toWrite = (toWrite / channels) * channels;
+        }
+
         int dropped = samples.Length - toWrite;
         if (dropped > 0)
         {
             Volatile.Write(ref _droppedSamples, Volatile.Read(ref _droppedSamples) + dropped);
+        }
+
+        if (toWrite <= 0)
+        {
+            return 0;
         }
 
         int writeIndex = (int)(writePos & _mask);

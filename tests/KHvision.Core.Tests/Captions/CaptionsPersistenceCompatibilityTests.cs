@@ -39,7 +39,7 @@ public sealed class CaptionsPersistenceCompatibilityTests
         Assert.False(loaded.Captions.TranslateToEnglish);
         Assert.Equal(CaptionAudioSourceMode.DedicatedInputDevice, loaded.Captions.AudioSourceMode);
         Assert.Null(loaded.Captions.DedicatedInputDeviceId);
-        Assert.Equal(CaptionInferenceMode.CpuOnly, loaded.Captions.InferenceMode);
+        Assert.Equal(CaptionInferenceMode.AutoGpuFallbackCpu, loaded.Captions.InferenceMode);
         Assert.Equal(0, loaded.Captions.CpuThreads);
         Assert.Equal(6.0, loaded.Captions.AutoClearSilenceSec);
         Assert.Equal(42, loaded.Captions.MaxCharsPerLine);
@@ -255,7 +255,7 @@ public sealed class CaptionsPersistenceCompatibilityTests
         Assert.Equal("auto", low.SourceLanguage);
         Assert.Equal(CaptionAudioSourceMode.DedicatedInputDevice, low.AudioSourceMode);
         Assert.Null(low.DedicatedInputDeviceId);
-        Assert.Equal(CaptionInferenceMode.CpuOnly, low.InferenceMode);
+        Assert.Equal(CaptionInferenceMode.AutoGpuFallbackCpu, low.InferenceMode);
         Assert.Equal(0, low.CpuThreads);
         Assert.Equal(1.0, low.AutoClearSilenceSec);
         Assert.Equal(24, low.MaxCharsPerLine);
@@ -315,5 +315,39 @@ public sealed class CaptionsPersistenceCompatibilityTests
         Assert.Equal(CaptionModelCatalog.SmallQ51, CaptionModelCatalog.ResolveOrDefault("GGML-SMALL-Q5_1"));
         Assert.True(CaptionModelCatalog.BaseQ51.IsMultilingual);
         Assert.True(CaptionModelCatalog.SmallQ51.IsMultilingual);
+    }
+
+    [Fact]
+    public void LegacySettingsJson_WithExplicitCpuOnlyInferenceMode_PreservesCpuOnly()
+    {
+        const string legacyStringEnum = """
+            {
+              "Captions": {
+                "InferenceMode": "CpuOnly"
+              }
+            }
+            """;
+
+        AppSettings? loadedStr = JsonSerializer.Deserialize<AppSettings>(
+            legacyStringEnum,
+            AppSettings.JsonSerializerOptions);
+        Assert.NotNull(loadedStr);
+        loadedStr!.Normalize();
+        Assert.Equal(CaptionInferenceMode.CpuOnly, loadedStr.Captions.InferenceMode);
+
+        const string legacyNumericEnum = """
+            {
+              "Captions": {
+                "InferenceMode": 0
+              }
+            }
+            """;
+
+        AppSettings? loadedNum = JsonSerializer.Deserialize<AppSettings>(
+            legacyNumericEnum,
+            AppSettings.JsonSerializerOptions);
+        Assert.NotNull(loadedNum);
+        loadedNum!.Normalize();
+        Assert.Equal(CaptionInferenceMode.CpuOnly, loadedNum.Captions.InferenceMode);
     }
 }

@@ -2459,7 +2459,7 @@
               <!-- TAB 5: PANNELLO LIVE CAPTIONS (OFFLINE SPEECH-TO-TEXT + PANIC CLEAR + ON AIR) -->
               <Grid Grid.Row="1"
                     IsVisible="{Binding IsCaptionsTabSelected}"
-                    ColumnDefinitions="224,8,*,8,236"
+                    ColumnDefinitions="252,8,*,8,236"
                     Margin="8,6">
 
                 <!-- Colonna Sinistra: Stato motore + Badge Lingua + START/STOP (bloccato in SAFE LOCK) + Setup rapido -->
@@ -2517,14 +2517,23 @@
                             ToolTip.Tip="{loc:T Captions_Btn_StartStopTooltip}"
                             Command="{Binding ToggleCaptionsEngineCommand}" />
 
-                    <!-- Info profilo attivo / Avviso modello mancante con pulsante rapido Settings -> Captions -->
-                    <StackPanel Grid.Row="2" Spacing="5" VerticalAlignment="Center">
+                    <!-- Info profilo attivo + telemetria live + Avviso modello mancante -->
+                    <StackPanel Grid.Row="2" Spacing="4" VerticalAlignment="Center">
                       <TextBlock Text="{Binding CaptionsActiveProfileSummary}"
                                  FontFamily="{StaticResource MonoFont}"
                                  FontSize="9"
                                  Foreground="{StaticResource TextSecondaryBrush}"
                                  TextTrimming="CharacterEllipsis"
                                  ToolTip.Tip="{Binding CaptionsActiveProfileSummary}" />
+
+                      <TextBlock Classes="bc-captions-telemetry"
+                                 Classes.is-warning="{Binding IsCaptionsTelemetryWarning}"
+                                 Text="{Binding CaptionsTelemetryLine}"
+                                 FontFamily="{StaticResource MonoFont}"
+                                 FontSize="8.5"
+                                 FontWeight="SemiBold"
+                                 TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding CaptionsTelemetryTooltip}" />
 
                       <Border IsVisible="{Binding IsCaptionsModelMissing}"
                               Background="{StaticResource WarningAmberBgBrush}"
@@ -2540,14 +2549,26 @@
                       </Border>
                     </StackPanel>
 
-                    <Button Grid.Row="3"
-                            Classes="bc-btn"
-                            Height="24"
-                            FontSize="9.5"
-                            Content="{loc:T Captions_Btn_OpenSettings}"
-                            IsEnabled="{Binding IsNotSafeLocked}"
-                            ToolTip.Tip="{loc:T Captions_Btn_OpenSettingsTooltip}"
-                            Command="{Binding RequestOpenCaptionsSettingsCommand}" />
+                    <Grid Grid.Row="3" ColumnDefinitions="*,6,Auto">
+                      <Button Grid.Column="0"
+                              Classes="bc-btn"
+                              Height="24"
+                              FontSize="9"
+                              Content="{loc:T Captions_Btn_OpenSettings}"
+                              IsEnabled="{Binding IsNotSafeLocked}"
+                              ToolTip.Tip="{loc:T Captions_Btn_OpenSettingsTooltip}"
+                              Command="{Binding RequestOpenCaptionsSettingsCommand}" />
+                      <Button Grid.Column="2"
+                              Classes="bc-btn"
+                              Height="24"
+                              Padding="7,0"
+                              FontFamily="{StaticResource MonoFont}"
+                              FontSize="8.5"
+                              Content="{Binding CaptionsDebugWavButtonLabel}"
+                              IsEnabled="{Binding CanCaptureCaptionsDebugWav}"
+                              ToolTip.Tip="{loc:T Captions_Btn_SaveDebugWavTooltip}"
+                              Command="{Binding CaptureCaptionsDebugWavCommand}" />
+                    </Grid>
                   </Grid>
                 </Border>
 
