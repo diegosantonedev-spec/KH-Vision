@@ -166,6 +166,7 @@ public sealed class CaptionsSettings
     public string SelectedModelId { get; set; } = CaptionModelCatalog.DefaultModelId;
     public string SourceLanguage { get; set; } = CaptionLanguageHelper.AutoLanguage;
     public bool TranslateToEnglish { get; set; }
+    public CaptionOperatingMode OperatingMode { get; set; } = CaptionOperatingMode.LiveAndVideos;
     public CaptionAudioSourceMode AudioSourceMode { get; set; } = CaptionAudioSourceMode.DedicatedInputDevice;
     public string? DedicatedInputDeviceId { get; set; }
     public CaptionInferenceMode InferenceMode { get; set; } = CaptionInferenceMode.AutoGpuFallbackCpu;
@@ -189,6 +190,11 @@ public sealed class CaptionsSettings
             : SelectedModelId.Trim();
 
         SourceLanguage = CaptionLanguageHelper.NormalizeSourceLanguage(SourceLanguage);
+
+        if (!Enum.IsDefined(OperatingMode))
+        {
+            OperatingMode = CaptionOperatingMode.LiveAndVideos;
+        }
 
         if (!Enum.IsDefined(AudioSourceMode))
         {
@@ -236,6 +242,7 @@ public sealed class CaptionsSettings
         SelectedModelId = SelectedModelId,
         SourceLanguage = SourceLanguage,
         TranslateToEnglish = TranslateToEnglish,
+        OperatingMode = OperatingMode,
         AudioSourceMode = AudioSourceMode,
         DedicatedInputDeviceId = DedicatedInputDeviceId,
         InferenceMode = InferenceMode,
@@ -360,7 +367,9 @@ public readonly record struct CaptionRuntimeTelemetry(
     CaptionPlaybackMode PlaybackMode = CaptionPlaybackMode.Live,
     string? ActiveSyncSourceName = null,
     string? ActivePreRenderSummary = null,
-    double? ActivePreRenderProgress01 = null)
+    double? ActivePreRenderProgress01 = null,
+    CaptionOperatingMode OperatingMode = CaptionOperatingMode.LiveAndVideos,
+    bool IsWorkerRunning = false)
 {
     public const double SilenceFloorDb = -96.0;
 
@@ -374,5 +383,7 @@ public readonly record struct CaptionRuntimeTelemetry(
         PlaybackMode: CaptionPlaybackMode.Live,
         ActiveSyncSourceName: null,
         ActivePreRenderSummary: null,
-        ActivePreRenderProgress01: null);
+        ActivePreRenderProgress01: null,
+        OperatingMode: CaptionOperatingMode.LiveAndVideos,
+        IsWorkerRunning: false);
 }

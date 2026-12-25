@@ -23,6 +23,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     public const int PartialSuppressionResumeThresholdMs = 1050;
     public const int InferenceMovingAverageWindowSize = 4;
 
+    public static readonly TimeSpan DefaultVideosOnlyWorkerIdleTimeout = TimeSpan.FromSeconds(15);
+
     private static readonly TimeSpan[] DefaultRestartBackoffDelays =
     [
         TimeSpan.FromSeconds(1),
@@ -44,6 +46,7 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     private readonly VoiceActivityChunkerOptions _vadOptions;
     private readonly TimeSpan[] _restartBackoffDelays;
     private readonly TimeSpan _stableRunResetWindow;
+    private readonly TimeSpan _videosOnlyWorkerIdleTimeout;
     private readonly string _debugWavOutputPath;
 
     private readonly CaptionStabilizer _stabilizer;
@@ -55,13 +58,21 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         InferenceMovingAverageWindowSize);
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly object _configLock = new();
+    private readonly object _idleTimerLock = new();
     private readonly ConcurrentDictionary<long, ICaptionBroadcastSink> _broadcastSinks = new();
     private long _nextSinkId;
 
     private CaptionsSettings _baseSettings = new();
     private ProjectCaptionsOverrides? _projectOverrides;
     private CaptionsSettings _effectiveSettings = new();
+    private CaptionsSettings _lastTrackConfigSettings = new();
     private IReadOnlyList<string>? _effectiveGlossaryHints;
+
+    private CaptionsSettings? _startedWorkerSettings;
+    private IReadOnlyList<string>? _startedWorkerGlossary;
+    private CaptionOperatingMode? _startedOperatingMode;
+    private CaptionAudioSourceMode? _startedLiveAudioMode;
+    private string? _startedDedicatedDeviceId;
 
     private ISpeechTranscriber? _activeTranscriber;
     private SpscAudioRingBuffer? _ringBuffer;
@@ -70,6 +81,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     private bool _programTapAttached;
 
     private CancellationTokenSource? _runCts;
+    private CancellationTokenSource? _audioPumpCts;
+    private CancellationTokenSource? _workerIdleShutdownCts;
     private Task? _audioPumpTask;
     private Task? _expirationTickerTask;
     private Task? _translationWorkerTask;
@@ -86,6 +99,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     private bool _suppressLiveAudioCapture;
     private int _playbackMode = (int)CaptionPlaybackMode.Live;
     private int _inTimedSyncMode;
+    private int _videosOnlyExplicitlyStopped;
+    private int _onDemandWorkerStartQueued;
     private volatile string? _activeSyncSourceName;
     private volatile bool _isRunning;
     private volatile bool _disposed;
@@ -103,7 +118,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         TimeSpan? stableRunResetWindow = null,
         string? debugWavOutputPath = null,
         CaptionTrackDiskCache? diskCache = null,
-        IVideoAudioWindowExtractor? audioWindowExtractor = null)
+        IVideoAudioWindowExtractor? audioWindowExtractor = null,
+        TimeSpan? videosOnlyWorkerIdleTimeout = null)
     {
         _modelManager = modelManager ?? throw new ArgumentNullException(nameof(modelManager));
         _logger = logger ?? NullAppLogger.Instance;
@@ -115,6 +131,9 @@ public sealed class CaptionPipelineService : ICaptionPipeline
             ? (TimeSpan[])restartBackoffDelays.Clone()
             : DefaultRestartBackoffDelays;
         _stableRunResetWindow = stableRunResetWindow ?? DefaultStableRunResetWindow;
+        _videosOnlyWorkerIdleTimeout = videosOnlyWorkerIdleTimeout is { Ticks: > 0 }
+            ? videosOnlyWorkerIdleTimeout.Value
+            : DefaultVideosOnlyWorkerIdleTimeout;
         _debugWavOutputPath = string.IsNullOrWhiteSpace(debugWavOutputPath)
             ? DebugWavCaptureSink.GetDefaultDebugWavPath()
             : debugWavOutputPath.Trim();
@@ -135,6 +154,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
             getEffectiveSettings: () => EffectiveSettings,
             logger: _logger);
         _preRenderCoordinator.SourceStatusChanged += OnPreRenderSourceStatusChanged;
+        _preRenderCoordinator.PendingWorkDetected += OnPreRenderPendingWorkDetected;
+        _preRenderCoordinator.AllWorkCompleted += OnPreRenderAllWorkCompleted;
     }
 
     public CaptionDisplayState CurrentState => _stabilizer.CurrentState;
@@ -150,6 +171,7 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                 return CaptionRuntimeTelemetry.Empty;
             }
 
+            CaptionOperatingMode operatingMode = EffectiveSettings.OperatingMode;
             CaptionPlaybackMode mode = (CaptionPlaybackMode)Volatile.Read(ref _playbackMode);
             string? syncSourceName = _activeSyncSourceName;
             VideoCaptionStatusSnapshot? activeJob = _preRenderCoordinator.ActiveJobSnapshot;
@@ -157,6 +179,28 @@ public sealed class CaptionPipelineService : ICaptionPipeline
             double? preRenderProgress = activeJob is { State: VideoCaptionPreRenderState.PreRendering }
                 ? activeJob.Progress01
                 : null;
+
+            ISpeechTranscriber? activeTranscriber = Volatile.Read(ref _activeTranscriber);
+            bool isWorkerRunning = activeTranscriber is { Status: CaptionPipelineStatus.Running };
+            ISegmentedSpeechTranscriber? segmented = activeTranscriber as ISegmentedSpeechTranscriber;
+            string backend = isWorkerRunning ? (segmented?.ActiveBackend ?? string.Empty) : string.Empty;
+
+            if (operatingMode == CaptionOperatingMode.VideosOnly)
+            {
+                return new CaptionRuntimeTelemetry(
+                    InputLevelDb: CaptionRuntimeTelemetry.SilenceFloorDb,
+                    IsSpeechActive: false,
+                    LastInferenceMs: 0,
+                    DroppedAudioSamples: 0,
+                    DroppedWorkerChunks: 0,
+                    ActiveBackend: backend,
+                    PlaybackMode: mode,
+                    ActiveSyncSourceName: syncSourceName,
+                    ActivePreRenderSummary: preRenderSummary,
+                    ActivePreRenderProgress01: preRenderProgress,
+                    OperatingMode: CaptionOperatingMode.VideosOnly,
+                    IsWorkerRunning: isWorkerRunning);
+            }
 
             if (!_isRunning)
             {
@@ -175,12 +219,13 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                     PlaybackMode: mode,
                     ActiveSyncSourceName: syncSourceName,
                     ActivePreRenderSummary: preRenderSummary,
-                    ActivePreRenderProgress01: preRenderProgress);
+                    ActivePreRenderProgress01: preRenderProgress,
+                    OperatingMode: CaptionOperatingMode.LiveAndVideos,
+                    IsWorkerRunning: false);
             }
 
             double inputDb = BitConverter.Int64BitsToDouble(Volatile.Read(ref _currentInputLevelDbBits));
             bool isSpeech = Volatile.Read(ref _isSpeechActive) != 0;
-            ISegmentedSpeechTranscriber? segmented = Volatile.Read(ref _activeTranscriber) as ISegmentedSpeechTranscriber;
 
             return new CaptionRuntimeTelemetry(
                 InputLevelDb: inputDb,
@@ -188,11 +233,13 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                 LastInferenceMs: segmented?.LastInferenceMs ?? 0,
                 DroppedAudioSamples: DroppedAudioSamples,
                 DroppedWorkerChunks: segmented?.DroppedWorkerChunks ?? 0,
-                ActiveBackend: segmented?.ActiveBackend ?? string.Empty,
+                ActiveBackend: backend,
                 PlaybackMode: mode,
                 ActiveSyncSourceName: syncSourceName,
                 ActivePreRenderSummary: preRenderSummary,
-                ActivePreRenderProgress01: preRenderProgress);
+                ActivePreRenderProgress01: preRenderProgress,
+                OperatingMode: CaptionOperatingMode.LiveAndVideos,
+                IsWorkerRunning: isWorkerRunning);
         }
     }
 
@@ -208,6 +255,7 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     }
 
     public bool IsRunning => _isRunning;
+    public bool IsWorkerRunning => Volatile.Read(ref _activeTranscriber) is { Status: CaptionPipelineStatus.Running };
     public bool IsPartialThrottlingActive => _partialThrottling.IsSuppressed;
     public double AverageInferenceMs => _partialThrottling.MovingAverageMs;
     public int ConsecutiveRestartAttempts => Volatile.Read(ref _consecutiveRestartAttempts);
@@ -215,8 +263,10 @@ public sealed class CaptionPipelineService : ICaptionPipeline
 
     /// <summary>
     /// Aggiorna live le impostazioni visive e di stabilizzazione (CaptionStabilizer) e gli override di progetto.
-    /// Restituisce in <paramref name="workerRestartRequired"/> true se mentre la pipeline è in esecuzione
-    /// sono cambiati parametri strutturali del worker (modello, sorgente audio, lingua, traduzione, thread o glossario).
+    /// Distingue rigorosamente tra:
+    /// - Cambi che invalidano le tracce video pre-renderizzate: SOLO (SelectedModelId, SourceLanguage, TranslateToEnglish)
+    /// - Cambi puramente runtime/sorgente (AudioSourceMode, DedicatedInputDeviceId, InferenceMode, CpuThreads, OperatingMode):
+    ///   preservano SEMPRE tracce in RAM, badge CC · READY / CC · SRT, stato IsOnAir e testo visibile.
     /// </summary>
     public CaptionsSettings UpdateLiveConfiguration(
         CaptionsSettings settings,
@@ -226,7 +276,9 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         ArgumentNullException.ThrowIfNull(settings);
 
         CaptionsSettings effective;
-        bool preRenderConfigChanged;
+        bool trackInvalidationChanged;
+        bool shouldTriggerVideosOnlyOnDemand = false;
+
         lock (_configLock)
         {
             CaptionsSettings prevEffective = _effectiveSettings;
@@ -238,31 +290,89 @@ public sealed class CaptionPipelineService : ICaptionPipeline
             _effectiveSettings = effective;
             _effectiveGlossaryHints = nextGlossary;
 
-            preRenderConfigChanged =
-                !string.Equals(prevEffective.SelectedModelId, effective.SelectedModelId, StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(prevEffective.SourceLanguage, effective.SourceLanguage, StringComparison.OrdinalIgnoreCase) ||
-                prevEffective.TranslateToEnglish != effective.TranslateToEnglish ||
-                !AreStringListsEqual(prevEffective.CustomHallucinationPhrases, effective.CustomHallucinationPhrases);
+            trackInvalidationChanged = HasTrackInvalidatingChange(_lastTrackConfigSettings, effective);
+            if (trackInvalidationChanged)
+            {
+                _lastTrackConfigSettings = effective.Clone();
+            }
 
-            workerRestartRequired = _isRunning &&
-                (!string.Equals(prevEffective.SelectedModelId, effective.SelectedModelId, StringComparison.OrdinalIgnoreCase) ||
-                 prevEffective.AudioSourceMode != effective.AudioSourceMode ||
-                 !string.Equals(prevEffective.DedicatedInputDeviceId, effective.DedicatedInputDeviceId, StringComparison.OrdinalIgnoreCase) ||
-                 !string.Equals(prevEffective.SourceLanguage, effective.SourceLanguage, StringComparison.OrdinalIgnoreCase) ||
-                 prevEffective.TranslateToEnglish != effective.TranslateToEnglish ||
-                 prevEffective.InferenceMode != effective.InferenceMode ||
-                 prevEffective.CpuThreads != effective.CpuThreads ||
-                 !AreStringListsEqual(prevGlossary, nextGlossary));
+            if (!_isRunning)
+            {
+                workerRestartRequired = false;
+            }
+            else
+            {
+                CaptionOperatingMode activeOpMode = _startedOperatingMode ?? prevEffective.OperatingMode;
+                if (activeOpMode != effective.OperatingMode)
+                {
+                    // Transizione LiveAndVideos <-> VideosOnly mentre armato/attivo
+                    workerRestartRequired = true;
+                }
+                else if (effective.OperatingMode == CaptionOperatingMode.VideosOnly)
+                {
+                    // In VideosOnly: cambiare AudioSourceMode o DedicatedInputDeviceId NON riavvia mai il worker!
+                    // Se il worker on-demand è spento, non avviarlo inutilmente: al prossimo pre-render userà i nuovi parametri.
+                    bool workerActive = Volatile.Read(ref _activeTranscriber) is not null;
+                    CaptionsSettings workerRef = _startedWorkerSettings ?? prevEffective;
+                    IReadOnlyList<string>? glossaryRef = _startedWorkerSettings is not null ? _startedWorkerGlossary : prevGlossary;
+                    workerRestartRequired = workerActive &&
+                        HasWorkerProcessConfigChange(workerRef, glossaryRef, effective, nextGlossary);
+
+                    if (!workerActive && trackInvalidationChanged)
+                    {
+                        shouldTriggerVideosOnlyOnDemand = true;
+                    }
+                }
+                else
+                {
+                    // LiveAndVideos attivo: riavvia/ricollega in background se cambiano parametri worker o sorgente audio live
+                    CaptionsSettings workerRef = _startedWorkerSettings ?? prevEffective;
+                    IReadOnlyList<string>? glossaryRef = _startedWorkerSettings is not null ? _startedWorkerGlossary : prevGlossary;
+                    bool workerCfgChanged = HasWorkerProcessConfigChange(workerRef, glossaryRef, effective, nextGlossary);
+                    bool liveAudioChanged = HasLiveAudioConfigChange(_startedLiveAudioMode, _startedDedicatedDeviceId, effective);
+                    workerRestartRequired = workerCfgChanged || liveAudioChanged;
+                }
+            }
         }
 
         _stabilizer.UpdateSettings(effective);
-        if (preRenderConfigChanged)
+        if (trackInvalidationChanged)
         {
             _preRenderCoordinator.NotifyConfigurationChanged();
         }
 
+        if (shouldTriggerVideosOnlyOnDemand)
+        {
+            TryTriggerVideosOnlyOnDemandWorker();
+        }
+
         return effective.Clone();
     }
+
+    private static bool HasTrackInvalidatingChange(CaptionsSettings a, CaptionsSettings b) =>
+        !string.Equals(a.SelectedModelId, b.SelectedModelId, StringComparison.OrdinalIgnoreCase) ||
+        !string.Equals(a.SourceLanguage, b.SourceLanguage, StringComparison.OrdinalIgnoreCase) ||
+        a.TranslateToEnglish != b.TranslateToEnglish;
+
+    private static bool HasWorkerProcessConfigChange(
+        CaptionsSettings a,
+        IReadOnlyList<string>? glossaryA,
+        CaptionsSettings b,
+        IReadOnlyList<string>? glossaryB) =>
+        !string.Equals(a.SelectedModelId, b.SelectedModelId, StringComparison.OrdinalIgnoreCase) ||
+        !string.Equals(a.SourceLanguage, b.SourceLanguage, StringComparison.OrdinalIgnoreCase) ||
+        a.TranslateToEnglish != b.TranslateToEnglish ||
+        a.InferenceMode != b.InferenceMode ||
+        a.CpuThreads != b.CpuThreads ||
+        !AreStringListsEqual(glossaryA, glossaryB);
+
+    private static bool HasLiveAudioConfigChange(
+        CaptionAudioSourceMode? currentMode,
+        string? currentDeviceId,
+        CaptionsSettings next) =>
+        !currentMode.HasValue ||
+        currentMode.Value != next.AudioSourceMode ||
+        !string.Equals(currentDeviceId, next.DedicatedInputDeviceId, StringComparison.OrdinalIgnoreCase);
 
     private static bool AreStringListsEqual(IReadOnlyList<string>? a, IReadOnlyList<string>? b)
     {
@@ -304,6 +414,18 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         RegisterTargetDisplayName(standby);
 
         _preRenderCoordinator.UpdateActiveTargets(pgm, pvw, standby);
+
+        if (EffectiveSettings.OperatingMode == CaptionOperatingMode.VideosOnly)
+        {
+            if (_preRenderCoordinator.HasPendingPreRenderWork())
+            {
+                CancelVideosOnlyIdleShutdownTimer();
+                if (!IsWorkerRunning)
+                {
+                    TryTriggerVideosOnlyOnDemandWorker();
+                }
+            }
+        }
     }
 
     public VideoCaptionStatusSnapshot GetVideoCaptionStatus(string sourceId)
@@ -379,10 +501,12 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            await StopInternalAsync(setDisabledStatus: false).ConfigureAwait(false);
+            CancelVideosOnlyIdleShutdownTimer();
+            Volatile.Write(ref _videosOnlyExplicitlyStopped, 0);
 
             CaptionsSettings effective;
             IReadOnlyList<string>? glossary;
+            bool trackInvalidationChanged;
             lock (_configLock)
             {
                 _baseSettings = settings.Clone().Normalize();
@@ -390,9 +514,51 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                 (effective, glossary) = ComputeEffectiveConfigurationLocked();
                 _effectiveSettings = effective;
                 _effectiveGlossaryHints = glossary;
+
+                trackInvalidationChanged = HasTrackInvalidatingChange(_lastTrackConfigSettings, effective);
+                if (trackInvalidationChanged)
+                {
+                    _lastTrackConfigSettings = effective.Clone();
+                }
             }
 
             _stabilizer.UpdateSettings(effective);
+            if (trackInvalidationChanged)
+            {
+                _preRenderCoordinator.NotifyConfigurationChanged();
+            }
+
+            // =====================================================================
+            // MODALITÀ VIDEOS-ONLY: zero cattura audio live, worker solo on-demand
+            // =====================================================================
+            if (effective.OperatingMode == CaptionOperatingMode.VideosOnly)
+            {
+                await StartVideosOnlyLockedAsync(effective, glossary, ct).ConfigureAwait(false);
+                return;
+            }
+
+            // =====================================================================
+            // MODALITÀ LIVE + VIDEOS:
+            // Se cambia SOLO la sorgente audio live (AudioSourceMode / DedicatedInputDeviceId)
+            // mentre il worker è già Running con gli stessi parametri, ricollega la sola sorgente audio
+            // senza riavviare il worker Whisper né toccare le tracce video o IsOnAir.
+            // =====================================================================
+            bool canHotRebindLiveAudioOnly =
+                _isRunning &&
+                _startedOperatingMode == CaptionOperatingMode.LiveAndVideos &&
+                _activeTranscriber is { Status: CaptionPipelineStatus.Running } &&
+                _startedWorkerSettings is not null &&
+                !HasWorkerProcessConfigChange(_startedWorkerSettings, _startedWorkerGlossary, effective, glossary) &&
+                HasLiveAudioConfigChange(_startedLiveAudioMode, _startedDedicatedDeviceId, effective);
+
+            if (canHotRebindLiveAudioOnly)
+            {
+                await HotRebindLiveAudioSourceLockedAsync(effective).ConfigureAwait(false);
+                return;
+            }
+
+            // Riavvio pulito del worker preservando tracce Ready/SidecarSrt, IsOnAir e testo visibile
+            await StopInternalAsync(setDisabledStatus: false).ConfigureAwait(false);
 
             // Verifica modello GGML locale prima di avviare tap audio o worker
             if (!_modelManager.IsModelInstalled(effective.SelectedModelId))
@@ -415,6 +581,11 @@ public sealed class CaptionPipelineService : ICaptionPipeline
             // 1. Configura sorgente audio (ProgramPreBgm oppure DedicatedInputDevice)
             (SpscAudioRingBuffer ringBuffer, int srcRate, int srcChannels) = StartAudioSourceLocked(effective);
             Volatile.Write(ref _ringBuffer, ringBuffer);
+            lock (_configLock)
+            {
+                _startedLiveAudioMode = effective.AudioSourceMode;
+                _startedDedicatedDeviceId = effective.DedicatedInputDeviceId;
+            }
 
             // 2. Avvia trascrittore isolato
             ISpeechTranscriber transcriber = _transcriberFactory();
@@ -430,6 +601,12 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                 _activeTranscriber = null;
                 await DisposeTranscriberQuietlyAsync(transcriber).ConfigureAwait(false);
                 StopAudioSourceLocked();
+                lock (_configLock)
+                {
+                    _startedLiveAudioMode = null;
+                    _startedDedicatedDeviceId = null;
+                }
+
                 runCts.Cancel();
                 runCts.Dispose();
                 _runCts = null;
@@ -442,19 +619,27 @@ public sealed class CaptionPipelineService : ICaptionPipeline
 
             // 3. Avvia loop asincroni (traduzione opzionale, pump audio -> resampler -> VAD, ticker auto-clear)
             CancellationToken runCt = runCts.Token;
+            var audioPumpCts = CancellationTokenSource.CreateLinkedTokenSource(runCt);
+            _audioPumpCts = audioPumpCts;
             _translationChannel = Channel.CreateUnbounded<CaptionSegment>(new UnboundedChannelOptions
             {
                 SingleReader = true,
                 SingleWriter = false
             });
             _translationWorkerTask = Task.Run(() => TranslationWorkerLoopAsync(_translationChannel.Reader, runCt), CancellationToken.None);
-            _audioPumpTask = Task.Run(() => AudioPumpLoopAsync(ringBuffer, srcRate, srcChannels, runCt), CancellationToken.None);
+            _audioPumpTask = Task.Run(() => AudioPumpLoopAsync(ringBuffer, srcRate, srcChannels, audioPumpCts.Token), CancellationToken.None);
             _expirationTickerTask = Task.Run(() => ExpirationTickerLoopAsync(runCt), CancellationToken.None);
+
+            lock (_configLock)
+            {
+                _startedWorkerSettings = effective.Clone();
+                _startedWorkerGlossary = glossary;
+                _startedOperatingMode = CaptionOperatingMode.LiveAndVideos;
+            }
 
             _lastHealthyStartUtc = _timeProvider.GetUtcNow();
             _isRunning = true;
             _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running, lastError: null);
-            _preRenderCoordinator.NotifyConfigurationChanged();
             _preRenderCoordinator.NotifyWorkerStateChanged(true);
             _logger.Info(
                 "Captions",
@@ -466,11 +651,89 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         }
     }
 
+    private async Task StartVideosOnlyLockedAsync(
+        CaptionsSettings effective,
+        IReadOnlyList<string>? glossary,
+        CancellationToken ct)
+    {
+        // Arresta sempre qualsiasi cattura audio live / loop di drenaggio (mai usati in VideosOnly)
+        await StopLiveAudioPipelineOnlyLockedAsync().ConfigureAwait(false);
+
+        bool hasPendingWork = _preRenderCoordinator.HasPendingPreRenderWork();
+        bool workerRunning = _activeTranscriber is { Status: CaptionPipelineStatus.Running };
+        bool workerConfigCompatible =
+            workerRunning &&
+            _startedWorkerSettings is not null &&
+            !HasWorkerProcessConfigChange(_startedWorkerSettings, _startedWorkerGlossary, effective, glossary);
+
+        if (hasPendingWork && workerConfigCompatible)
+        {
+            // Worker già acceso e compatibile con pre-render in corso: mantienilo attivo senza interruzioni
+            lock (_configLock)
+            {
+                _startedOperatingMode = CaptionOperatingMode.VideosOnly;
+            }
+
+            _isRunning = true;
+            _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running, lastError: null);
+            _preRenderCoordinator.NotifyWorkerStateChanged(true);
+            return;
+        }
+
+        // Ferma eventuale worker precedente (preservando tracce Ready/SidecarSrt, IsOnAir e testo visibile)
+        await StopWorkerOnlyLockedAsync().ConfigureAwait(false);
+
+        lock (_configLock)
+        {
+            _startedOperatingMode = CaptionOperatingMode.VideosOnly;
+        }
+
+        _isRunning = true;
+        _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running, lastError: null);
+        _logger.Info(
+            "Captions",
+            $"Caption pipeline armed in VideosOnly mode (worker OFF by default; pendingPreRender={hasPendingWork}).");
+
+        if (_preRenderCoordinator.HasPendingTargetsWithoutTrack())
+        {
+            await StartOnDemandWorkerForVideosOnlyLockedAsync(effective, glossary, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task HotRebindLiveAudioSourceLockedAsync(CaptionsSettings effective)
+    {
+        await StopAudioPumpOnlyLockedAsync().ConfigureAwait(false);
+        StopAudioSourceLocked();
+
+        (SpscAudioRingBuffer ringBuffer, int srcRate, int srcChannels) = StartAudioSourceLocked(effective);
+        Volatile.Write(ref _ringBuffer, ringBuffer);
+        lock (_configLock)
+        {
+            _startedLiveAudioMode = effective.AudioSourceMode;
+            _startedDedicatedDeviceId = effective.DedicatedInputDeviceId;
+        }
+
+        CancellationToken runCt = _runCts?.Token ?? CancellationToken.None;
+        var audioPumpCts = CancellationTokenSource.CreateLinkedTokenSource(runCt);
+        _audioPumpCts = audioPumpCts;
+        _audioPumpTask = Task.Run(() => AudioPumpLoopAsync(ringBuffer, srcRate, srcChannels, audioPumpCts.Token), CancellationToken.None);
+
+        _logger.Info(
+            "Captions",
+            $"Live caption audio source rebound without restarting worker (audio={effective.AudioSourceMode}, device='{effective.DedicatedInputDeviceId ?? "default"}').");
+    }
+
     public async Task StopAsync(CancellationToken ct = default)
     {
         await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (EffectiveSettings.OperatingMode == CaptionOperatingMode.VideosOnly)
+            {
+                Volatile.Write(ref _videosOnlyExplicitlyStopped, 1);
+            }
+
+            CancelVideosOnlyIdleShutdownTimer();
             await StopInternalAsync(setDisabledStatus: true).ConfigureAwait(false);
         }
         finally
@@ -482,6 +745,26 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     public void SetOnAir(bool onAir)
     {
         _stabilizer.SetOnAir(onAir);
+
+        if (onAir && !_disposed && EffectiveSettings.OperatingMode == CaptionOperatingMode.VideosOnly)
+        {
+            Volatile.Write(ref _videosOnlyExplicitlyStopped, 0);
+            if (!_isRunning)
+            {
+                lock (_configLock)
+                {
+                    _startedOperatingMode = CaptionOperatingMode.VideosOnly;
+                }
+
+                _isRunning = true;
+                if (_stabilizer.CurrentState.Status is CaptionPipelineStatus.Disabled or CaptionPipelineStatus.Faulted)
+                {
+                    _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running, lastError: null);
+                }
+            }
+
+            TryTriggerVideosOnlyOnDemandWorker();
+        }
     }
 
     public void TriggerPanicClear()
@@ -513,11 +796,11 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                     _stabilizer.ResumeFromPanic();
                 }
 
-                _stabilizer.SetOnAir(true);
+                SetOnAir(true);
                 break;
 
             case CueCaptionsMode.OffAir:
-                _stabilizer.SetOnAir(false);
+                SetOnAir(false);
                 break;
 
             case CueCaptionsMode.PanicClear:
@@ -527,6 +810,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
 
         // Gestione non bloccante di eventuali override lingua / traduzione
         bool needsTranscriberReload = false;
+        bool trackInvalidationChanged = false;
+        bool videosOnlyMode;
         CaptionsSettings updatedEffective;
         IReadOnlyList<string>? glossary;
 
@@ -553,21 +838,35 @@ public sealed class CaptionPipelineService : ICaptionPipeline
             _effectiveSettings = updatedEffective;
             _effectiveGlossaryHints = glossary;
 
-            needsTranscriberReload = _isRunning &&
-                (!string.Equals(prevLang, updatedEffective.SourceLanguage, StringComparison.Ordinal) ||
-                 prevTranslate != updatedEffective.TranslateToEnglish);
+            trackInvalidationChanged = HasTrackInvalidatingChange(_lastTrackConfigSettings, updatedEffective);
+            if (trackInvalidationChanged)
+            {
+                _lastTrackConfigSettings = updatedEffective.Clone();
+            }
+
+            videosOnlyMode = updatedEffective.OperatingMode == CaptionOperatingMode.VideosOnly;
+            bool langOrTransChanged =
+                !string.Equals(prevLang, updatedEffective.SourceLanguage, StringComparison.Ordinal) ||
+                prevTranslate != updatedEffective.TranslateToEnglish;
+
+            needsTranscriberReload = _isRunning && langOrTransChanged &&
+                (!videosOnlyMode || Volatile.Read(ref _activeTranscriber) is not null);
         }
 
         _stabilizer.UpdateSettings(updatedEffective);
+
+        if (trackInvalidationChanged && !_disposed)
+        {
+            _preRenderCoordinator.NotifyConfigurationChanged();
+        }
 
         if (needsTranscriberReload && !_disposed)
         {
             _ = Task.Run(() => ReloadTranscriberAsync(updatedEffective, glossary));
         }
-        else if (!_disposed &&
-                 (normalized.SourceLanguageOverride is not null || normalized.TranslateToEnglishOverride.HasValue))
+        else if (!_disposed && videosOnlyMode && trackInvalidationChanged)
         {
-            _preRenderCoordinator.NotifyConfigurationChanged();
+            TryTriggerVideosOnlyOnDemandWorker();
         }
     }
 
@@ -588,6 +887,11 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     public async Task<string> CaptureDebugAudioSampleAsync(TimeSpan duration, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (EffectiveSettings.OperatingMode == CaptionOperatingMode.VideosOnly)
+        {
+            throw new InvalidOperationException("Live audio capture is disabled in Videos Only mode.");
+        }
 
         if (!_isRunning)
         {
@@ -985,7 +1289,39 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         if (status == CaptionPipelineStatus.Faulted)
         {
             string reason = (sender as NamedPipeSpeechTranscriber)?.LastError ?? "Caption transcriber faulted unexpectedly.";
+            if (EffectiveSettings.OperatingMode == CaptionOperatingMode.VideosOnly)
+            {
+                _logger.Warn("Captions", $"On-demand VideosOnly worker faulted: {reason}");
+                _ = Task.Run(() => HandleVideosOnlyWorkerFaultAsync(sender as ISpeechTranscriber, reason));
+                return;
+            }
+
             TriggerSilentAutoRestart(reason);
+        }
+    }
+
+    private async Task HandleVideosOnlyWorkerFaultAsync(ISpeechTranscriber? faultedTranscriber, string reason)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_disposed || !ReferenceEquals(_activeTranscriber, faultedTranscriber))
+            {
+                return;
+            }
+
+            CancelVideosOnlyIdleShutdownTimer();
+            await StopWorkerOnlyLockedAsync().ConfigureAwait(false);
+            _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Faulted, reason);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
         }
     }
 
@@ -1118,6 +1454,12 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                         _activeTranscriber = nextTranscriber;
                         await nextTranscriber.StartAsync(effective, glossary, runCt).ConfigureAwait(false);
 
+                        lock (_configLock)
+                        {
+                            _startedWorkerSettings = effective.Clone();
+                            _startedWorkerGlossary = glossary;
+                        }
+
                         _partialThrottling.Reset();
                         Volatile.Write(ref _hasSegmentDrivenInferenceSamples, 0);
                         _lastHealthyStartUtc = _timeProvider.GetUtcNow();
@@ -1190,20 +1532,38 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                 AttachTranscriberEvents(nextTranscriber);
                 _activeTranscriber = nextTranscriber;
                 await nextTranscriber.StartAsync(effective, glossary, runCt).ConfigureAwait(false);
+                lock (_configLock)
+                {
+                    _startedWorkerSettings = effective.Clone();
+                    _startedWorkerGlossary = glossary;
+                }
+
                 _partialThrottling.Reset();
                 Volatile.Write(ref _hasSegmentDrivenInferenceSamples, 0);
                 _lastHealthyStartUtc = _timeProvider.GetUtcNow();
                 _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running, lastError: null);
-                _preRenderCoordinator.NotifyConfigurationChanged();
                 _preRenderCoordinator.NotifyWorkerStateChanged(true);
             }
             catch (Exception ex)
             {
                 DetachTranscriberEvents(nextTranscriber);
                 _activeTranscriber = null;
+                lock (_configLock)
+                {
+                    _startedWorkerSettings = null;
+                    _startedWorkerGlossary = null;
+                }
+
                 await DisposeTranscriberQuietlyAsync(nextTranscriber).ConfigureAwait(false);
                 _logger.Warn("Captions", $"Failed reloading transcriber for cue override: {ex.Message}");
-                TriggerSilentAutoRestart($"Reload failure: {ex.Message}");
+                if (effective.OperatingMode == CaptionOperatingMode.VideosOnly)
+                {
+                    _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Faulted, $"Reload failure: {ex.Message}");
+                }
+                else
+                {
+                    TriggerSilentAutoRestart($"Reload failure: {ex.Message}");
+                }
             }
         }
         finally
@@ -1215,7 +1575,45 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     private async Task StopInternalAsync(bool setDisabledStatus)
     {
         _isRunning = false;
-        _preRenderCoordinator.NotifyWorkerStateChanged(false);
+        CancelVideosOnlyIdleShutdownTimer();
+
+        await StopLiveAudioPipelineOnlyLockedAsync().ConfigureAwait(false);
+        await StopWorkerOnlyLockedAsync().ConfigureAwait(false);
+
+        lock (_configLock)
+        {
+            _startedOperatingMode = null;
+        }
+
+        if (setDisabledStatus)
+        {
+            _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Disabled, lastError: null);
+        }
+    }
+
+    private async Task StopAudioPumpOnlyLockedAsync()
+    {
+        CancellationTokenSource? audioPumpCts = _audioPumpCts;
+        _audioPumpCts = null;
+        if (audioPumpCts is not null)
+        {
+            try
+            {
+                audioPumpCts.Cancel();
+            }
+            catch
+            {
+                // Ignora
+            }
+        }
+
+        await AwaitQuietlyAsync(_audioPumpTask, 1000).ConfigureAwait(false);
+        _audioPumpTask = null;
+        audioPumpCts?.Dispose();
+    }
+
+    private async Task StopLiveAudioPipelineOnlyLockedAsync()
+    {
         _partialThrottling.Reset();
         Volatile.Write(ref _hasSegmentDrivenInferenceSamples, 0);
         Volatile.Write(ref _isSpeechActive, 0);
@@ -1244,29 +1642,325 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         Channel<CaptionSegment>? transChannel = Interlocked.Exchange(ref _translationChannel, null);
         transChannel?.Writer.TryComplete();
 
+        await StopAudioPumpOnlyLockedAsync().ConfigureAwait(false);
         StopAudioSourceLocked();
+
+        lock (_configLock)
+        {
+            _startedLiveAudioMode = null;
+            _startedDedicatedDeviceId = null;
+        }
+
+        await AwaitQuietlyAsync(_expirationTickerTask, 1000).ConfigureAwait(false);
+        await AwaitQuietlyAsync(_translationWorkerTask, 1000).ConfigureAwait(false);
+
+        _expirationTickerTask = null;
+        _translationWorkerTask = null;
+
+        runCts?.Dispose();
+    }
+
+    private async Task StopWorkerOnlyLockedAsync()
+    {
+        _preRenderCoordinator.NotifyWorkerStateChanged(false);
 
         ISpeechTranscriber? transcriber = _activeTranscriber;
         _activeTranscriber = null;
+        lock (_configLock)
+        {
+            _startedWorkerSettings = null;
+            _startedWorkerGlossary = null;
+        }
+
         if (transcriber is not null)
         {
             DetachTranscriberEvents(transcriber);
             await DisposeTranscriberQuietlyAsync(transcriber).ConfigureAwait(false);
         }
+    }
 
-        await AwaitQuietlyAsync(_audioPumpTask, 1000).ConfigureAwait(false);
-        await AwaitQuietlyAsync(_expirationTickerTask, 1000).ConfigureAwait(false);
-        await AwaitQuietlyAsync(_translationWorkerTask, 1000).ConfigureAwait(false);
-
-        _audioPumpTask = null;
-        _expirationTickerTask = null;
-        _translationWorkerTask = null;
-
-        runCts?.Dispose();
-
-        if (setDisabledStatus)
+    private void OnPreRenderPendingWorkDetected(object? sender, EventArgs e)
+    {
+        if (_disposed)
         {
-            _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Disabled, lastError: null);
+            return;
+        }
+
+        TryTriggerVideosOnlyOnDemandWorker();
+    }
+
+    private void OnPreRenderAllWorkCompleted(object? sender, EventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (EffectiveSettings.OperatingMode != CaptionOperatingMode.VideosOnly)
+        {
+            return;
+        }
+
+        if (Volatile.Read(ref _activeTranscriber) is not null)
+        {
+            ScheduleVideosOnlyWorkerIdleShutdown();
+        }
+    }
+
+    private bool CanAutoStartVideosOnlyWorker()
+    {
+        if (_disposed || EffectiveSettings.OperatingMode != CaptionOperatingMode.VideosOnly)
+        {
+            return false;
+        }
+
+        if (Volatile.Read(ref _videosOnlyExplicitlyStopped) != 0)
+        {
+            return false;
+        }
+
+        return _isRunning || _stabilizer.CurrentState.IsOnAir;
+    }
+
+    private void TryTriggerVideosOnlyOnDemandWorker()
+    {
+        if (!CanAutoStartVideosOnlyWorker())
+        {
+            return;
+        }
+
+        if (!_preRenderCoordinator.HasPendingTargetsWithoutTrack())
+        {
+            return;
+        }
+
+        CancelVideosOnlyIdleShutdownTimer();
+
+        if (IsWorkerRunning)
+        {
+            _preRenderCoordinator.NotifyWorkerStateChanged(true);
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _onDemandWorkerStartQueued, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(EnsureVideosOnlyOnDemandWorkerStartedAsync);
+    }
+
+    private async Task EnsureVideosOnlyOnDemandWorkerStartedAsync()
+    {
+        try
+        {
+            await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (!CanAutoStartVideosOnlyWorker() || !_preRenderCoordinator.HasPendingTargetsWithoutTrack())
+                {
+                    return;
+                }
+
+                CancelVideosOnlyIdleShutdownTimer();
+
+                if (_activeTranscriber is { Status: CaptionPipelineStatus.Running })
+                {
+                    _preRenderCoordinator.NotifyWorkerStateChanged(true);
+                    return;
+                }
+
+                CaptionsSettings effective;
+                IReadOnlyList<string>? glossary;
+                lock (_configLock)
+                {
+                    effective = _effectiveSettings.Clone();
+                    glossary = _effectiveGlossaryHints;
+                    _startedOperatingMode = CaptionOperatingMode.VideosOnly;
+                }
+
+                _isRunning = true;
+                await StartOnDemandWorkerForVideosOnlyLockedAsync(effective, glossary, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                _lifecycleGate.Release();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"VideosOnly on-demand worker trigger error: {ex.Message}");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _onDemandWorkerStartQueued, 0);
+        }
+    }
+
+    private async Task StartOnDemandWorkerForVideosOnlyLockedAsync(
+        CaptionsSettings effective,
+        IReadOnlyList<string>? glossary,
+        CancellationToken ct)
+    {
+        if (!_modelManager.IsModelInstalled(effective.SelectedModelId))
+        {
+            string missingMsg = $"Caption model '{effective.SelectedModelId}' is not installed.";
+            _logger.Warn("Captions", missingMsg);
+            _stabilizer.SetPipelineStatus(CaptionPipelineStatus.ModelMissing, missingMsg);
+            return;
+        }
+
+        _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Starting, lastError: null);
+
+        ISpeechTranscriber transcriber = _transcriberFactory();
+        try
+        {
+            AttachTranscriberEvents(transcriber);
+            _activeTranscriber = transcriber;
+            await transcriber.StartAsync(effective, glossary, ct).ConfigureAwait(false);
+
+            lock (_configLock)
+            {
+                _startedWorkerSettings = effective.Clone();
+                _startedWorkerGlossary = glossary;
+            }
+
+            _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running, lastError: null);
+            _preRenderCoordinator.NotifyWorkerStateChanged(true);
+            _logger.Info(
+                "Captions",
+                $"VideosOnly on-demand worker started (model={effective.SelectedModelId}, lang={effective.SourceLanguage}, translate={effective.TranslateToEnglish}, mode={effective.InferenceMode}).");
+        }
+        catch (Exception ex)
+        {
+            DetachTranscriberEvents(transcriber);
+            _activeTranscriber = null;
+            lock (_configLock)
+            {
+                _startedWorkerSettings = null;
+                _startedWorkerGlossary = null;
+            }
+
+            await DisposeTranscriberQuietlyAsync(transcriber).ConfigureAwait(false);
+            string err = $"Failed to start on-demand captions worker: {ex.Message}";
+            _logger.Error("Captions", err, ex);
+            _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Faulted, err);
+        }
+    }
+
+    private void ScheduleVideosOnlyWorkerIdleShutdown()
+    {
+        CancellationTokenSource idleCts;
+        CancellationToken ct;
+        lock (_idleTimerLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            CancelIdleTimerLocked();
+            idleCts = new CancellationTokenSource();
+            ct = idleCts.Token;
+            _workerIdleShutdownCts = idleCts;
+        }
+
+        _ = Task.Run(() => RunVideosOnlyWorkerIdleShutdownAsync(idleCts, ct));
+    }
+
+    private void CancelVideosOnlyIdleShutdownTimer()
+    {
+        lock (_idleTimerLock)
+        {
+            CancelIdleTimerLocked();
+        }
+    }
+
+    private void CancelIdleTimerLocked()
+    {
+        CancellationTokenSource? existing = _workerIdleShutdownCts;
+        _workerIdleShutdownCts = null;
+        if (existing is null)
+        {
+            return;
+        }
+
+        try
+        {
+            existing.Cancel();
+        }
+        catch
+        {
+            // Ignora
+        }
+    }
+
+    private async Task RunVideosOnlyWorkerIdleShutdownAsync(CancellationTokenSource idleCts, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(_videosOnlyWorkerIdleTimeout, _timeProvider, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested || _disposed)
+            {
+                return;
+            }
+
+            await _lifecycleGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                if (ct.IsCancellationRequested || _disposed)
+                {
+                    return;
+                }
+
+                if (EffectiveSettings.OperatingMode != CaptionOperatingMode.VideosOnly ||
+                    _preRenderCoordinator.HasPendingPreRenderWork())
+                {
+                    return;
+                }
+
+                if (_activeTranscriber is null)
+                {
+                    return;
+                }
+
+                _logger.Info(
+                    "Captions",
+                    $"VideosOnly idle grace period ({_videosOnlyWorkerIdleTimeout.TotalSeconds:0}s) elapsed — shutting down on-demand worker to free RAM/VRAM.");
+                await StopWorkerOnlyLockedAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                _lifecycleGate.Release();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Nuovo job arrivato o pipeline fermata
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"VideosOnly idle worker shutdown error: {ex.Message}");
+        }
+        finally
+        {
+            lock (_idleTimerLock)
+            {
+                if (ReferenceEquals(_workerIdleShutdownCts, idleCts))
+                {
+                    _workerIdleShutdownCts = null;
+                }
+            }
+
+            try
+            {
+                idleCts.Dispose();
+            }
+            catch
+            {
+                // Ignora
+            }
         }
     }
 
@@ -1438,6 +2132,9 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         _stabilizer.DisplayStateChanged -= OnStabilizerDisplayStateChanged;
         _stabilizer.BroadcastEventEmitted -= OnStabilizerBroadcastEventEmitted;
         _preRenderCoordinator.SourceStatusChanged -= OnPreRenderSourceStatusChanged;
+        _preRenderCoordinator.PendingWorkDetected -= OnPreRenderPendingWorkDetected;
+        _preRenderCoordinator.AllWorkCompleted -= OnPreRenderAllWorkCompleted;
+        CancelVideosOnlyIdleShutdownTimer();
 
         await _lifecycleGate.WaitAsync().ConfigureAwait(false);
         try

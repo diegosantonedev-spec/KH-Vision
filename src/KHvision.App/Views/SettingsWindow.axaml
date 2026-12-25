@@ -1008,8 +1008,30 @@
                          LetterSpacing="0.7"
                          Foreground="{StaticResource TextSecondaryBrush}" />
 
+              <!-- Modalità Operativa: Parlato Live + Video vs Solo Video (on-demand) -->
+              <Grid ColumnDefinitions="160,10,*">
+                <TextBlock Grid.Column="0"
+                           Text="{loc:T Settings_Captions_OperatingMode}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <ComboBox x:Name="CaptionOperatingModeCombo"
+                          Grid.Column="2"
+                          Classes="bc-combo"
+                          HorizontalAlignment="Stretch"
+                          SelectionChanged="OnCaptionOperatingModeChanged" />
+              </Grid>
+
+              <TextBlock x:Name="CaptionVideosOnlyNoteText"
+                         IsVisible="False"
+                         Text="{loc:T Settings_Captions_VideosOnlyNote}"
+                         FontSize="9.5"
+                         Foreground="{StaticResource WarningAmberBrush}"
+                         TextWrapping="Wrap" />
+
               <!-- Sorgente Audio: PGM Pre-BGM vs Ingresso Dedicato -->
-              <Grid ColumnDefinitions="*,8,*">
+              <Grid x:Name="CaptionAudioSourceModeRow" ColumnDefinitions="*,8,*">
                 <Button x:Name="CaptionAudioPreBgmBtn"
                         Grid.Column="0"
                         Classes="bc-seg"

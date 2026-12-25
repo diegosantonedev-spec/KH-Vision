@@ -31,6 +31,7 @@ public partial class SettingsWindow : Window
     private readonly List<AudioDeviceOption> _masterDeviceOptions = [];
     private readonly List<AudioDeviceOption> _cueDeviceOptions = [];
     private readonly List<AudioDeviceOption> _captionCaptureDeviceOptions = [];
+    private readonly List<CaptionOperatingModeOption> _captionOperatingModeOptions = [];
     private readonly List<CaptionLanguageOption> _captionLanguageOptions = [];
     private readonly List<CaptionInferenceModeOption> _captionInferenceModeOptions = [];
     private readonly List<CaptionPositionOption> _captionPositionOptions = [];
@@ -131,6 +132,7 @@ public partial class SettingsWindow : Window
         string? selectedStageMon = (StageMonitorCombo.SelectedItem as MonitorOption)?.DeviceName;
         string selectedCaptionLang = (CaptionSourceLanguageCombo.SelectedItem as CaptionLanguageOption)?.Code
             ?? CaptionLanguageHelper.AutoLanguage;
+        CaptionOperatingMode selectedCaptionOperatingMode = GetSelectedCaptionOperatingMode();
         CaptionInferenceMode selectedCaptionInferenceMode = (CaptionInferenceModeCombo.SelectedItem as CaptionInferenceModeOption)?.Mode
             ?? CaptionInferenceMode.AutoGpuFallbackCpu;
         CaptionPositionPreset selectedCaptionPos = (CaptionPositionPresetCombo.SelectedItem as CaptionPositionOption)?.Preset
@@ -143,6 +145,7 @@ public partial class SettingsWindow : Window
         {
             PopulateMonitorCombos(_viewModel, selectedLiveMon, selectedStageMon);
             PopulateAudioDeviceCombos(_viewModel, selectedMasterId, selectedCueId);
+            PopulateCaptionOperatingModeCombo(selectedCaptionOperatingMode);
             PopulateCaptionLanguageCombo(selectedCaptionLang);
             PopulateCaptionInferenceModeCombo(selectedCaptionInferenceMode);
             PopulateCaptionPositionCombo(selectedCaptionPos);
@@ -439,6 +442,7 @@ public partial class SettingsWindow : Window
         IncludeBetaUpdates: IncludeBetaUpdatesSwitch.IsChecked == true,
         UiLanguage: SupportedLanguages.Normalize((LanguageCombo.SelectedItem as LanguageOption)?.Code),
         CaptionModelId: _selectedCaptionModelId,
+        CaptionOperatingMode: GetSelectedCaptionOperatingMode(),
         CaptionAudioMode: _selectedCaptionAudioMode,
         CaptionDedicatedDeviceId: GetSelectedCaptionCaptureDeviceId(),
         CaptionSourceLanguage: (CaptionSourceLanguageCombo.SelectedItem as CaptionLanguageOption)?.Code ?? CaptionLanguageHelper.AutoLanguage,
@@ -1070,6 +1074,7 @@ public partial class SettingsWindow : Window
         }
 
         RefreshCaptionModelsState();
+        PopulateCaptionOperatingModeCombo(normalized.OperatingMode);
         UpdateCaptionAudioSourceStyles();
 
         // Placeholder iniziale dispositivo cattura (aggiornato subito in background su Opened)
@@ -1456,13 +1461,26 @@ public partial class SettingsWindow : Window
         EvaluateUnsavedChanges();
     }
 
+    private void OnCaptionOperatingModeChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        UpdateCaptionAudioSourceStyles();
+        EvaluateUnsavedChanges();
+    }
+
     private void UpdateCaptionAudioSourceStyles()
     {
+        bool isVideosOnly = GetSelectedCaptionOperatingMode() == CaptionOperatingMode.VideosOnly;
         bool isPreBgm = _selectedCaptionAudioMode == CaptionAudioSourceMode.ProgramPreBgm;
         CaptionAudioPreBgmBtn.Classes.Set("selected", isPreBgm);
         CaptionAudioDedicatedBtn.Classes.Set("selected", !isPreBgm);
+
+        CaptionVideosOnlyNoteText.IsVisible = isVideosOnly;
+        CaptionAudioSourceModeRow.IsEnabled = !isVideosOnly;
+        CaptionAudioSourceModeRow.Opacity = isVideosOnly ? 0.45 : 1.0;
+
         CaptionDedicatedDeviceRow.IsVisible = !isPreBgm;
-        CaptionDedicatedDeviceRow.IsEnabled = !isPreBgm;
+        CaptionDedicatedDeviceRow.IsEnabled = !isPreBgm && !isVideosOnly;
+        CaptionDedicatedDeviceRow.Opacity = isVideosOnly ? 0.45 : 1.0;
     }
 
     private void OnRefreshCaptionCaptureDevicesClick(object? sender, RoutedEventArgs e)
@@ -1611,6 +1629,27 @@ public partial class SettingsWindow : Window
             ?? _captionLanguageOptions[0];
     }
 
+    private void PopulateCaptionOperatingModeCombo(CaptionOperatingMode selectedMode)
+    {
+        var loc = LocalizationService.Instance;
+        _captionOperatingModeOptions.Clear();
+        _captionOperatingModeOptions.Add(new CaptionOperatingModeOption(
+            CaptionOperatingMode.LiveAndVideos,
+            loc.Get("Settings_Captions_Mode_LiveAndVideos")));
+        _captionOperatingModeOptions.Add(new CaptionOperatingModeOption(
+            CaptionOperatingMode.VideosOnly,
+            loc.Get("Settings_Captions_Mode_VideosOnly")));
+
+        CaptionOperatingModeCombo.ItemsSource = null;
+        CaptionOperatingModeCombo.ItemsSource = _captionOperatingModeOptions;
+        CaptionOperatingModeCombo.SelectedItem = _captionOperatingModeOptions.FirstOrDefault(o => o.Mode == selectedMode)
+            ?? _captionOperatingModeOptions[0];
+    }
+
+    private CaptionOperatingMode GetSelectedCaptionOperatingMode() =>
+        (CaptionOperatingModeCombo?.SelectedItem as CaptionOperatingModeOption)?.Mode
+        ?? CaptionOperatingMode.LiveAndVideos;
+
     private void PopulateCaptionInferenceModeCombo(CaptionInferenceMode selectedMode)
     {
         var loc = LocalizationService.Instance;
@@ -1730,6 +1769,7 @@ public partial class SettingsWindow : Window
         SelectedModelId = _selectedCaptionModelId,
         SourceLanguage = (CaptionSourceLanguageCombo.SelectedItem as CaptionLanguageOption)?.Code ?? CaptionLanguageHelper.AutoLanguage,
         TranslateToEnglish = CaptionTranslateToEnglishCheckBox.IsChecked == true,
+        OperatingMode = GetSelectedCaptionOperatingMode(),
         AudioSourceMode = _selectedCaptionAudioMode,
         DedicatedInputDeviceId = GetSelectedCaptionCaptureDeviceId(),
         InferenceMode = (CaptionInferenceModeCombo.SelectedItem as CaptionInferenceModeOption)?.Mode ?? CaptionInferenceMode.AutoGpuFallbackCpu,
@@ -1796,6 +1836,11 @@ public partial class SettingsWindow : Window
         public override string ToString() => Label;
     }
 
+    private sealed record CaptionOperatingModeOption(CaptionOperatingMode Mode, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
     private sealed record CaptionLanguageOption(string Code, string Label)
     {
         public override string ToString() => Label;
@@ -1837,6 +1882,7 @@ public partial class SettingsWindow : Window
         bool IncludeBetaUpdates,
         string UiLanguage,
         string CaptionModelId,
+        CaptionOperatingMode CaptionOperatingMode,
         CaptionAudioSourceMode CaptionAudioMode,
         string? CaptionDedicatedDeviceId,
         string CaptionSourceLanguage,

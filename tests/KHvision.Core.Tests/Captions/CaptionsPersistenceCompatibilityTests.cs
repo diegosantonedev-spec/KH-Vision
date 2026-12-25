@@ -37,6 +37,7 @@ public sealed class CaptionsPersistenceCompatibilityTests
         Assert.Equal(CaptionModelCatalog.DefaultModelId, loaded.Captions.SelectedModelId);
         Assert.Equal(CaptionLanguageHelper.AutoLanguage, loaded.Captions.SourceLanguage);
         Assert.False(loaded.Captions.TranslateToEnglish);
+        Assert.Equal(CaptionOperatingMode.LiveAndVideos, loaded.Captions.OperatingMode);
         Assert.Equal(CaptionAudioSourceMode.DedicatedInputDevice, loaded.Captions.AudioSourceMode);
         Assert.Null(loaded.Captions.DedicatedInputDeviceId);
         Assert.Equal(CaptionInferenceMode.AutoGpuFallbackCpu, loaded.Captions.InferenceMode);
@@ -349,5 +350,51 @@ public sealed class CaptionsPersistenceCompatibilityTests
         Assert.NotNull(loadedNum);
         loadedNum!.Normalize();
         Assert.Equal(CaptionInferenceMode.CpuOnly, loadedNum.Captions.InferenceMode);
+    }
+
+    [Fact]
+    public void OperatingMode_LegacyJsonDefaultsToLiveAndVideos_RoundTripsVideosOnly_AndNormalizesInvalid()
+    {
+        // 1. Legacy JSON without OperatingMode -> LiveAndVideos
+        const string legacyWithoutOperatingMode = """
+            {
+              "Captions": {
+                "SelectedModelId": "ggml-base-q5_1",
+                "SourceLanguage": "it",
+                "AudioSourceMode": "ProgramPreBgm"
+              }
+            }
+            """;
+
+        AppSettings? legacy = JsonSerializer.Deserialize<AppSettings>(
+            legacyWithoutOperatingMode,
+            AppSettings.JsonSerializerOptions);
+        Assert.NotNull(legacy);
+        legacy!.Normalize();
+        Assert.Equal(CaptionOperatingMode.LiveAndVideos, legacy.Captions.OperatingMode);
+
+        // 2. Round-trip VideosOnly + Clone isolation
+        AppSettings original = AppSettings.CreateDefault();
+        original.Captions.OperatingMode = CaptionOperatingMode.VideosOnly;
+        original.Normalize();
+
+        AppSettings cloned = original.Clone();
+        Assert.Equal(CaptionOperatingMode.VideosOnly, cloned.Captions.OperatingMode);
+
+        string json = JsonSerializer.Serialize(original, AppSettings.JsonSerializerOptions);
+        Assert.Contains("\"VideosOnly\"", json, StringComparison.Ordinal);
+
+        AppSettings? restored = JsonSerializer.Deserialize<AppSettings>(json, AppSettings.JsonSerializerOptions);
+        Assert.NotNull(restored);
+        restored!.Normalize();
+        Assert.Equal(CaptionOperatingMode.VideosOnly, restored.Captions.OperatingMode);
+
+        // 3. Invalid enum value -> safe fallback to LiveAndVideos
+        var invalid = new CaptionsSettings
+        {
+            OperatingMode = (CaptionOperatingMode)999
+        };
+        invalid.Normalize();
+        Assert.Equal(CaptionOperatingMode.LiveAndVideos, invalid.OperatingMode);
     }
 }

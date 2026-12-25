@@ -2540,7 +2540,7 @@
                               FontWeight="Bold"
                               Content="{Binding CaptionsStartStopButtonLabel}"
                               IsEnabled="{Binding CanToggleCaptionsEngine}"
-                              ToolTip.Tip="{loc:T Captions_Btn_StartStopTooltip}"
+                              ToolTip.Tip="{Binding CaptionsStartStopTooltip}"
                               Command="{Binding ToggleCaptionsEngineCommand}" />
 
                       <!-- Info profilo attivo (wrappabile) + chip telemetria anti-troncamento + stato video/pre-render -->
@@ -2557,6 +2557,7 @@
                                    ToolTip.Tip="{Binding CaptionsTelemetryTooltip}">
                           <Border Classes="bc-captions-chip"
                                   Classes.is-live="{Binding IsCaptionsTelemetryEngineActive}"
+                                  Classes.is-warning="{Binding IsCaptionsTelemetryModeWarning}"
                                   Classes.is-sync-srt="{Binding IsCaptionsTelemetrySyncSrt}"
                                   Classes.is-sync-prerendered="{Binding IsCaptionsTelemetrySyncPreRendered}">
                             <TextBlock Text="{Binding CaptionsTelemetryModeChip}"
@@ -2595,13 +2596,22 @@
                           <Border Classes="bc-captions-chip"
                                   Classes.is-sync-srt="{Binding IsCaptionsTelemetrySyncSrt}"
                                   Classes.is-sync-prerendered="{Binding IsCaptionsTelemetrySyncPreRendered}"
-                                  IsVisible="{Binding !IsCaptionsTelemetryLiveMode}">
+                                  IsVisible="{Binding HasCaptionsTelemetrySyncSource}">
                             <TextBlock Text="{Binding CaptionsTelemetrySyncSourceName}"
                                        FontFamily="{StaticResource MonoFont}"
                                        FontSize="8"
                                        FontWeight="SemiBold"
                                        MaxWidth="180"
                                        TextTrimming="CharacterEllipsis" />
+                          </Border>
+
+                          <Border Classes="bc-captions-chip"
+                                  Classes.is-warning="{Binding IsCaptionsTelemetryWorkerChipActive}"
+                                  IsVisible="{Binding HasCaptionsTelemetryWorkerChip}">
+                            <TextBlock Text="{Binding CaptionsTelemetryWorkerChip}"
+                                       FontFamily="{StaticResource MonoFont}"
+                                       FontSize="8"
+                                       FontWeight="SemiBold" />
                           </Border>
                         </WrapPanel>
 
@@ -2676,7 +2686,7 @@
                                 FontSize="8.5"
                                 Content="{Binding CaptionsDebugWavButtonLabel}"
                                 IsEnabled="{Binding CanCaptureCaptionsDebugWav}"
-                                ToolTip.Tip="{loc:T Captions_Btn_SaveDebugWavTooltip}"
+                                ToolTip.Tip="{Binding CaptionsDebugWavTooltip}"
                                 Command="{Binding CaptureCaptionsDebugWavCommand}" />
                       </WrapPanel>
                     </Grid>

@@ -1,6 +1,17 @@
 namespace KHvision.Core.Captions;
 
 /// <summary>
+/// Modalità operativa del modulo sottotitoli offline (Step 8C.5):
+/// - LiveAndVideos: trascrizione live continua (microfono / PGM pre-BGM) + sync/pre-render video.
+/// - VideosOnly: sottotitola solo i video (.srt / cache / pre-render on-demand con auto-spegnimento), zero cattura audio live.
+/// </summary>
+public enum CaptionOperatingMode
+{
+    LiveAndVideos = 0,
+    VideosOnly = 1
+}
+
+/// <summary>
 /// Sorgente audio alimentata al motore di trascrizione Offline Live Captions.
 /// </summary>
 public enum CaptionAudioSourceMode

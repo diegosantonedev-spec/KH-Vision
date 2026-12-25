@@ -649,6 +649,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private string _captionsTelemetrySyncSourceName = string.Empty;
 
     [ObservableProperty]
+    private bool _hasCaptionsTelemetrySyncSource;
+
+    [ObservableProperty]
+    private string _captionsTelemetryWorkerChip = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasCaptionsTelemetryWorkerChip;
+
+    [ObservableProperty]
+    private bool _isCaptionsTelemetryWorkerChipActive;
+
+    [ObservableProperty]
+    private bool _isCaptionsTelemetryModeWarning;
+
+    [ObservableProperty]
     private bool _isCaptionsTelemetryLiveMode = true;
 
     [ObservableProperty]
@@ -926,7 +941,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     public CaptionModelManager CaptionModelManager => _captionModelManager;
     public ICaptionPipeline CaptionPipeline => _captionPipeline;
     public bool IsCaptionPipelineRunning => _captionPipeline.IsRunning;
-    public string CaptionActiveRunningModelId => _captionPipeline.IsRunning
+    public bool IsCaptionsVideosOnlyMode => _captionPipeline.EffectiveSettings.OperatingMode == CaptionOperatingMode.VideosOnly;
+    public string CaptionActiveRunningModelId => _captionPipeline.IsWorkerRunning
         ? _captionPipeline.EffectiveSettings.SelectedModelId
         : string.Empty;
 
@@ -957,7 +973,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         CaptionPipelineStatus.ModelMissing => LocalizationService.Instance.Get("Captions_Status_ModelMissing"),
         CaptionPipelineStatus.Starting => LocalizationService.Instance.Get("Captions_Status_Starting"),
-        CaptionPipelineStatus.Running => LocalizationService.Instance.Get("Captions_Status_Live"),
+        CaptionPipelineStatus.Running => IsCaptionsVideosOnlyMode
+            ? LocalizationService.Instance.Get("Captions_Status_VideosOnlyArmed")
+            : LocalizationService.Instance.Get("Captions_Status_Live"),
         CaptionPipelineStatus.Paused => LocalizationService.Instance.Get("Captions_Status_Paused"),
         CaptionPipelineStatus.Restarting => LocalizationService.Instance.Get("Captions_Status_Restarting"),
         CaptionPipelineStatus.PanicMuted => LocalizationService.Instance.Get("Captions_Status_PanicMuted"),
@@ -973,13 +991,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
     public bool IsCaptionsModelMissing =>
         CaptionsStatus == CaptionPipelineStatus.ModelMissing ||
-        (!IsCaptionsEngineActive && !_captionModelManager.IsModelInstalled(_appSettings.Captions.SelectedModelId));
+        (!IsCaptionsVideosOnlyMode && !IsCaptionsEngineActive && !_captionModelManager.IsModelInstalled(_appSettings.Captions.SelectedModelId));
 
     public string CaptionsStartStopButtonLabel => IsCaptionsBusy
         ? LocalizationService.Instance.Get("Captions_Btn_Working")
-        : (IsCaptionsEngineActive
-            ? LocalizationService.Instance.Get("Captions_Btn_Stop")
-            : LocalizationService.Instance.Get("Captions_Btn_Start"));
+        : IsCaptionsVideosOnlyMode
+            ? (IsCaptionsEngineActive
+                ? LocalizationService.Instance.Get("Captions_Btn_StopVideoCc")
+                : LocalizationService.Instance.Get("Captions_Btn_EnableVideoCc"))
+            : (IsCaptionsEngineActive
+                ? LocalizationService.Instance.Get("Captions_Btn_Stop")
+                : LocalizationService.Instance.Get("Captions_Btn_Start"));
+
+    public string CaptionsStartStopTooltip => IsCaptionsVideosOnlyMode
+        ? LocalizationService.Instance.Get("Captions_Btn_StartStopTooltipVideosOnly")
+        : LocalizationService.Instance.Get("Captions_Btn_StartStopTooltip");
 
     // SAFE LOCK: START/STOP motore, WAV diagnostico e modifica glossario/impostazioni sono bloccati; ON AIR e PANIC CLEAR restano sempre operativi
     public bool CanToggleCaptionsEngine => !IsSafeLocked && !IsCaptionsBusy;
@@ -988,7 +1014,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         !IsSafeLocked &&
         !IsCaptionsBusy &&
         !IsCaptionsDebugWavRecording &&
+        !IsCaptionsVideosOnlyMode &&
         CaptionsStatus == CaptionPipelineStatus.Running;
+
+    public string CaptionsDebugWavTooltip => IsCaptionsVideosOnlyMode
+        ? LocalizationService.Instance.Get("Captions_Btn_SaveDebugWavTooltipVideosOnly")
+        : LocalizationService.Instance.Get("Captions_Btn_SaveDebugWavTooltip");
 
     public string CaptionsDebugWavButtonLabel => IsCaptionsDebugWavRecording
         ? LocalizationService.Instance.Get("Captions_Btn_SaveDebugWavRecording")
@@ -1035,10 +1066,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
 
             if (CaptionsStatus == CaptionPipelineStatus.Running)
             {
-                return LocalizationService.Instance.Get("Captions_Preview_Listening");
+                return IsCaptionsVideosOnlyMode
+                    ? LocalizationService.Instance.Get("Captions_Preview_VideosOnlyArmed")
+                    : LocalizationService.Instance.Get("Captions_Preview_Listening");
             }
 
-            return LocalizationService.Instance.Get("Captions_Preview_EngineOff");
+            return IsCaptionsVideosOnlyMode
+                ? LocalizationService.Instance.Get("Captions_Preview_VideosOnlyOff")
+                : LocalizationService.Instance.Get("Captions_Preview_EngineOff");
         }
     }
 
@@ -1051,9 +1086,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         {
             CaptionsSettings cfg = _captionPipeline.EffectiveSettings;
             CaptionModelDescriptor model = CaptionModelCatalog.ResolveOrDefault(cfg.SelectedModelId);
-            string audioLabel = cfg.AudioSourceMode == CaptionAudioSourceMode.ProgramPreBgm
-                ? LocalizationService.Instance.Get("Captions_AudioShort_PreBgm")
-                : LocalizationService.Instance.Get("Captions_AudioShort_Dedicated");
+            string audioLabel = cfg.OperatingMode == CaptionOperatingMode.VideosOnly
+                ? LocalizationService.Instance.Get("Captions_AudioShort_VideosOnly")
+                : (cfg.AudioSourceMode == CaptionAudioSourceMode.ProgramPreBgm
+                    ? LocalizationService.Instance.Get("Captions_AudioShort_PreBgm")
+                    : LocalizationService.Instance.Get("Captions_AudioShort_Dedicated"));
             string langLabel = string.Equals(cfg.SourceLanguage, CaptionLanguageHelper.AutoLanguage, StringComparison.OrdinalIgnoreCase)
                 ? "AUTO"
                 : cfg.SourceLanguage.ToUpperInvariant();
@@ -2567,26 +2604,35 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         NotifyCaptionsComputedProperties();
         try
         {
+            bool isVideosOnly = _appSettings.Captions.OperatingMode == CaptionOperatingMode.VideosOnly;
             if (IsCaptionsEngineActive)
             {
                 await _captionPipeline.StopAsync();
-                SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_Stopped"));
+                SetStatus(LocalizationService.Instance.Get(isVideosOnly
+                    ? "Captions_StatusMsg_VideosOnlyStopped"
+                    : "Captions_StatusMsg_Stopped"));
             }
             else
             {
-                if (!_captionModelManager.IsModelInstalled(_appSettings.Captions.SelectedModelId))
+                if (!isVideosOnly && !_captionModelManager.IsModelInstalled(_appSettings.Captions.SelectedModelId))
                 {
                     await _captionPipeline.StartAsync(_appSettings.Captions, _projectCaptionsOverrides);
                     SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_ModelMissing"), isWarning: true);
                     return;
                 }
 
-                SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_Starting"));
+                if (!isVideosOnly)
+                {
+                    SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_Starting"));
+                }
+
                 await _captionPipeline.StartAsync(_appSettings.Captions, _projectCaptionsOverrides);
 
                 if (_captionPipeline.CurrentState.Status == CaptionPipelineStatus.Running)
                 {
-                    SetStatus(LocalizationService.Instance.Get("Captions_StatusMsg_Started"));
+                    SetStatus(LocalizationService.Instance.Get(isVideosOnly
+                        ? "Captions_StatusMsg_VideosOnlyArmed"
+                        : "Captions_StatusMsg_Started"));
                 }
                 else if (!string.IsNullOrWhiteSpace(_captionPipeline.CurrentState.LastError))
                 {
@@ -2654,6 +2700,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         CaptionRuntimeTelemetry telemetry = _captionPipeline.CurrentTelemetry;
         VideoCaptionStatusSnapshot? activeJob = _captionPipeline.ActivePreRenderJob;
+        bool isVideosOnly = telemetry.OperatingMode == CaptionOperatingMode.VideosOnly;
+        string backendStr = string.IsNullOrWhiteSpace(telemetry.ActiveBackend)
+            ? "CPU"
+            : telemetry.ActiveBackend.Trim().ToUpperInvariant();
 
         string line;
         string tooltip;
@@ -2664,7 +2714,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             LocalizationService.Instance.Get("Captions_Telemetry_VadIdle"));
         string infChip = LocalizationService.Instance.Format("Captions_Telemetry_ChipInfFormat", "--");
         string syncSourceName = string.Empty;
-        bool isLiveMode = true;
+        bool hasSyncSource = false;
+        string workerChip = string.Empty;
+        bool hasWorkerChip = false;
+        bool workerChipActive = false;
+        bool modeWarning = false;
+        bool isLiveMode = !isVideosOnly;
         bool isEngineActive = false;
         bool inputWarning = false;
         bool vadSpeech = false;
@@ -2678,22 +2733,86 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
             syncSourceName = string.IsNullOrWhiteSpace(telemetry.ActiveSyncSourceName)
                 ? (ProgramSource?.Name ?? string.Empty)
                 : telemetry.ActiveSyncSourceName;
+            hasSyncSource = !string.IsNullOrWhiteSpace(syncSourceName);
             line = LocalizationService.Instance.Format("Captions_Telemetry_SyncSrtFormat", syncSourceName);
             tooltip = LocalizationService.Instance.Format("Captions_Telemetry_SyncSrtTooltip", syncSourceName);
             modeChip = LocalizationService.Instance.Get("Captions_Telemetry_ModeSyncSrt");
             isLiveMode = false;
             isSyncSrt = true;
+
+            if (isVideosOnly)
+            {
+                hasWorkerChip = true;
+                if (activeJob is { State: VideoCaptionPreRenderState.PreRendering } && telemetry.IsWorkerRunning)
+                {
+                    workerChip = LocalizationService.Instance.Format("Captions_Telemetry_WorkerPreRenderFormat", backendStr);
+                    workerChipActive = true;
+                }
+                else if (telemetry.IsWorkerRunning)
+                {
+                    workerChip = backendStr;
+                    workerChipActive = true;
+                }
+                else
+                {
+                    workerChip = LocalizationService.Instance.Get("Captions_Telemetry_WorkerOff");
+                }
+            }
         }
         else if (telemetry.PlaybackMode == CaptionPlaybackMode.SyncPreRendered)
         {
             syncSourceName = string.IsNullOrWhiteSpace(telemetry.ActiveSyncSourceName)
                 ? (ProgramSource?.Name ?? string.Empty)
                 : telemetry.ActiveSyncSourceName;
+            hasSyncSource = !string.IsNullOrWhiteSpace(syncSourceName);
             line = LocalizationService.Instance.Format("Captions_Telemetry_SyncPreRenderedFormat", syncSourceName);
             tooltip = LocalizationService.Instance.Format("Captions_Telemetry_SyncPreRenderedTooltip", syncSourceName);
             modeChip = LocalizationService.Instance.Get("Captions_Telemetry_ModeSyncPreRendered");
             isLiveMode = false;
             isSyncPre = true;
+
+            if (isVideosOnly)
+            {
+                hasWorkerChip = true;
+                if (activeJob is { State: VideoCaptionPreRenderState.PreRendering } && telemetry.IsWorkerRunning)
+                {
+                    workerChip = LocalizationService.Instance.Format("Captions_Telemetry_WorkerPreRenderFormat", backendStr);
+                    workerChipActive = true;
+                }
+                else if (telemetry.IsWorkerRunning)
+                {
+                    workerChip = backendStr;
+                    workerChipActive = true;
+                }
+                else
+                {
+                    workerChip = LocalizationService.Instance.Get("Captions_Telemetry_WorkerOff");
+                }
+            }
+        }
+        else if (isVideosOnly)
+        {
+            isLiveMode = false;
+            if (activeJob is { State: VideoCaptionPreRenderState.PreRendering })
+            {
+                modeChip = LocalizationService.Instance.Format("Captions_Telemetry_VideosOnlyPreRenderingFormat", backendStr);
+                line = modeChip;
+                tooltip = LocalizationService.Instance.Format("Captions_Telemetry_VideosOnlyPreRenderingTooltip", backendStr);
+                modeWarning = true;
+            }
+            else if (telemetry.IsWorkerRunning)
+            {
+                modeChip = LocalizationService.Instance.Format("Captions_Telemetry_VideosOnlyStandbyFormat", backendStr);
+                line = modeChip;
+                tooltip = LocalizationService.Instance.Format("Captions_Telemetry_VideosOnlyPreRenderingTooltip", backendStr);
+                isEngineActive = true;
+            }
+            else
+            {
+                modeChip = LocalizationService.Instance.Get("Captions_Telemetry_VideosOnlyEngineOff");
+                line = modeChip;
+                tooltip = LocalizationService.Instance.Get("Captions_Telemetry_VideosOnlyEngineOffTooltip");
+            }
         }
         else if (!_captionPipeline.IsRunning || CaptionsStatus != CaptionPipelineStatus.Running)
         {
@@ -2703,9 +2822,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         }
         else
         {
-            string backendStr = string.IsNullOrWhiteSpace(telemetry.ActiveBackend)
-                ? "CPU"
-                : telemetry.ActiveBackend.Trim().ToUpperInvariant();
             string inputDbStr = Math.Round(telemetry.InputLevelDb).ToString("0", CultureInfo.InvariantCulture);
             string vadStr = telemetry.IsSpeechActive
                 ? LocalizationService.Instance.Get("Captions_Telemetry_VadSpeech")
@@ -2747,6 +2863,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         if (!string.Equals(CaptionsTelemetryVadChip, vadChip, StringComparison.Ordinal)) CaptionsTelemetryVadChip = vadChip;
         if (!string.Equals(CaptionsTelemetryInfChip, infChip, StringComparison.Ordinal)) CaptionsTelemetryInfChip = infChip;
         if (!string.Equals(CaptionsTelemetrySyncSourceName, syncSourceName, StringComparison.Ordinal)) CaptionsTelemetrySyncSourceName = syncSourceName;
+        if (HasCaptionsTelemetrySyncSource != hasSyncSource) HasCaptionsTelemetrySyncSource = hasSyncSource;
+        if (!string.Equals(CaptionsTelemetryWorkerChip, workerChip, StringComparison.Ordinal)) CaptionsTelemetryWorkerChip = workerChip;
+        if (HasCaptionsTelemetryWorkerChip != hasWorkerChip) HasCaptionsTelemetryWorkerChip = hasWorkerChip;
+        if (IsCaptionsTelemetryWorkerChipActive != workerChipActive) IsCaptionsTelemetryWorkerChipActive = workerChipActive;
+        if (IsCaptionsTelemetryModeWarning != modeWarning) IsCaptionsTelemetryModeWarning = modeWarning;
         if (IsCaptionsTelemetryLiveMode != isLiveMode) IsCaptionsTelemetryLiveMode = isLiveMode;
         if (IsCaptionsTelemetryEngineActive != isEngineActive) IsCaptionsTelemetryEngineActive = isEngineActive;
         if (IsCaptionsTelemetryInputWarning != inputWarning) IsCaptionsTelemetryInputWarning = inputWarning;
@@ -3087,6 +3208,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     {
         bool next = !IsCaptionsOnAir;
         _captionPipeline.SetOnAir(next);
+        if (next && IsCaptionsVideosOnlyMode)
+        {
+            PushActiveVideoCaptionTargets(force: true);
+        }
+
+        NotifyCaptionsComputedProperties();
         SetStatus(next
             ? LocalizationService.Instance.Get("Captions_StatusMsg_OnAir")
             : LocalizationService.Instance.Get("Captions_StatusMsg_OffAir"));
@@ -3160,6 +3287,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
     private void NotifyCaptionsComputedProperties()
     {
         OnPropertyChanged(nameof(IsCaptionPipelineRunning));
+        OnPropertyChanged(nameof(IsCaptionsVideosOnlyMode));
         OnPropertyChanged(nameof(CaptionActiveRunningModelId));
         OnPropertyChanged(nameof(CaptionsStatus));
         OnPropertyChanged(nameof(IsCaptionsOnAir));
@@ -3176,9 +3304,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
         OnPropertyChanged(nameof(HasCaptionsDetectedLanguage));
         OnPropertyChanged(nameof(IsCaptionsModelMissing));
         OnPropertyChanged(nameof(CaptionsStartStopButtonLabel));
+        OnPropertyChanged(nameof(CaptionsStartStopTooltip));
         OnPropertyChanged(nameof(CanToggleCaptionsEngine));
         OnPropertyChanged(nameof(CanCaptureCaptionsDebugWav));
         OnPropertyChanged(nameof(CaptionsDebugWavButtonLabel));
+        OnPropertyChanged(nameof(CaptionsDebugWavTooltip));
         UpdateCaptionsTelemetryTick();
         OnPropertyChanged(nameof(CaptionsOnAirButtonLabel));
         OnPropertyChanged(nameof(CaptionsPanicButtonLabel));
@@ -3308,7 +3438,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICueBridgeHo
                 await _captionPipeline.StartAsync(settingsSnapshot, overridesSnapshot).ConfigureAwait(false);
                 if (!_disposed)
                 {
-                    Dispatcher.UIThread.Post(() => PushActiveVideoCaptionTargets(force: true), DispatcherPriority.Background);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        PushActiveVideoCaptionTargets(force: true);
+                        NotifyCaptionsComputedProperties();
+                    }, DispatcherPriority.Background);
                 }
             }
             catch (Exception ex)

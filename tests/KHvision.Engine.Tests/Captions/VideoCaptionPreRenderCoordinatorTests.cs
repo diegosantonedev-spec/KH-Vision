@@ -417,6 +417,108 @@ public sealed class VideoCaptionPreRenderCoordinatorTests : IDisposable
         Assert.Null(coordinator.TryGetTrack("v-bad"));
     }
 
+    [Fact]
+    public async Task MidFlightWorkerRestart_IoExceptionDoesNotMarkFailed_AndResumesCleanlyToReady()
+    {
+        string videoPath = CreateDummyVideoFile("restart_midflight.mp4");
+        var diskCache = new CaptionTrackDiskCache(_cacheDir);
+        var firstWindowEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstWindowWithIoError = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int callNum = 0;
+
+        var extractor = new FakeAudioWindowExtractor(windowCount: 2);
+        var transcriber = new FakeTimedTranscriber(customHandler: async (offset, ct) =>
+        {
+            int n = Interlocked.Increment(ref callNum);
+            if (n == 1)
+            {
+                firstWindowEntered.TrySetResult();
+                await releaseFirstWindowWithIoError.Task.ConfigureAwait(false);
+                // Simula la disconnessione pipe durante restart InferenceMode/CpuThreads
+                throw new IOException("CaptionsWorker session stopped.");
+            }
+
+            ct.ThrowIfCancellationRequested();
+            return [new TimedCaptionEntry(offset + TimeSpan.FromSeconds(1), offset + TimeSpan.FromSeconds(3), "Ripreso")];
+        });
+
+        var settings = CreateDefaultSettings();
+
+        await using var coordinator = new VideoCaptionPreRenderCoordinator(
+            diskCache,
+            extractor,
+            getActiveTranscriber: () => transcriber,
+            getEffectiveSettings: () => settings);
+
+        coordinator.NotifyWorkerStateChanged(true);
+        coordinator.UpdateActiveTargets(
+            pgm: null,
+            pvw: new VideoCaptionTarget("v-mid", videoPath, "MidFlight", VideoCaptionTargetRole.Pvw),
+            standby: null);
+
+        await firstWindowEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        // Simula stop del worker durante restart per cambio InferenceMode/CpuThreads
+        coordinator.NotifyWorkerStateChanged(false);
+        releaseFirstWindowWithIoError.TrySetResult();
+
+        // Attendi che il job interrotto chiuda pulitamente senza diventare Failed
+        await WaitUntilAsync(() =>
+            coordinator.ActiveJobSnapshot is null &&
+            coordinator.GetSourceStatus("v-mid").State == VideoCaptionPreRenderState.None);
+
+        Assert.NotEqual(VideoCaptionPreRenderState.Failed, coordinator.GetSourceStatus("v-mid").State);
+
+        // Il worker riparte: il coordinatore deve riprendere pulitamente dal target attivo fino a Ready
+        coordinator.NotifyWorkerStateChanged(true);
+
+        await WaitUntilAsync(() =>
+            coordinator.GetSourceStatus("v-mid").State == VideoCaptionPreRenderState.Ready);
+
+        Assert.NotNull(coordinator.TryGetTrack("v-mid"));
+        Assert.Equal("Ripreso", coordinator.TryGetTrack("v-mid")!.GetActiveEntryAt(TimeSpan.FromSeconds(2))?.Text);
+    }
+
+    [Fact]
+    public void DiskCacheFingerprint_IgnoresAudioSourceInferenceThreadsAndOperatingMode()
+    {
+        string videoPath = CreateDummyVideoFile("fingerprint_invariance.mp4");
+
+        var baseSettings = new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            SourceLanguage = "it",
+            TranslateToEnglish = false,
+            OperatingMode = CaptionOperatingMode.LiveAndVideos,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm,
+            DedicatedInputDeviceId = null,
+            InferenceMode = CaptionInferenceMode.AutoGpuFallbackCpu,
+            CpuThreads = 0
+        };
+
+        var runtimeChanged = baseSettings.Clone();
+        runtimeChanged.OperatingMode = CaptionOperatingMode.VideosOnly;
+        runtimeChanged.AudioSourceMode = CaptionAudioSourceMode.DedicatedInputDevice;
+        runtimeChanged.DedicatedInputDeviceId = "wasapi-usb-mic-123";
+        runtimeChanged.InferenceMode = CaptionInferenceMode.CpuOnly;
+        runtimeChanged.CpuThreads = 6;
+
+        Assert.True(CaptionTrackDiskCache.TryComputeFingerprint(videoPath, baseSettings, out string fpBase));
+        Assert.True(CaptionTrackDiskCache.TryComputeFingerprint(videoPath, runtimeChanged, out string fpRuntime));
+        Assert.Equal(fpBase, fpRuntime);
+
+        // Cambiare lingua, modello o translate DEVE invece cambiare fingerprint
+        var langChanged = baseSettings.Clone();
+        langChanged.SourceLanguage = "en";
+        Assert.True(CaptionTrackDiskCache.TryComputeFingerprint(videoPath, langChanged, out string fpLang));
+        Assert.NotEqual(fpBase, fpLang);
+
+        var modelChanged = baseSettings.Clone();
+        modelChanged.SelectedModelId = CaptionModelCatalog.SmallQ51Id;
+        Assert.True(CaptionTrackDiskCache.TryComputeFingerprint(videoPath, modelChanged, out string fpModel));
+        Assert.NotEqual(fpBase, fpModel);
+    }
+
     private string CreateDummyVideoFile(string fileName)
     {
         string path = Path.Combine(_mediaDir, fileName);

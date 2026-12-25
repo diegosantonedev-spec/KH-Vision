@@ -1110,4 +1110,25 @@ Salva l'editor o importa da KH Timer.</value></data>
   <data name="Cue_Opt_CaptionsOnAir" xml:space="preserve"><value>Sottotitoli ON AIR</value></data>
   <data name="Cue_Opt_CaptionsOffAir" xml:space="preserve"><value>Sottotitoli OFF AIR</value></data>
   <data name="Cue_Opt_CaptionsPanicClear" xml:space="preserve"><value>Panic Clear (Silenzia)</value></data>
+  <data name="Settings_Captions_OperatingMode" xml:space="preserve"><value>MODALITÀ</value></data>
+  <data name="Settings_Captions_Mode_LiveAndVideos" xml:space="preserve"><value>Parlato Live + Video</value></data>
+  <data name="Settings_Captions_Mode_VideosOnly" xml:space="preserve"><value>Solo Video (nessun parlato live / motore on-demand)</value></data>
+  <data name="Settings_Captions_VideosOnlyNote" xml:space="preserve"><value>La cattura audio live è disabilitata; il motore di trascrizione si avvia solo on-demand per pre-renderizzare i video senza .srt o cache.</value></data>
+  <data name="Captions_Status_VideosOnlyArmed" xml:space="preserve"><value>SOLO VIDEO</value></data>
+  <data name="Captions_Btn_EnableVideoCc" xml:space="preserve"><value>ATTIVA CC VIDEO</value></data>
+  <data name="Captions_Btn_StopVideoCc" xml:space="preserve"><value>FERMA CC VIDEO</value></data>
+  <data name="Captions_Btn_StartStopTooltipVideosOnly" xml:space="preserve"><value>Attiva o ferma i sottotitoli Solo Video (il motore resta spento finché un video non richiede pre-render; bloccato in SAFE LOCK)</value></data>
+  <data name="Captions_Btn_SaveDebugWavTooltipVideosOnly" xml:space="preserve"><value>Disabilitato in modalità Solo Video — nessuna cattura audio live attiva</value></data>
+  <data name="Captions_StatusMsg_VideosOnlyArmed" xml:space="preserve"><value>Sottotitoli Solo Video attivati (motore on-demand)</value></data>
+  <data name="Captions_StatusMsg_VideosOnlyStopped" xml:space="preserve"><value>Sottotitoli Solo Video fermati</value></data>
+  <data name="Captions_AudioShort_VideosOnly" xml:space="preserve"><value>Solo Video</value></data>
+  <data name="Captions_Preview_VideosOnlyArmed" xml:space="preserve"><value>Modalità Solo Video attiva — riproduci un video per mostrare i sottotitoli sincronizzati</value></data>
+  <data name="Captions_Preview_VideosOnlyOff" xml:space="preserve"><value>Modalità Solo Video — clicca CAPTIONS ON AIR o ATTIVA CC VIDEO per attivare</value></data>
+  <data name="Captions_Telemetry_VideosOnlyEngineOff" xml:space="preserve"><value>SOLO VIDEO · MOTORE SPENTO</value></data>
+  <data name="Captions_Telemetry_VideosOnlyPreRenderingFormat" xml:space="preserve"><value>SOLO VIDEO · PRE-RENDER ({0})</value></data>
+  <data name="Captions_Telemetry_VideosOnlyStandbyFormat" xml:space="preserve"><value>SOLO VIDEO · STANDBY ({0})</value></data>
+  <data name="Captions_Telemetry_WorkerOff" xml:space="preserve"><value>MOTORE SPENTO</value></data>
+  <data name="Captions_Telemetry_WorkerPreRenderFormat" xml:space="preserve"><value>PRE-RENDER · {0}</value></data>
+  <data name="Captions_Telemetry_VideosOnlyEngineOffTooltip" xml:space="preserve"><value>Modalità Solo Video — cattura audio live spenta e motore di trascrizione fermo (0% CPU/GPU)</value></data>
+  <data name="Captions_Telemetry_VideosOnlyPreRenderingTooltip" xml:space="preserve"><value>Modalità Solo Video — motore on-demand attivo su {0} per pre-render video (si spegne automaticamente dopo 15s di inattività)</value></data>
 </root>

@@ -66,6 +66,45 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
     public VideoCaptionStatusSnapshot? ActiveJobSnapshot => _activeJobSnapshot;
 
     public event EventHandler<VideoCaptionStatusSnapshot>? SourceStatusChanged;
+    public event EventHandler? PendingWorkDetected;
+    public event EventHandler? AllWorkCompleted;
+
+    /// <summary>
+    /// Restituisce true se almeno uno dei target attivi (PGM/PVW/STANDBY) richiede un pre-render look-ahead
+    /// (privo di sidecar .srt e di cache disco valida, con traccia audio e non fallito).
+    /// </summary>
+    public bool HasPendingTargetsWithoutTrack()
+    {
+        CaptionsSettings settings = GetNormalizedSettings();
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+
+            return SelectHighestPriorityPendingTargetLocked(settings) is not null;
+        }
+    }
+
+    /// <summary>
+    /// Restituisce true se c'è un job di pre-render attualmente in esecuzione o almeno un target attivo in attesa.
+    /// </summary>
+    public bool HasPendingPreRenderWork()
+    {
+        CaptionsSettings settings = GetNormalizedSettings();
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+
+            return _schedulerRunning ||
+                   _activeJobCts is not null ||
+                   SelectHighestPriorityPendingTargetLocked(settings) is not null;
+        }
+    }
 
     /// <summary>
     /// Lettura O(1) lock-free della traccia temporizzata in RAM per la sorgente video indicata.
@@ -227,6 +266,7 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
         }
 
         // 3. Aggiorna target attivi, gestisce preemption/cancellazione immediata e risveglia lo scheduler (concorrenza = 1)
+        bool notifyPendingWork = false;
         lock (_stateLock)
         {
             if (_disposed)
@@ -235,11 +275,15 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
             }
 
             _activeTargets = normalizedTargets;
-            ctsToCancel = EvaluateJobPreemptionAndScheduleLocked(settings);
+            ctsToCancel = EvaluateJobPreemptionAndScheduleLocked(settings, out notifyPendingWork);
         }
 
         CancelQuietly(ctsToCancel);
         EmitStatusEvents(statusEventsToEmit);
+        if (notifyPendingWork)
+        {
+            EmitPendingWorkDetected();
+        }
     }
 
     /// <summary>
@@ -256,6 +300,7 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
 
         CaptionsSettings settings = GetNormalizedSettings();
         CancellationTokenSource? ctsToCancel = null;
+        bool notifyAllWorkCompleted = false;
 
         lock (_stateLock)
         {
@@ -272,11 +317,19 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
             }
             else
             {
-                ctsToCancel = EvaluateJobPreemptionAndScheduleLocked(settings);
+                ctsToCancel = EvaluateJobPreemptionAndScheduleLocked(settings, out _);
+                if (!_schedulerRunning && SelectHighestPriorityPendingTargetLocked(settings) is null)
+                {
+                    notifyAllWorkCompleted = true;
+                }
             }
         }
 
         CancelQuietly(ctsToCancel);
+        if (notifyAllWorkCompleted)
+        {
+            EmitAllWorkCompleted();
+        }
     }
 
     /// <summary>
@@ -342,16 +395,21 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
             ResolveTargetWithoutCpu(targetsCopy[i], settings, statusEventsToEmit);
         }
 
+        bool notifyPendingWork = false;
         lock (_stateLock)
         {
             if (!_disposed)
             {
-                ctsToCancel = EvaluateJobPreemptionAndScheduleLocked(settings);
+                ctsToCancel = EvaluateJobPreemptionAndScheduleLocked(settings, out notifyPendingWork);
             }
         }
 
         CancelQuietly(ctsToCancel);
         EmitStatusEvents(statusEventsToEmit);
+        if (notifyPendingWork)
+        {
+            EmitPendingWorkDetected();
+        }
     }
 
     private void ResolveTargetWithoutCpu(
@@ -488,8 +546,11 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
         }
     }
 
-    private CancellationTokenSource? EvaluateJobPreemptionAndScheduleLocked(CaptionsSettings settings)
+    private CancellationTokenSource? EvaluateJobPreemptionAndScheduleLocked(
+        CaptionsSettings settings,
+        out bool pendingWorkWhileWorkerStopped)
     {
+        pendingWorkWhileWorkerStopped = false;
         if (_disposed)
         {
             return _activeJobCts;
@@ -501,9 +562,10 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
         {
             if (desired is not null)
             {
+                pendingWorkWhileWorkerStopped = true;
                 _logger.Info(
                     "CaptionsPreRender",
-                    $"SkippedWorkerNotRunning for '{desired.DisplayName}' ({desired.Role}) — start Captions engine to pre-render.");
+                    $"SkippedWorkerNotRunning for '{desired.DisplayName}' ({desired.Role}) — waiting for engine.");
             }
 
             return _activeJobCts;
@@ -585,6 +647,7 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
 
     private async Task RunSchedulerLoopAsync()
     {
+        bool emitAllWorkCompletedOnExit = false;
         await _jobExecutionLock.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -620,6 +683,7 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
                         _activeJobRole = null;
                         _activeJobSnapshot = null;
                         _schedulerRunning = false;
+                        emitAllWorkCompletedOnExit = true;
                         return;
                     }
 
@@ -667,6 +731,7 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
                         SelectHighestPriorityPendingTargetLocked(nextSettings) is null)
                     {
                         _schedulerRunning = false;
+                        emitAllWorkCompletedOnExit = true;
                         return;
                     }
                 }
@@ -680,6 +745,11 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
             }
 
             _jobExecutionLock.Release();
+
+            if (emitAllWorkCompletedOnExit && !_disposed)
+            {
+                EmitAllWorkCompleted();
+            }
         }
     }
 
@@ -916,6 +986,23 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
                 _activeJobSnapshot = null;
             }
         }
+        catch (Exception ex) when (ct.IsCancellationRequested || !IsWorkerRunningSnapshot())
+        {
+            // Interruzione dovuta ad arresto/riavvio del worker durante chiamata pipe (es. IOException):
+            // NON marcare Failed e NON aggiungere a _failedKeys, così alla ripartenza del worker riprende pulitamente.
+            RemoveTrackIfSame(target.SourceId, track);
+            _logger.Info("CaptionsPreRender", $"Pre-render interrupted by worker stop/restart for '{target.DisplayName}' ({ex.GetType().Name}).");
+
+            if (_statuses.TryGetValue(target.SourceId, out VideoCaptionStatusSnapshot? curr) &&
+                curr.State == VideoCaptionPreRenderState.PreRendering)
+            {
+                PublishJobStatus(VideoCaptionStatusSnapshot.CreateEmpty(target.SourceId), isActiveJob: false);
+            }
+            else
+            {
+                _activeJobSnapshot = null;
+            }
+        }
         catch (Exception ex)
         {
             // Errore non fatale: MAI salvare tracce parziali su disco, registra Failed per evitare retry loop
@@ -981,6 +1068,38 @@ public sealed class VideoCaptionPreRenderCoordinator : IAsyncDisposable, IDispos
         catch (Exception ex)
         {
             _logger.Warn("Captions", $"Error in SourceStatusChanged listener: {ex.Message}");
+        }
+    }
+
+    private void EmitPendingWorkDetected()
+    {
+        try
+        {
+            PendingWorkDetected?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"Error in PendingWorkDetected listener: {ex.Message}");
+        }
+    }
+
+    private void EmitAllWorkCompleted()
+    {
+        try
+        {
+            AllWorkCompleted?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn("Captions", $"Error in AllWorkCompleted listener: {ex.Message}");
+        }
+    }
+
+    private bool IsWorkerRunningSnapshot()
+    {
+        lock (_stateLock)
+        {
+            return _isWorkerRunning;
         }
     }
 

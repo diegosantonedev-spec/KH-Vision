@@ -1110,4 +1110,25 @@ Save the editor or import from KH Timer.</value></data>
   <data name="Cue_Opt_CaptionsOnAir" xml:space="preserve"><value>Captions ON AIR</value></data>
   <data name="Cue_Opt_CaptionsOffAir" xml:space="preserve"><value>Captions OFF AIR</value></data>
   <data name="Cue_Opt_CaptionsPanicClear" xml:space="preserve"><value>Panic Clear (Mute)</value></data>
+  <data name="Settings_Captions_OperatingMode" xml:space="preserve"><value>MODE</value></data>
+  <data name="Settings_Captions_Mode_LiveAndVideos" xml:space="preserve"><value>Live Speech + Videos</value></data>
+  <data name="Settings_Captions_Mode_VideosOnly" xml:space="preserve"><value>Videos Only (no live mic/engine)</value></data>
+  <data name="Settings_Captions_VideosOnlyNote" xml:space="preserve"><value>Live audio capture is disabled; the transcription engine starts only on-demand to pre-render videos without .srt or cache.</value></data>
+  <data name="Captions_Status_VideosOnlyArmed" xml:space="preserve"><value>VIDEOS ONLY</value></data>
+  <data name="Captions_Btn_EnableVideoCc" xml:space="preserve"><value>ENABLE VIDEO CC</value></data>
+  <data name="Captions_Btn_StopVideoCc" xml:space="preserve"><value>STOP VIDEO CC</value></data>
+  <data name="Captions_Btn_StartStopTooltipVideosOnly" xml:space="preserve"><value>Arm or stop Videos Only captions (engine stays off until a video needs pre-render; locked in SAFE LOCK)</value></data>
+  <data name="Captions_Btn_SaveDebugWavTooltipVideosOnly" xml:space="preserve"><value>Disabled in Videos Only mode — no live audio capture is active</value></data>
+  <data name="Captions_StatusMsg_VideosOnlyArmed" xml:space="preserve"><value>Videos Only captions enabled (on-demand engine)</value></data>
+  <data name="Captions_StatusMsg_VideosOnlyStopped" xml:space="preserve"><value>Videos Only captions stopped</value></data>
+  <data name="Captions_AudioShort_VideosOnly" xml:space="preserve"><value>Videos Only</value></data>
+  <data name="Captions_Preview_VideosOnlyArmed" xml:space="preserve"><value>Videos Only mode active — play a video to display synchronized captions</value></data>
+  <data name="Captions_Preview_VideosOnlyOff" xml:space="preserve"><value>Videos Only mode — click CAPTIONS ON AIR or ENABLE VIDEO CC to activate</value></data>
+  <data name="Captions_Telemetry_VideosOnlyEngineOff" xml:space="preserve"><value>VIDEOS ONLY · ENGINE OFF</value></data>
+  <data name="Captions_Telemetry_VideosOnlyPreRenderingFormat" xml:space="preserve"><value>VIDEOS ONLY · PRE-RENDERING ({0})</value></data>
+  <data name="Captions_Telemetry_VideosOnlyStandbyFormat" xml:space="preserve"><value>VIDEOS ONLY · STANDBY ({0})</value></data>
+  <data name="Captions_Telemetry_WorkerOff" xml:space="preserve"><value>WORKER OFF</value></data>
+  <data name="Captions_Telemetry_WorkerPreRenderFormat" xml:space="preserve"><value>PRE-RENDER · {0}</value></data>
+  <data name="Captions_Telemetry_VideosOnlyEngineOffTooltip" xml:space="preserve"><value>Videos Only mode — live audio capture is off and the transcription worker is stopped (0% CPU/GPU)</value></data>
+  <data name="Captions_Telemetry_VideosOnlyPreRenderingTooltip" xml:space="preserve"><value>Videos Only mode — on-demand worker active on {0} for video pre-render (auto-stops after 15s idle)</value></data>
 </root>

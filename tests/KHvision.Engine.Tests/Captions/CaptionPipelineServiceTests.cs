@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using KHvision.Core.Captions;
 using KHvision.Core.Cues;
 using KHvision.Engine.Captions;
@@ -708,6 +709,354 @@ public sealed class CaptionPipelineServiceTests : IDisposable
         Assert.Equal(CaptionPlaybackMode.Live, pipeline.CurrentTelemetry.PlaybackMode);
     }
 
+    [Fact]
+    public async Task SettingsChange_AudioSourceInferenceThreads_PreservesReadyTracksOnAirAndZeroMsSync_WhileLangModelInvalidates()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        CreateInstalledModel(CaptionModelCatalog.SmallQ51);
+        string mediaDir = Path.Combine(_tempDir, "media-preserve");
+        string cacheDir = Path.Combine(_tempDir, "cache-preserve");
+        Directory.CreateDirectory(mediaDir);
+        Directory.CreateDirectory(cacheDir);
+
+        string videoPath = Path.Combine(mediaDir, "lesson.mp4");
+        File.WriteAllBytes(videoPath, new byte[2048]);
+
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var diskCache = new CaptionTrackDiskCache(cacheDir);
+        var clock = new FakeTimeProvider();
+        var fakeTap = new FakeAudioTapSource();
+        int dedicatedCaptureCreated = 0;
+        int workerStartCalls = 0;
+        int timedTranscribeCalls = 0;
+
+        var extractor = new SimpleFakeAudioWindowExtractor(windowCount: 1);
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () => new FakeTimedCapableTranscriber(
+                onStart: () => Interlocked.Increment(ref workerStartCalls),
+                onTimedTranscribe: (offset, settings) =>
+                {
+                    Interlocked.Increment(ref timedTranscribeCalls);
+                    return
+                    [
+                        new TimedCaptionEntry(
+                            TimeSpan.FromSeconds(1),
+                            TimeSpan.FromSeconds(5),
+                            $"Caption {settings.SourceLanguage} {settings.SelectedModelId}")
+                    ];
+                }),
+            programAudioTapSource: fakeTap,
+            dedicatedCaptureFactory: (devId, rb) =>
+            {
+                Interlocked.Increment(ref dedicatedCaptureCreated);
+                return new FakeDedicatedCapture();
+            },
+            timeProvider: clock,
+            diskCache: diskCache,
+            audioWindowExtractor: extractor);
+
+        var settings = new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            SourceLanguage = "it",
+            TranslateToEnglish = false,
+            OperatingMode = CaptionOperatingMode.LiveAndVideos,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm,
+            InferenceMode = CaptionInferenceMode.AutoGpuFallbackCpu,
+            CpuThreads = 0
+        };
+
+        await pipeline.StartAsync(settings);
+        pipeline.SetOnAir(true);
+        Assert.Equal(1, workerStartCalls);
+        Assert.NotNull(fakeTap.AttachedBuffer);
+
+        // Pre-render completo di lesson.mp4 in PGM
+        pipeline.UpdateVideoCaptionTargets(
+            pgm: new VideoCaptionTarget("vid-lesson", videoPath, "Lesson.mp4", VideoCaptionTargetRole.Pgm),
+            pvw: null,
+            standby: null);
+
+        await WaitUntilAsync(() => pipeline.GetVideoCaptionStatus("vid-lesson").State == VideoCaptionPreRenderState.Ready);
+        Assert.Equal(1, timedTranscribeCalls);
+
+        // Attiva sync 0 ms in PGM
+        pipeline.SyncProgramVideoPosition("vid-lesson", TimeSpan.FromSeconds(2), isPlaying: true);
+        Assert.Equal(CaptionPlaybackMode.SyncPreRendered, pipeline.CurrentTelemetry.PlaybackMode);
+        Assert.Equal("Caption it ggml-base-q5_1", pipeline.CurrentState.Line1);
+        Assert.True(pipeline.CurrentState.IsOnAir);
+
+        // 1. Cambia AudioSourceMode + DedicatedInputDeviceId -> ricollega SOLO sorgente audio, NON riavvia worker, NON perde traccia/badge/IsOnAir
+        CaptionsSettings audioChanged = settings.Clone();
+        audioChanged.AudioSourceMode = CaptionAudioSourceMode.DedicatedInputDevice;
+        audioChanged.DedicatedInputDeviceId = "usb-mic-1";
+        pipeline.UpdateLiveConfiguration(audioChanged, null, out bool restartAfterAudio);
+        Assert.True(restartAfterAudio);
+        await pipeline.StartAsync(audioChanged);
+
+        Assert.Equal(1, workerStartCalls); // Hot-rebind audio: zero restart del worker Whisper!
+        Assert.Equal(1, dedicatedCaptureCreated);
+        Assert.Null(fakeTap.AttachedBuffer); // PGM Pre-BGM staccato
+        Assert.Equal(VideoCaptionPreRenderState.Ready, pipeline.GetVideoCaptionStatus("vid-lesson").State);
+        Assert.Equal(1, timedTranscribeCalls); // Nessuna ri-trascrizione!
+        Assert.True(pipeline.CurrentState.IsOnAir);
+        Assert.Equal("Caption it ggml-base-q5_1", pipeline.CurrentState.Line1);
+
+        // 2. Cambia InferenceMode + CpuThreads -> riavvia il worker MA preserva traccia Ready, badge, sync 0 ms e IsOnAir
+        CaptionsSettings engineChanged = audioChanged.Clone();
+        engineChanged.InferenceMode = CaptionInferenceMode.CpuOnly;
+        engineChanged.CpuThreads = 4;
+        pipeline.UpdateLiveConfiguration(engineChanged, null, out bool restartAfterEngine);
+        Assert.True(restartAfterEngine);
+        await pipeline.StartAsync(engineChanged);
+
+        Assert.Equal(2, workerStartCalls);
+        Assert.Equal(VideoCaptionPreRenderState.Ready, pipeline.GetVideoCaptionStatus("vid-lesson").State);
+        Assert.Equal(1, timedTranscribeCalls); // Ancora 1: traccia preservata in RAM!
+        Assert.True(pipeline.CurrentState.IsOnAir);
+        pipeline.SyncProgramVideoPosition("vid-lesson", TimeSpan.FromSeconds(3), isPlaying: true);
+        Assert.Equal(CaptionPlaybackMode.SyncPreRendered, pipeline.CurrentTelemetry.PlaybackMode);
+        Assert.Equal("Caption it ggml-base-q5_1", pipeline.CurrentState.Line1);
+
+        // 3. Cambia SourceLanguage -> DEVE invalidare la traccia e riprepararla per la nuova lingua
+        CaptionsSettings langChanged = engineChanged.Clone();
+        langChanged.SourceLanguage = "en";
+        pipeline.UpdateLiveConfiguration(langChanged, null, out bool restartAfterLang);
+        Assert.True(restartAfterLang);
+        await pipeline.StartAsync(langChanged);
+
+        await WaitUntilAsync(() =>
+            pipeline.GetVideoCaptionStatus("vid-lesson").State == VideoCaptionPreRenderState.Ready &&
+            Volatile.Read(ref timedTranscribeCalls) >= 2);
+
+        pipeline.SyncProgramVideoPosition("vid-lesson", TimeSpan.FromSeconds(2), isPlaying: true);
+        Assert.Equal("Caption en ggml-base-q5_1", pipeline.CurrentState.Line1);
+        Assert.True(pipeline.CurrentState.IsOnAir);
+
+        // 4. Cambia SelectedModelId -> DEVE invalidare la traccia e riprepararla per il nuovo modello
+        CaptionsSettings modelChanged = langChanged.Clone();
+        modelChanged.SelectedModelId = CaptionModelCatalog.SmallQ51Id;
+        pipeline.UpdateLiveConfiguration(modelChanged, null, out bool restartAfterModel);
+        Assert.True(restartAfterModel);
+        await pipeline.StartAsync(modelChanged);
+
+        await WaitUntilAsync(() =>
+            pipeline.GetVideoCaptionStatus("vid-lesson").State == VideoCaptionPreRenderState.Ready &&
+            Volatile.Read(ref timedTranscribeCalls) >= 3);
+
+        pipeline.SyncProgramVideoPosition("vid-lesson", TimeSpan.FromSeconds(2), isPlaying: true);
+        Assert.Equal("Caption en ggml-small-q5_1", pipeline.CurrentState.Line1);
+    }
+
+    [Fact]
+    public async Task VideosOnlyMode_NeverAttachesLiveAudioOrStartsIdleWorker_AndSyncsSrtAndDiskCacheAtZeroMs()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        string mediaDir = Path.Combine(_tempDir, "media-videos-only-idle");
+        string cacheDir = Path.Combine(_tempDir, "cache-videos-only-idle");
+        Directory.CreateDirectory(mediaDir);
+        Directory.CreateDirectory(cacheDir);
+
+        string srtVideo = Path.Combine(mediaDir, "with_srt.mp4");
+        File.WriteAllBytes(srtVideo, new byte[1024]);
+        File.WriteAllText(
+            Path.Combine(mediaDir, "with_srt.srt"),
+            "1\n00:00:00,500 --> 00:00:04,000\nSottotitolo da SRT in VideosOnly.\n");
+
+        string cachedVideo = Path.Combine(mediaDir, "with_cache.mp4");
+        File.WriteAllBytes(cachedVideo, new byte[1024]);
+
+        var diskCache = new CaptionTrackDiskCache(cacheDir);
+        var settings = new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            SourceLanguage = "it",
+            OperatingMode = CaptionOperatingMode.VideosOnly,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm
+        };
+        diskCache.SaveTrackAtomic(
+            cachedVideo,
+            settings,
+            [new TimedCaptionEntry(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4), "Sottotitolo da cache in VideosOnly.")]);
+
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var clock = new FakeTimeProvider();
+        var fakeTap = new FakeAudioTapSource();
+        int dedicatedCaptureCreated = 0;
+        int workerStartCalls = 0;
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () => new FakeTimedCapableTranscriber(
+                onStart: () => Interlocked.Increment(ref workerStartCalls)),
+            programAudioTapSource: fakeTap,
+            dedicatedCaptureFactory: (_, _) =>
+            {
+                Interlocked.Increment(ref dedicatedCaptureCreated);
+                return new FakeDedicatedCapture();
+            },
+            timeProvider: clock,
+            diskCache: diskCache,
+            audioWindowExtractor: new SimpleFakeAudioWindowExtractor(windowCount: 1));
+
+        // Arma VideosOnly + ON AIR
+        await pipeline.StartAsync(settings);
+        pipeline.SetOnAir(true);
+
+        Assert.True(pipeline.IsRunning);
+        Assert.False(pipeline.IsWorkerRunning);
+        Assert.Equal(0, workerStartCalls);
+        Assert.Null(fakeTap.AttachedBuffer);
+        Assert.Equal(0, dedicatedCaptureCreated);
+        Assert.Equal(CaptionOperatingMode.VideosOnly, pipeline.CurrentTelemetry.OperatingMode);
+        Assert.False(pipeline.CurrentTelemetry.IsWorkerRunning);
+
+        // Cambiare AudioSourceMode / DedicatedInputDeviceId in VideosOnly NON deve richiedere restart né avviare il worker
+        CaptionsSettings audioSwitch = settings.Clone();
+        audioSwitch.AudioSourceMode = CaptionAudioSourceMode.DedicatedInputDevice;
+        audioSwitch.DedicatedInputDeviceId = "mic-unused";
+        pipeline.UpdateLiveConfiguration(audioSwitch, null, out bool restartRequired);
+        Assert.False(restartRequired);
+        Assert.Equal(0, workerStartCalls);
+        Assert.Equal(0, dedicatedCaptureCreated);
+
+        // Carica video con sidecar .srt in PGM e video con cache disco in PVW -> entrambi sync 0 ms a StartCalls == 0
+        pipeline.UpdateVideoCaptionTargets(
+            pgm: new VideoCaptionTarget("v-srt", srtVideo, "WithSrt.mp4", VideoCaptionTargetRole.Pgm),
+            pvw: new VideoCaptionTarget("v-cache", cachedVideo, "WithCache.mp4", VideoCaptionTargetRole.Pvw),
+            standby: null);
+
+        pipeline.SyncProgramVideoPosition("v-srt", TimeSpan.FromSeconds(2), isPlaying: true);
+        Assert.Equal(CaptionPlaybackMode.SyncSidecarSrt, pipeline.CurrentTelemetry.PlaybackMode);
+        Assert.Equal("Sottotitolo da SRT in VideosOnly.", pipeline.CurrentState.Line1);
+        Assert.Equal(0, workerStartCalls);
+        Assert.False(pipeline.IsWorkerRunning);
+
+        // Porta il video cached in PGM -> sync 0 ms con worker ancora spento
+        pipeline.UpdateVideoCaptionTargets(
+            pgm: new VideoCaptionTarget("v-cache", cachedVideo, "WithCache.mp4", VideoCaptionTargetRole.Pgm),
+            pvw: null,
+            standby: null);
+        pipeline.SyncProgramVideoPosition("v-cache", TimeSpan.FromSeconds(2), isPlaying: true);
+        Assert.Equal(CaptionPlaybackMode.SyncPreRendered, pipeline.CurrentTelemetry.PlaybackMode);
+        Assert.Equal("Sottotitolo da cache in VideosOnly.", pipeline.CurrentState.Line1);
+        Assert.Equal(0, workerStartCalls);
+        Assert.False(pipeline.IsWorkerRunning);
+
+        // Switch su sorgente non video (camera/mic/immagine) -> testo azzerato, zero worker avviato
+        pipeline.SyncProgramVideoPosition(null, TimeSpan.Zero, isPlaying: false);
+        Assert.False(pipeline.CurrentState.HasVisibleText);
+        Assert.Equal(0, workerStartCalls);
+        Assert.Null(fakeTap.AttachedBuffer);
+    }
+
+    [Fact]
+    public async Task VideosOnlyMode_OnDemandWorkerStartsForUncachedVideo_AutoShutsDownAfterIdleGrace_AndKeepsZeroMsSync()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        string mediaDir = Path.Combine(_tempDir, "media-videos-only-ondemand");
+        string cacheDir = Path.Combine(_tempDir, "cache-videos-only-ondemand");
+        Directory.CreateDirectory(mediaDir);
+        Directory.CreateDirectory(cacheDir);
+
+        string uncachedVideo1 = Path.Combine(mediaDir, "ondemand_1.mp4");
+        string uncachedVideo2 = Path.Combine(mediaDir, "ondemand_2.mp4");
+        File.WriteAllBytes(uncachedVideo1, new byte[2048]);
+        File.WriteAllBytes(uncachedVideo2, new byte[2048]);
+
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var diskCache = new CaptionTrackDiskCache(cacheDir);
+        var clock = new FakeTimeProvider();
+        var fakeTap = new FakeAudioTapSource();
+        int startCalls = 0;
+        int stopCalls = 0;
+
+        var settings = new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            SourceLanguage = "it",
+            OperatingMode = CaptionOperatingMode.VideosOnly,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm
+        };
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () => new FakeTimedCapableTranscriber(
+                onStart: () => Interlocked.Increment(ref startCalls),
+                onStop: () => Interlocked.Increment(ref stopCalls),
+                onTimedTranscribe: (_, _) =>
+                [
+                    new TimedCaptionEntry(
+                        TimeSpan.FromSeconds(1),
+                        TimeSpan.FromSeconds(5),
+                        "Generato on-demand in VideosOnly.")
+                ]),
+            programAudioTapSource: fakeTap,
+            timeProvider: clock,
+            diskCache: diskCache,
+            audioWindowExtractor: new SimpleFakeAudioWindowExtractor(windowCount: 1),
+            videosOnlyWorkerIdleTimeout: TimeSpan.FromSeconds(15));
+
+        pipeline.UpdateLiveConfiguration(settings, null, out _);
+
+        // Premere CAPTIONS ON AIR in VideosOnly arma automaticamente la modalità senza avviare il worker
+        pipeline.SetOnAir(true);
+        Assert.True(pipeline.IsRunning);
+        Assert.Equal(0, startCalls);
+        Assert.False(pipeline.IsWorkerRunning);
+        Assert.Null(fakeTap.AttachedBuffer);
+
+        // 1. Video senza .srt e senza cache entra in PVW -> avvia worker on-demand, pre-renderizza e salva su cache disco
+        pipeline.UpdateVideoCaptionTargets(
+            pgm: null,
+            pvw: new VideoCaptionTarget("v-od-1", uncachedVideo1, "OnDemand1.mp4", VideoCaptionTargetRole.Pvw),
+            standby: null);
+
+        await WaitUntilAsync(() => pipeline.GetVideoCaptionStatus("v-od-1").State == VideoCaptionPreRenderState.Ready);
+        Assert.Equal(1, Volatile.Read(ref startCalls));
+        Assert.True(pipeline.IsWorkerRunning);
+        Assert.NotNull(diskCache.TryLoadCachedTrack(uncachedVideo1, settings));
+        Assert.Null(fakeTap.AttachedBuffer);
+
+        // 2. Avanza FakeTimeProvider di 10s (< 15s grace period) -> worker ancora acceso
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await Task.Delay(30);
+        Assert.Equal(0, Volatile.Read(ref stopCalls));
+        Assert.True(pipeline.IsWorkerRunning);
+
+        // 3. Avanza FakeTimeProvider oltre i 15s totali -> auto-spegnimento pulito del worker!
+        clock.Advance(TimeSpan.FromSeconds(6));
+        await WaitUntilAsync(() => Volatile.Read(ref stopCalls) == 1 && !pipeline.IsWorkerRunning);
+        Assert.Equal(1, Volatile.Read(ref stopCalls));
+        Assert.False(pipeline.IsWorkerRunning);
+        Assert.True(pipeline.IsRunning); // Modalità VideosOnly resta armata
+        Assert.False(pipeline.CurrentTelemetry.IsWorkerRunning);
+
+        // 4. Video pronto entra in PGM -> sincronizzazione 0 ms perfettamente attiva con worker spento!
+        pipeline.UpdateVideoCaptionTargets(
+            pgm: new VideoCaptionTarget("v-od-1", uncachedVideo1, "OnDemand1.mp4", VideoCaptionTargetRole.Pgm),
+            pvw: null,
+            standby: null);
+        pipeline.SyncProgramVideoPosition("v-od-1", TimeSpan.FromSeconds(2.5), isPlaying: true);
+        Assert.Equal(CaptionPlaybackMode.SyncPreRendered, pipeline.CurrentTelemetry.PlaybackMode);
+        Assert.Equal("Generato on-demand in VideosOnly.", pipeline.CurrentState.Line1);
+        Assert.Equal(1, Volatile.Read(ref startCalls)); // Worker NON riavviato!
+        Assert.False(pipeline.IsWorkerRunning);
+
+        // 5. STOP esplicito: un nuovo video senza cache in PVW NON deve riavviare il worker
+        await pipeline.StopAsync();
+        Assert.False(pipeline.IsRunning);
+        pipeline.UpdateVideoCaptionTargets(
+            pgm: null,
+            pvw: new VideoCaptionTarget("v-od-2", uncachedVideo2, "OnDemand2.mp4", VideoCaptionTargetRole.Pvw),
+            standby: null);
+        await Task.Delay(50);
+        Assert.Equal(1, Volatile.Read(ref startCalls));
+        Assert.False(pipeline.IsWorkerRunning);
+    }
+
     private static void FeedStereoSpeechAndSilence(SpscAudioRingBuffer buffer, int speechMs, int silenceMs)
     {
         int speechFrames = 48000 * speechMs / 1000;
@@ -908,5 +1257,113 @@ public sealed class CaptionPipelineServiceTests : IDisposable
             CallCount++;
             throw new InvalidOperationException("Simulated sink failure.");
         }
+    }
+
+    private sealed class FakeDedicatedCapture : ICaptionAudioCapture
+    {
+        public bool IsCapturing { get; private set; }
+        public int SourceSampleRate => 48000;
+        public int SourceChannels => 1;
+        public string? ActiveDeviceId => "fake-mic";
+        public event Action<string>? DeviceFaulted;
+
+        public bool Start()
+        {
+            IsCapturing = true;
+            _ = DeviceFaulted;
+            return true;
+        }
+
+        public void Stop() => IsCapturing = false;
+        public void Dispose() => IsCapturing = false;
+    }
+
+    private sealed class SimpleFakeAudioWindowExtractor : IVideoAudioWindowExtractor
+    {
+        private readonly int _windowCount;
+        public SimpleFakeAudioWindowExtractor(int windowCount) => _windowCount = windowCount;
+
+        public async IAsyncEnumerable<AudioWindowChunk> ExtractWindowsAsync(
+            string mediaFilePath,
+            [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            TimeSpan totalDuration = TimeSpan.FromSeconds(_windowCount * 10);
+            for (int i = 0; i < _windowCount; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                await Task.Yield();
+                yield return new AudioWindowChunk(
+                    Offset: TimeSpan.FromSeconds(i * 10),
+                    TotalDuration: totalDuration,
+                    Samples16kMono: new float[FfmpegAudioWindowExtractor.TargetSampleRate * 10]);
+            }
+        }
+    }
+
+    private sealed class FakeTimedCapableTranscriber : ISegmentedSpeechTranscriber, ITimedWindowSpeechTranscriber
+    {
+        private readonly Action? _onStart;
+        private readonly Action? _onStop;
+        private readonly Func<TimeSpan, CaptionsSettings, IReadOnlyList<TimedCaptionEntry>>? _onTimedTranscribe;
+        private CaptionsSettings _activeSettings = new();
+        private int _stoppedOnce;
+
+        public FakeTimedCapableTranscriber(
+            Action? onStart = null,
+            Action? onStop = null,
+            Func<TimeSpan, CaptionsSettings, IReadOnlyList<TimedCaptionEntry>>? onTimedTranscribe = null)
+        {
+            _onStart = onStart;
+            _onStop = onStop;
+            _onTimedTranscribe = onTimedTranscribe;
+        }
+
+        public CaptionPipelineStatus Status { get; private set; } = CaptionPipelineStatus.Disabled;
+        public string ActiveBackend => "Vulkan";
+        public int LastInferenceMs => 120;
+        public long DroppedWorkerChunks => 0;
+
+        public event EventHandler<CaptionSegment>? SegmentReceived;
+        public event EventHandler<CaptionPipelineStatus>? StatusChanged;
+
+        public Task StartAsync(CaptionsSettings settings, IReadOnlyList<string>? glossaryHints, CancellationToken ct = default)
+        {
+            _activeSettings = settings.Clone().Normalize();
+            Interlocked.Exchange(ref _stoppedOnce, 0);
+            _onStart?.Invoke();
+            Status = CaptionPipelineStatus.Running;
+            StatusChanged?.Invoke(this, Status);
+            _ = SegmentReceived;
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken ct = default)
+        {
+            Status = CaptionPipelineStatus.Disabled;
+            if (Interlocked.Exchange(ref _stoppedOnce, 1) == 0)
+            {
+                _onStop?.Invoke();
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public ValueTask PushAudio16kMonoAsync(ReadOnlyMemory<float> samples, CancellationToken ct = default) => ValueTask.CompletedTask;
+
+        public ValueTask PushAudioChunkAsync(ReadOnlyMemory<float> samples16kMono, bool isFinal, int sequenceId, CancellationToken ct = default)
+            => ValueTask.CompletedTask;
+
+        public Task<IReadOnlyList<TimedCaptionEntry>> TranscribeTimedWindowAsync(
+            ReadOnlyMemory<float> samples16kMono,
+            TimeSpan windowOffset,
+            CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            IReadOnlyList<TimedCaptionEntry> result = _onTimedTranscribe?.Invoke(windowOffset, _activeSettings)
+                ?? [new TimedCaptionEntry(windowOffset + TimeSpan.FromSeconds(1), windowOffset + TimeSpan.FromSeconds(4), "OK")];
+            return Task.FromResult(result);
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
