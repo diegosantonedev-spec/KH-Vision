@@ -18,6 +18,9 @@ namespace KHvision.Engine.Captions;
 public sealed class CaptionPipelineService : ICaptionPipeline
 {
     public const int SlowInferencePartialSuppressionThresholdMs = 1200;
+    public const int PartialSuppressionSuspendThresholdMs = 1300;
+    public const int PartialSuppressionResumeThresholdMs = 1050;
+    public const int InferenceMovingAverageWindowSize = 4;
 
     private static readonly TimeSpan[] DefaultRestartBackoffDelays =
     [
@@ -43,6 +46,10 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     private readonly string _debugWavOutputPath;
 
     private readonly CaptionStabilizer _stabilizer;
+    private readonly PartialThrottlingHysteresis _partialThrottling = new(
+        PartialSuppressionSuspendThresholdMs,
+        PartialSuppressionResumeThresholdMs,
+        InferenceMovingAverageWindowSize);
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly object _configLock = new();
     private readonly ConcurrentDictionary<long, ICaptionBroadcastSink> _broadcastSinks = new();
@@ -68,6 +75,7 @@ public sealed class CaptionPipelineService : ICaptionPipeline
 
     private long _currentInputLevelDbBits = BitConverter.DoubleToInt64Bits(CaptionRuntimeTelemetry.SilenceFloorDb);
     private int _isSpeechActive;
+    private int _hasSegmentDrivenInferenceSamples;
     private int _restartInProgress;
     private int _consecutiveRestartAttempts;
     private DateTimeOffset? _lastHealthyStartUtc;
@@ -149,6 +157,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     }
 
     public bool IsRunning => _isRunning;
+    public bool IsPartialThrottlingActive => _partialThrottling.IsSuppressed;
+    public double AverageInferenceMs => _partialThrottling.MovingAverageMs;
     public int ConsecutiveRestartAttempts => Volatile.Read(ref _consecutiveRestartAttempts);
     public long DroppedAudioSamples => Volatile.Read(ref _ringBuffer)?.DroppedSamples ?? 0;
 
@@ -250,6 +260,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
             }
 
             _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Starting, lastError: null);
+            _partialThrottling.Reset();
+            Volatile.Write(ref _hasSegmentDrivenInferenceSamples, 0);
             Volatile.Write(ref _consecutiveRestartAttempts, 0);
             Interlocked.Exchange(ref _restartInProgress, 0);
 
@@ -600,9 +612,11 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                             }
                         }
 
-                        // 3. Throttling adattivo parziali + VAD con isteresi & overlap 300ms
+                        // 3. Throttling adattivo parziali con isteresi (media mobile: sospende > 1300 ms, riattiva < 1050 ms)
                         int lastInfMs = (Volatile.Read(ref _activeTranscriber) as ISegmentedSpeechTranscriber)?.LastInferenceMs ?? 0;
-                        bool suppressInterims = lastInfMs > SlowInferencePartialSuppressionThresholdMs;
+                        bool suppressInterims = Volatile.Read(ref _hasSegmentDrivenInferenceSamples) != 0
+                            ? _partialThrottling.IsSuppressed
+                            : _partialThrottling.EvaluateFallbackWithoutSegments(lastInfMs);
                         vad.SuppressInterims = suppressInterims;
 
                         emittedChunks.Clear();
@@ -711,6 +725,12 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         if (_disposed || !_isRunning || !ReferenceEquals(sender, Volatile.Read(ref _activeTranscriber)))
         {
             return;
+        }
+
+        if (sender is ISegmentedSpeechTranscriber segmented && segmented.LastInferenceMs > 0)
+        {
+            Volatile.Write(ref _hasSegmentDrivenInferenceSamples, 1);
+            _partialThrottling.RecordInferenceMs(segmented.LastInferenceMs);
         }
 
         bool useExternalTranslator = _offlineTranslator is { IsAvailable: true } &&
@@ -916,6 +936,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                         _activeTranscriber = nextTranscriber;
                         await nextTranscriber.StartAsync(effective, glossary, runCt).ConfigureAwait(false);
 
+                        _partialThrottling.Reset();
+                        Volatile.Write(ref _hasSegmentDrivenInferenceSamples, 0);
                         _lastHealthyStartUtc = _timeProvider.GetUtcNow();
                         _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running, lastError: null);
                         _logger.Info("Captions", $"Caption worker recovered successfully on attempt {attempt}.");
@@ -984,6 +1006,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
                 AttachTranscriberEvents(nextTranscriber);
                 _activeTranscriber = nextTranscriber;
                 await nextTranscriber.StartAsync(effective, glossary, runCt).ConfigureAwait(false);
+                _partialThrottling.Reset();
+                Volatile.Write(ref _hasSegmentDrivenInferenceSamples, 0);
                 _lastHealthyStartUtc = _timeProvider.GetUtcNow();
                 _stabilizer.SetPipelineStatus(CaptionPipelineStatus.Running, lastError: null);
             }
@@ -1005,6 +1029,8 @@ public sealed class CaptionPipelineService : ICaptionPipeline
     private async Task StopInternalAsync(bool setDisabledStatus)
     {
         _isRunning = false;
+        _partialThrottling.Reset();
+        Volatile.Write(ref _hasSegmentDrivenInferenceSamples, 0);
         Volatile.Write(ref _isSpeechActive, 0);
         Volatile.Write(
             ref _currentInputLevelDbBits,
@@ -1255,6 +1281,127 @@ public sealed class CaptionPipelineService : ICaptionPipeline
         {
             CaptionPipelineService? owner = Interlocked.Exchange(ref _owner, null);
             owner?._broadcastSinks.TryRemove(_id, out _);
+        }
+    }
+
+    /// <summary>
+    /// Controllore con media mobile e isteresi sulla sospensione dei sottotitoli parziali live:
+    /// sospende quando la media mobile supera <c>suspendAboveMs</c> (1300 ms) e riattiva
+    /// solo quando scende sotto <c>resumeBelowMs</c> (1050 ms), eliminando oscillazioni attorno a 1200 ms.
+    /// </summary>
+    private sealed class PartialThrottlingHysteresis
+    {
+        private readonly object _sync = new();
+        private readonly int _suspendAboveMs;
+        private readonly int _resumeBelowMs;
+        private readonly int[] _window;
+
+        private int _writeIndex;
+        private int _count;
+        private long _sum;
+        private double _movingAverageMs;
+        private bool _isSuppressed;
+
+        public PartialThrottlingHysteresis(int suspendAboveMs, int resumeBelowMs, int windowSize)
+        {
+            _suspendAboveMs = suspendAboveMs;
+            _resumeBelowMs = resumeBelowMs;
+            _window = new int[Math.Max(1, windowSize)];
+        }
+
+        public bool IsSuppressed
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _isSuppressed;
+                }
+            }
+        }
+
+        public double MovingAverageMs
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _movingAverageMs;
+                }
+            }
+        }
+
+        public bool RecordInferenceMs(int inferenceMs)
+        {
+            if (inferenceMs <= 0)
+            {
+                return IsSuppressed;
+            }
+
+            lock (_sync)
+            {
+                if (_count < _window.Length)
+                {
+                    _window[_writeIndex] = inferenceMs;
+                    _sum += inferenceMs;
+                    _count++;
+                }
+                else
+                {
+                    _sum -= _window[_writeIndex];
+                    _window[_writeIndex] = inferenceMs;
+                    _sum += inferenceMs;
+                }
+
+                _writeIndex = (_writeIndex + 1) % _window.Length;
+                _movingAverageMs = (double)_sum / _count;
+                ApplyHysteresisLocked(_movingAverageMs);
+                return _isSuppressed;
+            }
+        }
+
+        /// <summary>
+        /// Valutazione di fallback usata solo prima che arrivi il primo evento SegmentReceived
+        /// (es. test double che espone LastInferenceMs senza emettere eventi).
+        /// </summary>
+        public bool EvaluateFallbackWithoutSegments(int inferenceMs)
+        {
+            if (inferenceMs <= 0)
+            {
+                return IsSuppressed;
+            }
+
+            lock (_sync)
+            {
+                _movingAverageMs = inferenceMs;
+                ApplyHysteresisLocked(inferenceMs);
+                return _isSuppressed;
+            }
+        }
+
+        public void Reset()
+        {
+            lock (_sync)
+            {
+                Array.Clear(_window);
+                _writeIndex = 0;
+                _count = 0;
+                _sum = 0;
+                _movingAverageMs = 0.0;
+                _isSuppressed = false;
+            }
+        }
+
+        private void ApplyHysteresisLocked(double avgMs)
+        {
+            if (!_isSuppressed && avgMs > _suspendAboveMs)
+            {
+                _isSuppressed = true;
+            }
+            else if (_isSuppressed && avgMs < _resumeBelowMs)
+            {
+                _isSuppressed = false;
+            }
         }
     }
 }

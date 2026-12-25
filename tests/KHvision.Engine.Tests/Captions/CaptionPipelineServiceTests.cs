@@ -488,6 +488,81 @@ public sealed class CaptionPipelineServiceTests : IDisposable
         Assert.True(restartSwitched);
     }
 
+    [Fact]
+    public async Task PartialThrottlingHysteresis_SuspendsAbove1300msHoldsDeadbandAndResumesBelow1050ms()
+    {
+        CreateInstalledModel(CaptionModelCatalog.BaseQ51);
+        using var modelManager = new CaptionModelManager(_tempDir);
+        var clock = new FakeTimeProvider();
+        var transcriber = new FakeSegmentedSpeechTranscriber
+        {
+            SimulatedBackend = "Vulkan"
+        };
+        var fakeTap = new FakeAudioTapSource();
+
+        await using var pipeline = new CaptionPipelineService(
+            modelManager,
+            transcriberFactory: () => transcriber,
+            programAudioTapSource: fakeTap,
+            timeProvider: clock);
+
+        await pipeline.StartAsync(new CaptionsSettings
+        {
+            SelectedModelId = CaptionModelCatalog.BaseQ51Id,
+            AudioSourceMode = CaptionAudioSourceMode.ProgramPreBgm
+        });
+
+        // 1. Inferenze intorno ai 1200 ms (sotto 1300 ms): NON deve sospendere i parziali
+        transcriber.EmitTimedSegment("Uno", 1180, clock.GetUtcNow());
+        transcriber.EmitTimedSegment("Due", 1240, clock.GetUtcNow());
+        transcriber.EmitTimedSegment("Tre", 1260, clock.GetUtcNow());
+        Assert.False(pipeline.IsPartialThrottlingActive);
+
+        // 2. Media mobile sale sopra 1300 ms -> attiva sospensione parziali
+        transcriber.EmitTimedSegment("Quattro", 1600, clock.GetUtcNow()); // media (1180+1240+1260+1600)/4 = 1320 > 1300
+        Assert.True(pipeline.IsPartialThrottlingActive);
+
+        // Verifica che con sospensione attiva non vengano inviati chunk intermedi
+        FeedStereoSpeechAndSilence(fakeTap.AttachedBuffer!, speechMs: 2500, silenceMs: 600);
+        for (int step = 0; step < 30 && transcriber.FinalChunksCount < 1; step++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(20));
+            await Task.Delay(5);
+        }
+
+        Assert.Equal(0, transcriber.InterimChunksCount);
+        Assert.True(transcriber.FinalChunksCount >= 1);
+
+        // 3. Inferenze scendono ma restano nella banda morta (1050..1300 ms): resta SOSPESO senza oscillare
+        transcriber.EmitTimedSegment("Cinque", 1120, clock.GetUtcNow()); // window [1240, 1260, 1600, 1120] -> avg 1305
+        Assert.True(pipeline.IsPartialThrottlingActive);
+        transcriber.EmitTimedSegment("Sei", 1080, clock.GetUtcNow());    // window [1260, 1600, 1120, 1080] -> avg 1265
+        Assert.True(pipeline.IsPartialThrottlingActive);
+        transcriber.EmitTimedSegment("Sette", 1080, clock.GetUtcNow());  // window [1600, 1120, 1080, 1080] -> avg 1220
+        Assert.True(pipeline.IsPartialThrottlingActive);
+        transcriber.EmitTimedSegment("Otto", 1060, clock.GetUtcNow());   // window [1120, 1080, 1080, 1060] -> avg 1085 (>= 1050)
+        Assert.True(pipeline.IsPartialThrottlingActive);
+
+        // 4. Media mobile scende sotto 1050 ms -> riattiva i parziali
+        transcriber.EmitTimedSegment("Nove", 900, clock.GetUtcNow());    // window [1080, 1080, 1060, 900] -> avg 1030 (< 1050)
+        Assert.False(pipeline.IsPartialThrottlingActive);
+
+        int finalsBefore = transcriber.FinalChunksCount;
+        FeedStereoSpeechAndSilence(fakeTap.AttachedBuffer!, speechMs: 2500, silenceMs: 600);
+        for (int step = 0; step < 30 && transcriber.FinalChunksCount <= finalsBefore; step++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(20));
+            await Task.Delay(5);
+        }
+
+        Assert.True(transcriber.InterimChunksCount >= 2,
+            $"Expected >=2 interims after hysteresis resumed below 1050ms, got {transcriber.InterimChunksCount}");
+
+        // 5. Un singolo picco moderato (1250 ms) non riattiva la sospensione perché la media mobile resta sotto 1300 ms
+        transcriber.EmitTimedSegment("Dieci", 1250, clock.GetUtcNow()); // window [1080, 1060, 900, 1250] -> avg 1072.5
+        Assert.False(pipeline.IsPartialThrottlingActive);
+    }
+
     private static void FeedStereoSpeechAndSilence(SpscAudioRingBuffer buffer, int speechMs, int silenceMs)
     {
         int speechFrames = 48000 * speechMs / 1000;
@@ -647,6 +722,19 @@ public sealed class CaptionPipelineServiceTests : IDisposable
 
             _ = SegmentReceived;
             return ValueTask.CompletedTask;
+        }
+
+        public void EmitTimedSegment(string text, int inferenceMs, DateTimeOffset timestampUtc)
+        {
+            SimulatedInferenceMs = inferenceMs;
+            SegmentReceived?.Invoke(this, new CaptionSegment(
+                Id: Guid.NewGuid(),
+                Text: text,
+                TranslatedText: null,
+                DetectedLanguage: "it",
+                IsFinal: true,
+                Confidence: 0.95f,
+                TimestampUtc: timestampUtc));
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

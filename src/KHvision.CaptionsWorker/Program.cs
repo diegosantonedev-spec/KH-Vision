@@ -10,15 +10,15 @@ namespace KHvision.CaptionsWorker;
 /// <summary>
 /// Processo worker isolato per trascrizione vocale offline tramite Whisper.net 1.9.6
 /// con accelerazione GPU Vulkan opzionale e fallback automatico sicuro su CPU.
-/// Profilo Broadcast Tuning (Step 8C.2):
-/// - Selezione backend via RuntimeOptions.RuntimeLibraryOrder (Vulkan -> Cpu -> CpuNoAvx oppure Cpu -> CpuNoAvx)
-/// - Beam Search (BeamSize=2) su GPU Vulkan veloce per migliore accuratezza/punteggiatura italiana; Greedy (BestOf=1) su CPU
-/// - Temperature=0, TemperatureInc=0 (zero multi-pass allucinatorio), NoSingleSegment per punteggiatura naturale su chunk > 2s
-/// - SuppressBlank attivo di default, NoSpeechThreshold=0.60, LogProbThreshold=-1.0 + filtro probabilità pre-pipe
-/// - NoContext + CarryInitialPrompt sul glossario (in Whisper.net 1.9.6 WhisperProcessor non espone update prompt in-place senza ricostruire whisper_state)
-/// - Coalescing rigoroso (1 solo intermedio pending; max 2 finali arretrati con DroppedChunks)
-/// - Shutdown pulito asincrono tramite await processor.DisposeAsync() dopo attesa task inferenza (zero "Cannot dispose while processing")
-/// - Watchdog parent-PID anti-zombie + priorità BelowNormal per proteggere D3D11 e WASAPI.
+/// Profilo Live Sub-Second + Priority Pipe (Step 8C.3):
+/// - Contesto encoder live ridotto (WithAudioContextSize(512), ~10.2s per chunk &lt;= 4.5s) e WithMaxTokensPerSegment(64)
+/// - Greedy Decoding (BestOf=1) di default sia su Vulkan (iGPU a banda RAM condivisa) sia su CPU,
+///   con Temperature=0, TemperatureInc=0, WithPrintTimestamps(false) (in Whisper.net 1.9.6 non esiste WithNoTimestamps())
+/// - UseFlashAttention=true su GPU Vulkan con fallback automatico a UseFlashAttention=false prima di scendere su CPU
+/// - Secondo WhisperProcessor lazy creato dalla stessa WhisperFactory in RAM (zero doppio modello) con timestamp attivi
+///   per il comando TimedWindowRequest (finestre 10–12s pre-render video)
+/// - Coda a priorità rigorosa (Live Finals &gt; Live Interim &gt; TimedWindow PreRender)
+/// - Shutdown pulito asincrono tramite await processor.DisposeAsync() + watchdog parent-PID anti-zombie.
 /// </summary>
 internal static class Program
 {
@@ -27,7 +27,9 @@ internal static class Program
     private const float HardRejectNoSpeechProbability = 0.65f;
     private const float MinAcceptedTokenProbability = 0.22f;
     private const int MaxPendingFinalChunks = 2;
-    private const int VulkanBeamSize = 2;
+    private const int LiveAudioContextSize = 512;
+    private const int LiveMaxTokensPerSegment = 64;
+    private const long FallbackMinTimedSegmentDurationMs = 500;
 
     private static readonly TimeSpan ShutdownInferenceDrainTimeout = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan ProcessorDisposeTimeout = TimeSpan.FromSeconds(3);
@@ -74,7 +76,8 @@ internal static class Program
             CaptionPipeInitRequest initReq = CaptionPipeProtocol.DecodeInit(initFrame.Payload);
 
             WhisperFactory? factory = null;
-            WhisperProcessor? processor = null;
+            WhisperProcessor? liveProcessor = null;
+            WhisperProcessor? timedProcessor = null;
             int resolvedThreads = ResolveCpuThreads(initReq.CpuThreads);
 
             try
@@ -90,81 +93,38 @@ internal static class Program
                 }
 
                 bool preferVulkanGpu = ShouldPreferVulkanGpu(initReq.InferenceMode);
-                (factory, bool usingVulkanGpu, string activeBackend, string loadedLibraryName, string? fallbackReason) =
-                    CreateFactoryWithFallback(initReq.ModelPath, preferVulkanGpu);
+                WorkerInitOutcome outcome = await CreateFactoryAndLiveProcessorWithFallbackAsync(
+                    initReq,
+                    resolvedThreads,
+                    preferVulkanGpu).ConfigureAwait(false);
 
-                WhisperProcessorBuilder builder = factory.CreateBuilder()
-                    .WithThreads(resolvedThreads)
-                    .WithTemperature(0.0f)
-                    .WithTemperatureInc(0.0f)
-                    .WithPrintTimestamps(false)
-                    .WithNoContext()
-                    .WithNoSpeechThreshold(BroadcastNoSpeechThreshold)
-                    .WithLogProbThreshold(BroadcastLogProbThreshold)
-                    .WithProbabilities();
+                factory = outcome.Factory;
+                liveProcessor = outcome.LiveProcessor;
 
-                // Su GPU Vulkan veloce abilita BeamSize=2 per migliore punteggiatura e morfologia italiana;
-                // su CPU usa Greedy BestOf=1 per contenere la latenza. Evitiamo WithSingleSegment() per non
-                // compromettere la punteggiatura naturale su segmenti > 2.0s.
-                string samplingLabel;
-                if (usingVulkanGpu)
-                {
-                    builder.WithBeamSearchSamplingStrategy(b => b.WithBeamSize(VulkanBeamSize));
-                    samplingLabel = $"beam={VulkanBeamSize}";
-                }
-                else
-                {
-                    builder.WithGreedySamplingStrategy(g => g.WithBestOf(1));
-                    samplingLabel = "greedy=1";
-                }
-
-                string lang = string.IsNullOrWhiteSpace(initReq.SourceLanguage)
-                    ? "auto"
-                    : initReq.SourceLanguage.Trim().ToLowerInvariant();
-
-                if (string.Equals(lang, "auto", StringComparison.Ordinal))
-                {
-                    builder.WithLanguageDetection();
-                }
-                else
-                {
-                    // Lingua esplicita: salta il language detection per-chunk
-                    builder.WithLanguage(lang);
-                }
-
-                if (initReq.TranslateToEnglish)
-                {
-                    builder.WithTranslate();
-                }
-
-                // Prompt glossario fisso con CarryInitialPrompt: in Whisper.net 1.9.6 WhisperProcessor
-                // non espone aggiornamento prompt in-place senza ricostruire il processor (che rialloca whisper_state).
-                if (initReq.GlossaryHints is { Count: > 0 })
-                {
-                    string prompt = BuildGlossaryPrompt(initReq.GlossaryHints);
-                    if (!string.IsNullOrEmpty(prompt))
-                    {
-                        builder.WithPrompt(prompt)
-                            .WithCarryInitialPrompt(true);
-                    }
-                }
-
-                processor = builder.Build();
-
-                string fallbackSuffix = string.IsNullOrWhiteSpace(fallbackReason)
+                string lang = ResolveLanguage(initReq.SourceLanguage);
+                string fallbackSuffix = string.IsNullOrWhiteSpace(outcome.FallbackReason)
                     ? string.Empty
-                    : $", fallback={fallbackReason}";
+                    : $", fallback={outcome.FallbackReason}";
                 string requestedMode = preferVulkanGpu ? "AutoGpuFallbackCpu" : "CpuOnly";
+                string flashAttnLabel = outcome.FlashAttentionEnabled ? "true" : "false";
                 string runtimeInfo =
-                    $"Whisper.net {activeBackend} (loaded={loadedLibraryName}, mode={requestedMode}, threads={resolvedThreads}, lang={lang}, translate={initReq.TranslateToEnglish}, {samplingLabel}, temp=0, singleSeg=false{fallbackSuffix})";
+                    $"Whisper.net {outcome.ActiveBackend} (LoadedLibrary={outcome.LoadedLibraryName}, mode={requestedMode}, flashAttn={flashAttnLabel}, audioCtx={LiveAudioContextSize}, maxTokens={LiveMaxTokensPerSegment}, decoder=greedy, threads={resolvedThreads}, lang={lang}, translate={initReq.TranslateToEnglish}, temp=0{fallbackSuffix})";
 
                 await SendInitAckAsync(
                     pipe,
                     writeGate,
-                    new CaptionPipeInitAck(true, null, runtimeInfo, activeBackend),
+                    new CaptionPipeInitAck(true, null, runtimeInfo, outcome.ActiveBackend),
                     ct).ConfigureAwait(false);
 
-                await RunWorkerSessionAsync(pipe, writeGate, processor, shutdownCts).ConfigureAwait(false);
+                timedProcessor = await RunWorkerSessionAsync(
+                    pipe,
+                    writeGate,
+                    factory,
+                    liveProcessor,
+                    initReq,
+                    resolvedThreads,
+                    shutdownCts).ConfigureAwait(false);
+
                 return 0;
             }
             catch (OperationCanceledException)
@@ -193,8 +153,9 @@ internal static class Program
             {
                 // Shutdown pulito: usa sempre DisposeAsync (mai Dispose sincrono) per evitare
                 // "Cannot dispose while processing, please use DisposeAsync instead."
-                bool processorDisposedCleanly = await DisposeProcessorSafelyAsync(processor).ConfigureAwait(false);
-                if (processorDisposedCleanly && factory is not null)
+                bool liveDisposed = await DisposeProcessorSafelyAsync(liveProcessor).ConfigureAwait(false);
+                bool timedDisposed = await DisposeProcessorSafelyAsync(timedProcessor).ConfigureAwait(false);
+                if (liveDisposed && timedDisposed && factory is not null)
                 {
                     try
                     {
@@ -238,6 +199,15 @@ internal static class Program
         }
     }
 
+    private sealed record WorkerInitOutcome(
+        WhisperFactory Factory,
+        WhisperProcessor LiveProcessor,
+        bool UsingVulkanGpu,
+        bool FlashAttentionEnabled,
+        string ActiveBackend,
+        string LoadedLibraryName,
+        string? FallbackReason);
+
     private static bool ShouldPreferVulkanGpu(string? inferenceMode)
     {
         if (string.IsNullOrWhiteSpace(inferenceMode))
@@ -248,29 +218,26 @@ internal static class Program
         return string.Equals(inferenceMode.Trim(), "AutoGpuFallbackCpu", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static (WhisperFactory Factory, bool UsingVulkanGpu, string ActiveBackend, string LoadedLibraryName, string? FallbackReason)
-        CreateFactoryWithFallback(string modelPath, bool preferVulkanGpu)
+    private static string ResolveLanguage(string? configuredLanguage)
+    {
+        return string.IsNullOrWhiteSpace(configuredLanguage)
+            ? "auto"
+            : configuredLanguage.Trim().ToLowerInvariant();
+    }
+
+    private static async Task<WorkerInitOutcome> CreateFactoryAndLiveProcessorWithFallbackAsync(
+        CaptionPipeInitRequest initReq,
+        int resolvedThreads,
+        bool preferVulkanGpu)
     {
         if (!preferVulkanGpu)
         {
-            RuntimeOptions.RuntimeLibraryOrder =
-            [
-                RuntimeLibrary.Cpu,
-                RuntimeLibrary.CpuNoAvx
-            ];
-
-            var cpuOptions = new WhisperFactoryOptions
-            {
-                UseGpu = false,
-                UseDtwTimeStamps = false
-            };
-
-            WhisperFactory cpuFactory = WhisperFactory.FromPath(modelPath, cpuOptions);
-            string cpuLoaded = RuntimeOptions.LoadedLibrary?.ToString() ?? RuntimeLibrary.Cpu.ToString();
-            return (cpuFactory, false, "CPU", cpuLoaded, null);
+            return CreateCpuFactoryAndLiveProcessor(initReq, resolvedThreads, fallbackReason: null);
         }
 
-        // Modalità AutoGpuFallbackCpu: privilegia Vulkan e ricade su CPU in modo trasparente
+        // Modalità AutoGpuFallbackCpu: privilegia Vulkan con FlashAttention=true;
+        // se creazione factory o processor fallisce sul driver Vulkan, ritenta con FlashAttention=false
+        // prima di fare fallback pulito su CPU.
         RuntimeOptions.RuntimeLibraryOrder =
         [
             RuntimeLibrary.Vulkan,
@@ -278,46 +245,224 @@ internal static class Program
             RuntimeLibrary.CpuNoAvx
         ];
 
+        // Tentativo 1: Vulkan GPU + UseFlashAttention = true
+        WhisperFactory? gpuFlashFactory = null;
+        WhisperProcessor? gpuFlashProcessor = null;
         try
         {
-            var gpuOptions = new WhisperFactoryOptions
+            var flashOptions = new WhisperFactoryOptions
             {
                 UseGpu = true,
+                UseFlashAttention = true,
                 UseDtwTimeStamps = false
             };
 
-            WhisperFactory gpuFactory = WhisperFactory.FromPath(modelPath, gpuOptions);
+            gpuFlashFactory = WhisperFactory.FromPath(initReq.ModelPath, flashOptions);
             RuntimeLibrary? loaded = RuntimeOptions.LoadedLibrary;
-            bool isVulkan = loaded == RuntimeLibrary.Vulkan;
             string loadedName = loaded?.ToString() ?? "Unknown";
 
-            if (isVulkan)
+            if (loaded != RuntimeLibrary.Vulkan)
             {
-                return (gpuFactory, true, "Vulkan", loadedName, null);
+                // Il loader di Whisper.net ha già fatto fallback pulito su CPU (es. driver Vulkan assente):
+                // riapre pulitamente su CPU con UseFlashAttention=false.
+                gpuFlashFactory.Dispose();
+                gpuFlashFactory = null;
+                return CreateCpuFactoryAndLiveProcessor(initReq, resolvedThreads, fallbackReason: "loader-cpu");
             }
 
-            // Il loader di Whisper.net ha già fatto fallback pulito su CPU (es. driver Vulkan assente)
-            return (gpuFactory, false, "CPU", loadedName, "loader-cpu");
+            gpuFlashProcessor = BuildLiveProcessor(gpuFlashFactory, initReq, resolvedThreads);
+            return new WorkerInitOutcome(
+                Factory: gpuFlashFactory,
+                LiveProcessor: gpuFlashProcessor,
+                UsingVulkanGpu: true,
+                FlashAttentionEnabled: true,
+                ActiveBackend: "Vulkan",
+                LoadedLibraryName: loadedName,
+                FallbackReason: null);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(
+                $"Vulkan FlashAttention initialization failed ({ex.Message}); retrying Vulkan with UseFlashAttention=false.");
+            await DisposeFactoryAndProcessorQuietlyAsync(gpuFlashProcessor, gpuFlashFactory).ConfigureAwait(false);
+        }
+
+        // Tentativo 2: Vulkan GPU + UseFlashAttention = false
+        WhisperFactory? gpuFactory = null;
+        WhisperProcessor? gpuProcessor = null;
+        try
+        {
+            var noFlashOptions = new WhisperFactoryOptions
+            {
+                UseGpu = true,
+                UseFlashAttention = false,
+                UseDtwTimeStamps = false
+            };
+
+            gpuFactory = WhisperFactory.FromPath(initReq.ModelPath, noFlashOptions);
+            RuntimeLibrary? loaded = RuntimeOptions.LoadedLibrary;
+            string loadedName = loaded?.ToString() ?? "Unknown";
+
+            if (loaded != RuntimeLibrary.Vulkan)
+            {
+                gpuFactory.Dispose();
+                gpuFactory = null;
+                return CreateCpuFactoryAndLiveProcessor(initReq, resolvedThreads, fallbackReason: "loader-cpu");
+            }
+
+            gpuProcessor = BuildLiveProcessor(gpuFactory, initReq, resolvedThreads);
+            return new WorkerInitOutcome(
+                Factory: gpuFactory,
+                LiveProcessor: gpuProcessor,
+                UsingVulkanGpu: true,
+                FlashAttentionEnabled: false,
+                ActiveBackend: "Vulkan",
+                LoadedLibraryName: loadedName,
+                FallbackReason: "vulkan-no-flash-attn");
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"Vulkan GPU initialization failed, falling back to CPU: {ex.Message}");
+            await DisposeFactoryAndProcessorQuietlyAsync(gpuProcessor, gpuFactory).ConfigureAwait(false);
+        }
 
-            RuntimeOptions.RuntimeLibraryOrder =
-            [
-                RuntimeLibrary.Cpu,
-                RuntimeLibrary.CpuNoAvx
-            ];
+        // Tentativo 3: Fallback pulito CPU
+        return CreateCpuFactoryAndLiveProcessor(initReq, resolvedThreads, fallbackReason: "vulkan-init-error");
+    }
 
-            var fallbackOptions = new WhisperFactoryOptions
+    private static WorkerInitOutcome CreateCpuFactoryAndLiveProcessor(
+        CaptionPipeInitRequest initReq,
+        int resolvedThreads,
+        string? fallbackReason)
+    {
+        RuntimeOptions.RuntimeLibraryOrder =
+        [
+            RuntimeLibrary.Cpu,
+            RuntimeLibrary.CpuNoAvx
+        ];
+
+        var cpuOptions = new WhisperFactoryOptions
+        {
+            UseGpu = false,
+            UseFlashAttention = false,
+            UseDtwTimeStamps = false
+        };
+
+        WhisperFactory cpuFactory = WhisperFactory.FromPath(initReq.ModelPath, cpuOptions);
+        try
+        {
+            WhisperProcessor cpuProcessor = BuildLiveProcessor(cpuFactory, initReq, resolvedThreads);
+            string cpuLoaded = RuntimeOptions.LoadedLibrary?.ToString() ?? RuntimeLibrary.Cpu.ToString();
+            return new WorkerInitOutcome(
+                Factory: cpuFactory,
+                LiveProcessor: cpuProcessor,
+                UsingVulkanGpu: false,
+                FlashAttentionEnabled: false,
+                ActiveBackend: "CPU",
+                LoadedLibraryName: cpuLoaded,
+                FallbackReason: fallbackReason);
+        }
+        catch
+        {
+            cpuFactory.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Costruisce il processor Live Sub-Second:
+    /// - AudioContextSize = 512 (~10.2s per chunk live &lt;= 4.5s, 2–3x più veloce)
+    /// - MaxTokensPerSegment = 64
+    /// - Greedy Decoding (BestOf = 1) di default anche su Vulkan (iGPU banda RAM condivisa)
+    /// - Temperature = 0, TemperatureInc = 0, PrintTimestamps = false (Whisper.net 1.9.6 non espone WithNoTimestamps()).
+    /// </summary>
+    private static WhisperProcessor BuildLiveProcessor(
+        WhisperFactory factory,
+        CaptionPipeInitRequest initReq,
+        int resolvedThreads)
+    {
+        WhisperProcessorBuilder builder = CreateSharedBuilder(factory, initReq, resolvedThreads)
+            .WithAudioContextSize(LiveAudioContextSize)
+            .WithMaxTokensPerSegment(LiveMaxTokensPerSegment)
+            .WithPrintTimestamps(false);
+
+        return builder.Build();
+    }
+
+    /// <summary>
+    /// Costruisce il processor secondario sulla stessa WhisperFactory già caricata in RAM
+    /// per le finestre TimedWindow (10–12s, pre-render video): mantiene contesto completo e timestamp attivi.
+    /// </summary>
+    private static WhisperProcessor BuildTimedWindowProcessor(
+        WhisperFactory factory,
+        CaptionPipeInitRequest initReq,
+        int resolvedThreads)
+    {
+        WhisperProcessorBuilder builder = CreateSharedBuilder(factory, initReq, resolvedThreads);
+        return builder.Build();
+    }
+
+    private static WhisperProcessorBuilder CreateSharedBuilder(
+        WhisperFactory factory,
+        CaptionPipeInitRequest initReq,
+        int resolvedThreads)
+    {
+        WhisperProcessorBuilder builder = factory.CreateBuilder()
+            .WithThreads(resolvedThreads)
+            .WithGreedySamplingStrategy(g => g.WithBestOf(1))
+            .WithTemperature(0.0f)
+            .WithTemperatureInc(0.0f)
+            .WithNoContext()
+            .WithNoSpeechThreshold(BroadcastNoSpeechThreshold)
+            .WithLogProbThreshold(BroadcastLogProbThreshold)
+            .WithProbabilities();
+
+        string lang = ResolveLanguage(initReq.SourceLanguage);
+        if (string.Equals(lang, "auto", StringComparison.Ordinal))
+        {
+            builder.WithLanguageDetection();
+        }
+        else
+        {
+            // Lingua esplicita: salta il language detection per-chunk
+            builder.WithLanguage(lang);
+        }
+
+        if (initReq.TranslateToEnglish)
+        {
+            builder.WithTranslate();
+        }
+
+        // Prompt glossario fisso con CarryInitialPrompt: in Whisper.net 1.9.6 WhisperProcessor
+        // non espone aggiornamento prompt in-place senza ricostruire il processor (che rialloca whisper_state).
+        if (initReq.GlossaryHints is { Count: > 0 })
+        {
+            string prompt = BuildGlossaryPrompt(initReq.GlossaryHints);
+            if (!string.IsNullOrEmpty(prompt))
             {
-                UseGpu = false,
-                UseDtwTimeStamps = false
-            };
+                builder.WithPrompt(prompt)
+                    .WithCarryInitialPrompt(true);
+            }
+        }
 
-            WhisperFactory fallbackFactory = WhisperFactory.FromPath(modelPath, fallbackOptions);
-            string loadedName = RuntimeOptions.LoadedLibrary?.ToString() ?? RuntimeLibrary.Cpu.ToString();
-            return (fallbackFactory, false, "CPU", loadedName, "vulkan-init-error");
+        return builder;
+    }
+
+    private static async Task DisposeFactoryAndProcessorQuietlyAsync(
+        WhisperProcessor? processor,
+        WhisperFactory? factory)
+    {
+        bool disposed = await DisposeProcessorSafelyAsync(processor).ConfigureAwait(false);
+        if (disposed && factory is not null)
+        {
+            try
+            {
+                factory.Dispose();
+            }
+            catch
+            {
+                // Ignora errori secondari durante rollback init
+            }
         }
     }
 
@@ -349,15 +494,19 @@ internal static class Program
         }
     }
 
-    private static async Task RunWorkerSessionAsync(
+    private static async Task<WhisperProcessor?> RunWorkerSessionAsync(
         NamedPipeClientStream pipe,
         SemaphoreSlim writeGate,
-        WhisperProcessor processor,
+        WhisperFactory factory,
+        WhisperProcessor liveProcessor,
+        CaptionPipeInitRequest initReq,
+        int resolvedThreads,
         CancellationTokenSource shutdownCts)
     {
         CancellationToken ct = shutdownCts.Token;
-        var chunkQueue = new CoalescingChunkQueue(MaxPendingFinalChunks);
-        using var audioSignal = new SemaphoreSlim(0);
+        var workQueue = new PriorityWorkQueue(MaxPendingFinalChunks);
+        using var workSignal = new SemaphoreSlim(0);
+        WhisperProcessor? timedProcessor = null;
 
         Task inferenceTask = Task.Run(async () =>
         {
@@ -365,22 +514,37 @@ internal static class Program
             {
                 while (!ct.IsCancellationRequested)
                 {
-                    await audioSignal.WaitAsync(ct).ConfigureAwait(false);
+                    await workSignal.WaitAsync(ct).ConfigureAwait(false);
 
-                    while (!ct.IsCancellationRequested && chunkQueue.TryDequeue(out CaptionPipeAudioChunk? nextChunk))
+                    while (!ct.IsCancellationRequested && workQueue.TryDequeue(out WorkItem item))
                     {
-                        if (nextChunk is null || nextChunk.Samples.Length == 0)
+                        if (item.LiveChunk is not null)
                         {
-                            continue;
-                        }
+                            if (item.LiveChunk.Samples.Length == 0)
+                            {
+                                continue;
+                            }
 
-                        await ProcessAudioChunkAsync(
-                            pipe,
-                            writeGate,
-                            processor,
-                            nextChunk,
-                            chunkQueue.DroppedFinalChunks,
-                            ct).ConfigureAwait(false);
+                            await ProcessAudioChunkAsync(
+                                pipe,
+                                writeGate,
+                                liveProcessor,
+                                item.LiveChunk,
+                                workQueue.DroppedFinalChunks,
+                                ct).ConfigureAwait(false);
+                        }
+                        else if (item.TimedWindow is not null)
+                        {
+                            await ProcessTimedWindowAsync(
+                                pipe,
+                                writeGate,
+                                factory,
+                                initReq,
+                                resolvedThreads,
+                                () => timedProcessor ??= BuildTimedWindowProcessor(factory, initReq, resolvedThreads),
+                                item.TimedWindow,
+                                ct).ConfigureAwait(false);
+                        }
                     }
                 }
             }
@@ -424,9 +588,20 @@ internal static class Program
                     case CaptionPipeMessageType.AudioChunk:
                     {
                         CaptionPipeAudioChunk chunk = CaptionPipeProtocol.DecodeAudioChunk(frame.Payload);
-                        if (chunkQueue.Enqueue(chunk))
+                        if (workQueue.EnqueueLiveChunk(chunk))
                         {
-                            audioSignal.Release();
+                            workSignal.Release();
+                        }
+
+                        break;
+                    }
+
+                    case CaptionPipeMessageType.TimedWindowRequest:
+                    {
+                        CaptionPipeTimedWindowRequest timedReq = CaptionPipeProtocol.DecodeTimedWindowRequest(frame.Payload);
+                        if (workQueue.EnqueueTimedWindow(timedReq))
+                        {
+                            workSignal.Release();
                         }
 
                         break;
@@ -459,7 +634,7 @@ internal static class Program
                 // Ignora
             }
 
-            // Attendi in modo pulito che il loop ProcessAsync esca prima di rilasciare WhisperProcessor
+            // Attendi in modo pulito che il loop ProcessAsync esca prima di rilasciare i WhisperProcessor
             try
             {
                 await inferenceTask.WaitAsync(ShutdownInferenceDrainTimeout).ConfigureAwait(false);
@@ -469,6 +644,8 @@ internal static class Program
                 // Eventuale sincronizzazione residua è gestita da await processor.DisposeAsync()
             }
         }
+
+        return timedProcessor;
     }
 
     private static async Task ProcessAudioChunkAsync(
@@ -550,6 +727,96 @@ internal static class Program
 
         byte[] payload = CaptionPipeProtocol.EncodeSegment(message);
         await SendFrameSafeAsync(pipe, writeGate, CaptionPipeMessageType.Segment, payload, ct).ConfigureAwait(false);
+    }
+
+    private static async Task ProcessTimedWindowAsync(
+        NamedPipeClientStream pipe,
+        SemaphoreSlim writeGate,
+        WhisperFactory factory,
+        CaptionPipeInitRequest initReq,
+        int resolvedThreads,
+        Func<WhisperProcessor> getOrCreateTimedProcessor,
+        CaptionPipeTimedWindowRequest request,
+        CancellationToken ct)
+    {
+        _ = factory;
+        _ = initReq;
+        _ = resolvedThreads;
+
+        long startTicks = Stopwatch.GetTimestamp();
+
+        try
+        {
+            if (request.Samples.Length == 0)
+            {
+                byte[] emptyPayload = CaptionPipeProtocol.EncodeTimedWindowResult(
+                    new CaptionPipeTimedWindowResult(request.RequestId, [], InferenceMs: 0, Error: null));
+                await SendFrameSafeAsync(pipe, writeGate, CaptionPipeMessageType.TimedWindowResult, emptyPayload, ct)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            WhisperProcessor timedProcessor = getOrCreateTimedProcessor();
+            var entries = new List<CaptionPipeTimedEntry>();
+            long baseOffsetMs = Math.Max(0L, request.WindowOffsetMs);
+
+            await foreach (SegmentData seg in timedProcessor.ProcessAsync(request.Samples, ct).ConfigureAwait(false))
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                string trimmed = (seg.Text ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(trimmed) || ShouldDiscardLowQualitySegment(seg))
+                {
+                    continue;
+                }
+
+                long relStartMs = Math.Max(0L, (long)Math.Round(seg.Start.TotalMilliseconds));
+                long relEndMs = Math.Max(relStartMs, (long)Math.Round(seg.End.TotalMilliseconds));
+                long shiftedStartMs = baseOffsetMs + relStartMs;
+                long shiftedEndMs = baseOffsetMs + (relEndMs > relStartMs
+                    ? relEndMs
+                    : relStartMs + FallbackMinTimedSegmentDurationMs);
+
+                entries.Add(new CaptionPipeTimedEntry(shiftedStartMs, shiftedEndMs, trimmed));
+            }
+
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            int inferenceMs = (int)Math.Round(Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds);
+            var result = new CaptionPipeTimedWindowResult(
+                RequestId: request.RequestId,
+                Entries: entries,
+                InferenceMs: inferenceMs,
+                Error: null);
+
+            byte[] payload = CaptionPipeProtocol.EncodeTimedWindowResult(result);
+            await SendFrameSafeAsync(pipe, writeGate, CaptionPipeMessageType.TimedWindowResult, payload, ct)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            int inferenceMs = (int)Math.Round(Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds);
+            Console.Error.WriteLine($"TimedWindow request {request.RequestId} failed: {ex.Message}");
+            var errResult = new CaptionPipeTimedWindowResult(
+                RequestId: request.RequestId,
+                Entries: [],
+                InferenceMs: inferenceMs,
+                Error: ex.Message);
+
+            byte[] payload = CaptionPipeProtocol.EncodeTimedWindowResult(errResult);
+            await SendFrameSafeAsync(pipe, writeGate, CaptionPipeMessageType.TimedWindowResult, payload, ct)
+                .ConfigureAwait(false);
+        }
     }
 
     private static bool ShouldDiscardLowQualitySegment(SegmentData seg)
@@ -727,23 +994,28 @@ internal static class Program
         return !string.IsNullOrWhiteSpace(pipeName) && parentPid > 0;
     }
 
+    private readonly record struct WorkItem(
+        CaptionPipeAudioChunk? LiveChunk,
+        CaptionPipeTimedWindowRequest? TimedWindow);
+
     /// <summary>
-    /// Coda di coalescing rigorosa anti-ritardo crescente:
-    /// - Al massimo 1 chunk intermedio pending (ogni nuovo intermedio sostituisce sempre il precedente).
-    /// - I chunk IsFinal=true hanno priorità FIFO fino a maxPendingFinals (default 2); se la CPU è
-    ///   satura e arrivano altri finali, droppa il più vecchio e incrementa DroppedFinalChunks.
+    /// Coda a priorità rigorosa (Live &gt; PreRender) con coalescing live anti-ritardo crescente:
+    /// 1) Live AudioChunk finali (FIFO max 2, drop del più vecchio con DroppedFinalChunks)
+    /// 2) Live AudioChunk intermedio (al massimo 1 slot sempre sostituito dal più recente)
+    /// 3) TimedWindowRequest (FIFO pre-render in background, servito SOLO quando non ci sono chunk live in coda).
     /// </summary>
-    private sealed class CoalescingChunkQueue
+    private sealed class PriorityWorkQueue
     {
         private readonly object _sync = new();
         private readonly Queue<CaptionPipeAudioChunk> _finals = new();
+        private readonly Queue<CaptionPipeTimedWindowRequest> _timedWindows = new();
         private readonly int _maxPendingFinals;
 
         private CaptionPipeAudioChunk? _pendingInterim;
         private int _newestFinalSeqId;
         private long _droppedFinalChunks;
 
-        public CoalescingChunkQueue(int maxPendingFinals)
+        public PriorityWorkQueue(int maxPendingFinals)
         {
             _maxPendingFinals = Math.Max(1, maxPendingFinals);
         }
@@ -751,13 +1023,13 @@ internal static class Program
         public long DroppedFinalChunks => Volatile.Read(ref _droppedFinalChunks);
 
         /// <summary>
-        /// Inserisce un chunk nella coda. Restituisce true se il consumer deve essere svegliato.
+        /// Accoda un chunk live. Restituisce true se il consumer deve essere svegliato.
         /// </summary>
-        public bool Enqueue(CaptionPipeAudioChunk chunk)
+        public bool EnqueueLiveChunk(CaptionPipeAudioChunk chunk)
         {
             lock (_sync)
             {
-                bool wasEmpty = _finals.Count == 0 && _pendingInterim is null;
+                bool wasEmpty = _finals.Count == 0 && _pendingInterim is null && _timedWindows.Count == 0;
 
                 if (chunk.IsFinal)
                 {
@@ -794,24 +1066,46 @@ internal static class Program
             }
         }
 
-        public bool TryDequeue(out CaptionPipeAudioChunk? chunk)
+        /// <summary>
+        /// Accoda una finestra temporizzata per il pre-render video (priorità inferiore ai chunk live).
+        /// </summary>
+        public bool EnqueueTimedWindow(CaptionPipeTimedWindowRequest request)
         {
             lock (_sync)
             {
+                bool wasEmpty = _finals.Count == 0 && _pendingInterim is null && _timedWindows.Count == 0;
+                _timedWindows.Enqueue(request);
+                return wasEmpty;
+            }
+        }
+
+        public bool TryDequeue(out WorkItem item)
+        {
+            lock (_sync)
+            {
+                // Priorità 1: Live Finali
                 if (_finals.Count > 0)
                 {
-                    chunk = _finals.Dequeue();
+                    item = new WorkItem(_finals.Dequeue(), null);
                     return true;
                 }
 
+                // Priorità 2: Live Intermedio
                 if (_pendingInterim is not null)
                 {
-                    chunk = _pendingInterim;
+                    item = new WorkItem(_pendingInterim, null);
                     _pendingInterim = null;
                     return true;
                 }
 
-                chunk = null;
+                // Priorità 3: TimedWindow Pre-Render (solo quando la coda live è vuota)
+                if (_timedWindows.Count > 0)
+                {
+                    item = new WorkItem(null, _timedWindows.Dequeue());
+                    return true;
+                }
+
+                item = default;
                 return false;
             }
         }

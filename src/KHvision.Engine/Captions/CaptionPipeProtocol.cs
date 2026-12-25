@@ -18,7 +18,9 @@ public enum CaptionPipeMessageType : byte
     Ping = 5,
     Pong = 6,
     Shutdown = 7,
-    Error = 8
+    Error = 8,
+    TimedWindowRequest = 9,
+    TimedWindowResult = 10
 }
 
 public sealed record CaptionPipeFrame(
@@ -59,6 +61,22 @@ public sealed record CaptionPipeErrorMessage(
     string Message,
     bool IsFatal);
 
+public sealed record CaptionPipeTimedWindowRequest(
+    int RequestId,
+    long WindowOffsetMs,
+    float[] Samples);
+
+public sealed record CaptionPipeTimedEntry(
+    long StartMs,
+    long EndMs,
+    string Text);
+
+public sealed record CaptionPipeTimedWindowResult(
+    int RequestId,
+    IReadOnlyList<CaptionPipeTimedEntry> Entries,
+    int InferenceMs = 0,
+    string? Error = null);
+
 /// <summary>
 /// Serializzazione/deserializzazione deterministica del protocollo Named Pipe per Offline Live Captions.
 /// Zero dipendenze esterne (solo BCL) così può essere condiviso senza bloat tra KHvision.Engine e KHvision.CaptionsWorker.
@@ -72,6 +90,7 @@ public static class CaptionPipeProtocol
 
     private const int HeaderSizeBytes = 5; // 1 byte type + 4 byte length LE
     private const int AudioChunkHeaderBytes = 5; // 1 byte isFinal + 4 byte sequenceId LE
+    private const int TimedWindowHeaderBytes = 12; // 4 byte requestId LE + 8 byte windowOffsetMs LE
 
     public static JsonSerializerOptions JsonOptions { get; } = new()
     {
@@ -291,6 +310,99 @@ public static class CaptionPipeProtocol
     public static CaptionPipeErrorMessage DecodeError(ReadOnlySpan<byte> payload) =>
         JsonSerializer.Deserialize<CaptionPipeErrorMessage>(payload, JsonOptions)
         ?? throw new InvalidDataException("Invalid Error payload.");
+
+    /// <summary>
+    /// Codifica una richiesta TimedWindow in binario puro senza JSON:
+    /// [4 byte requestId LE][8 byte windowOffsetMs LE][N * 4 byte float32 LE PCM 16kHz mono].
+    /// </summary>
+    public static byte[] EncodeTimedWindowRequest(
+        int requestId,
+        long windowOffsetMs,
+        ReadOnlySpan<float> samples)
+    {
+        int sampleBytes = checked(samples.Length * sizeof(float));
+        int totalBytes = checked(TimedWindowHeaderBytes + sampleBytes);
+        if (totalBytes > MaxFramePayloadBytes)
+        {
+            throw new InvalidDataException(
+                $"TimedWindowRequest size ({totalBytes} bytes) exceeds max frame limit ({MaxFramePayloadBytes} bytes).");
+        }
+
+        byte[] payload = new byte[totalBytes];
+        BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(0, 4), requestId);
+        BinaryPrimitives.WriteInt64LittleEndian(payload.AsSpan(4, 8), windowOffsetMs);
+
+        if (!samples.IsEmpty)
+        {
+            if (BitConverter.IsLittleEndian)
+            {
+                MemoryMarshal.AsBytes(samples).CopyTo(payload.AsSpan(TimedWindowHeaderBytes));
+            }
+            else
+            {
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    BinaryPrimitives.WriteSingleLittleEndian(
+                        payload.AsSpan(TimedWindowHeaderBytes + i * 4, 4),
+                        samples[i]);
+                }
+            }
+        }
+
+        return payload;
+    }
+
+    public static CaptionPipeTimedWindowRequest DecodeTimedWindowRequest(ReadOnlySpan<byte> payload)
+    {
+        if (payload.Length < TimedWindowHeaderBytes)
+        {
+            throw new InvalidDataException($"TimedWindowRequest payload too short ({payload.Length} bytes).");
+        }
+
+        int pcmBytes = payload.Length - TimedWindowHeaderBytes;
+        if ((pcmBytes & 3) != 0)
+        {
+            throw new InvalidDataException($"TimedWindowRequest PCM byte length ({pcmBytes}) is not a multiple of 4.");
+        }
+
+        int requestId = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(0, 4));
+        long windowOffsetMs = BinaryPrimitives.ReadInt64LittleEndian(payload.Slice(4, 8));
+        int sampleCount = pcmBytes / sizeof(float);
+        float[] samples = new float[sampleCount];
+
+        if (sampleCount > 0)
+        {
+            if (BitConverter.IsLittleEndian)
+            {
+                payload.Slice(TimedWindowHeaderBytes).CopyTo(MemoryMarshal.AsBytes(samples.AsSpan()));
+            }
+            else
+            {
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    samples[i] = BinaryPrimitives.ReadSingleLittleEndian(
+                        payload.Slice(TimedWindowHeaderBytes + i * 4, 4));
+                }
+            }
+        }
+
+        return new CaptionPipeTimedWindowRequest(requestId, windowOffsetMs, samples);
+    }
+
+    public static byte[] EncodeTimedWindowResult(CaptionPipeTimedWindowResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return JsonSerializer.SerializeToUtf8Bytes(result, JsonOptions);
+    }
+
+    public static CaptionPipeTimedWindowResult DecodeTimedWindowResult(ReadOnlySpan<byte> payload)
+    {
+        CaptionPipeTimedWindowResult decoded = JsonSerializer.Deserialize<CaptionPipeTimedWindowResult>(payload, JsonOptions)
+            ?? throw new InvalidDataException("Invalid TimedWindowResult payload.");
+        return decoded.Entries is null
+            ? decoded with { Entries = [] }
+            : decoded;
+    }
 
     private static async ValueTask<int> ReadExactOrEofAsync(Stream stream, byte[] buffer, CancellationToken ct)
     {

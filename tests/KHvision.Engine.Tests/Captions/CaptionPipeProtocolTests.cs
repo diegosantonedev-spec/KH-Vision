@@ -144,4 +144,89 @@ public sealed class CaptionPipeProtocolTests
         Assert.Equal(0, decoded.InferenceMs);
         Assert.Equal(0, decoded.DroppedChunks);
     }
+
+    [Fact]
+    public async Task RoundTrip_TimedWindowRequestAndResult_PreservesExactDataAndBitExactAudio()
+    {
+        using var stream = new MemoryStream();
+
+        float[] windowPcm = [0.0f, 0.5f, -0.5f, 0.12345679f, -0.9876543f, 0.00024414062f];
+        const int requestId = 17;
+        const long windowOffsetMs = 125_400L;
+
+        var timedResult = new CaptionPipeTimedWindowResult(
+            RequestId: requestId,
+            Entries:
+            [
+                new CaptionPipeTimedEntry(125_650L, 128_900L, "Prima battuta del video."),
+                new CaptionPipeTimedEntry(129_100L, 134_200L, "Seconda battuta sincronizzata.")
+            ],
+            InferenceMs: 615,
+            Error: null);
+
+        var timedError = new CaptionPipeTimedWindowResult(
+            RequestId: 18,
+            Entries: [],
+            InferenceMs: 42,
+            Error: "Simulated decode error");
+
+        await CaptionPipeProtocol.WriteFrameAsync(
+            stream,
+            CaptionPipeMessageType.TimedWindowRequest,
+            CaptionPipeProtocol.EncodeTimedWindowRequest(requestId, windowOffsetMs, windowPcm));
+        await CaptionPipeProtocol.WriteFrameAsync(
+            stream,
+            CaptionPipeMessageType.TimedWindowResult,
+            CaptionPipeProtocol.EncodeTimedWindowResult(timedResult));
+        await CaptionPipeProtocol.WriteFrameAsync(
+            stream,
+            CaptionPipeMessageType.TimedWindowResult,
+            CaptionPipeProtocol.EncodeTimedWindowResult(timedError));
+
+        stream.Position = 0;
+
+        // 1. TimedWindowRequest (binario bit-exact)
+        CaptionPipeFrame? f1 = await CaptionPipeProtocol.ReadFrameAsync(stream);
+        Assert.NotNull(f1);
+        Assert.Equal(CaptionPipeMessageType.TimedWindowRequest, f1!.Type);
+        CaptionPipeTimedWindowRequest decodedReq = CaptionPipeProtocol.DecodeTimedWindowRequest(f1.Payload);
+        Assert.Equal(requestId, decodedReq.RequestId);
+        Assert.Equal(windowOffsetMs, decodedReq.WindowOffsetMs);
+        Assert.Equal(windowPcm.Length, decodedReq.Samples.Length);
+        for (int i = 0; i < windowPcm.Length; i++)
+        {
+            Assert.Equal(
+                BitConverter.SingleToInt32Bits(windowPcm[i]),
+                BitConverter.SingleToInt32Bits(decodedReq.Samples[i]));
+        }
+
+        // 2. TimedWindowResult OK (JSON)
+        CaptionPipeFrame? f2 = await CaptionPipeProtocol.ReadFrameAsync(stream);
+        Assert.NotNull(f2);
+        Assert.Equal(CaptionPipeMessageType.TimedWindowResult, f2!.Type);
+        CaptionPipeTimedWindowResult decodedRes = CaptionPipeProtocol.DecodeTimedWindowResult(f2.Payload);
+        Assert.Equal(requestId, decodedRes.RequestId);
+        Assert.Equal(615, decodedRes.InferenceMs);
+        Assert.Null(decodedRes.Error);
+        Assert.Equal(2, decodedRes.Entries.Count);
+        Assert.Equal(timedResult.Entries[0], decodedRes.Entries[0]);
+        Assert.Equal(timedResult.Entries[1], decodedRes.Entries[1]);
+
+        // 3. TimedWindowResult con errore
+        CaptionPipeFrame? f3 = await CaptionPipeProtocol.ReadFrameAsync(stream);
+        Assert.NotNull(f3);
+        Assert.Equal(CaptionPipeMessageType.TimedWindowResult, f3!.Type);
+        CaptionPipeTimedWindowResult decodedErr = CaptionPipeProtocol.DecodeTimedWindowResult(f3.Payload);
+        Assert.Equal(18, decodedErr.RequestId);
+        Assert.Empty(decodedErr.Entries);
+        Assert.Equal(42, decodedErr.InferenceMs);
+        Assert.Equal("Simulated decode error", decodedErr.Error);
+    }
+
+    [Fact]
+    public void DecodeTimedWindowRequest_RejectsTruncatedOrUnalignedPayloads()
+    {
+        Assert.Throws<InvalidDataException>(() => CaptionPipeProtocol.DecodeTimedWindowRequest(new byte[11]));
+        Assert.Throws<InvalidDataException>(() => CaptionPipeProtocol.DecodeTimedWindowRequest(new byte[14]));
+    }
 }

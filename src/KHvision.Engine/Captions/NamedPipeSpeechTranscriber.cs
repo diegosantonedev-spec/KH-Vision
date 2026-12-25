@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
 using KHvision.Captions.Protocol;
@@ -49,6 +50,7 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
 
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<CaptionPipeTimedWindowResult>> _pendingTimedRequests = new();
 
     private NamedPipeServerStream? _pipe;
     private Process? _workerProcess;
@@ -62,6 +64,7 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
     private int _inFlightChunks;
     private long _heartbeatNonce;
     private int _fallbackSequenceId;
+    private int _nextTimedRequestId;
     private int _lastInferenceMs;
     private long _droppedWorkerChunks;
     private volatile string _activeBackend = string.Empty;
@@ -153,6 +156,7 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
             _lastError = null;
             WorkerRuntimeInfo = null;
             _activeBackend = string.Empty;
+        FailAllPendingTimedRequests(new IOException("CaptionsWorker session stopped."));
             SetStatus(CaptionPipelineStatus.Starting);
 
             string pipeName = CaptionPipeProtocol.CreatePipeName(Environment.ProcessId);
@@ -311,6 +315,144 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
         }
     }
 
+    /// <summary>
+    /// Invia una finestra audio (es. 10–12s) sullo stesso worker isolato tramite il comando TimedWindowRequest
+    /// (priorità inferiore ai chunk live) e restituisce i segmenti temporizzati già traslati di <paramref name="windowOffset"/>.
+    /// Protetto contro cancellazione del chiamante e disconnessione/arresto del worker.
+    /// </summary>
+    public async Task<IReadOnlyList<TimedCaptionEntry>> TranscribeTimedWindowAsync(
+        ReadOnlyMemory<float> samples16kMono,
+        TimeSpan windowOffset,
+        CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ct.ThrowIfCancellationRequested();
+
+        if (samples16kMono.IsEmpty)
+        {
+            return [];
+        }
+
+        NamedPipeServerStream? pipe = _pipe;
+        CancellationTokenSource? sessionCts = _sessionCts;
+        if (_status != CaptionPipelineStatus.Running ||
+            pipe is null ||
+            !pipe.IsConnected ||
+            sessionCts is null ||
+            sessionCts.IsCancellationRequested)
+        {
+            throw new InvalidOperationException("CaptionsWorker is not running or pipe is disconnected.");
+        }
+
+        int requestId = Interlocked.Increment(ref _nextTimedRequestId);
+        long windowOffsetMs = Math.Max(0L, (long)Math.Round(windowOffset.TotalMilliseconds));
+        byte[] payload = CaptionPipeProtocol.EncodeTimedWindowRequest(requestId, windowOffsetMs, samples16kMono.Span);
+
+        var tcs = new TaskCompletionSource<CaptionPipeTimedWindowResult>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        if (!_pendingTimedRequests.TryAdd(requestId, tcs))
+        {
+            throw new InvalidOperationException($"Duplicate TimedWindow request id {requestId}.");
+        }
+
+        using CancellationTokenRegistration callerCancelReg = ct.Register(
+            static state =>
+            {
+                var (owner, reqId, token) = ((NamedPipeSpeechTranscriber, int, CancellationToken))state!;
+                if (owner._pendingTimedRequests.TryRemove(reqId, out var pending))
+                {
+                    pending.TrySetCanceled(token);
+                }
+            },
+            (this, requestId, ct));
+
+        using CancellationTokenRegistration sessionCancelReg = sessionCts.Token.Register(
+            static state =>
+            {
+                var (owner, reqId) = ((NamedPipeSpeechTranscriber, int))state!;
+                if (owner._pendingTimedRequests.TryRemove(reqId, out var pending))
+                {
+                    pending.TrySetException(
+                        new IOException("CaptionsWorker disconnected before completing timed window request."));
+                }
+            },
+            (this, requestId));
+
+        bool sent = false;
+        try
+        {
+            using var linkedSendCts = CancellationTokenSource.CreateLinkedTokenSource(ct, sessionCts.Token);
+            Interlocked.Increment(ref _inFlightChunks);
+            TouchActivity();
+            await SendFrameLockedAsync(pipe, CaptionPipeMessageType.TimedWindowRequest, payload, linkedSendCts.Token)
+                .ConfigureAwait(false);
+            sent = true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            if (!sent)
+            {
+                DecrementInFlight();
+            }
+
+            _pendingTimedRequests.TryRemove(requestId, out _);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            if (!sent)
+            {
+                DecrementInFlight();
+            }
+
+            _pendingTimedRequests.TryRemove(requestId, out _);
+            throw new IOException("CaptionsWorker stopped before timed window request could be sent.");
+        }
+        catch (Exception ex)
+        {
+            if (!sent)
+            {
+                DecrementInFlight();
+            }
+
+            _pendingTimedRequests.TryRemove(requestId, out _);
+            ReportSessionFault($"Failed sending timed window request to CaptionsWorker: {ex.Message}");
+            throw new IOException($"Failed sending timed window request to CaptionsWorker: {ex.Message}", ex);
+        }
+
+        CaptionPipeTimedWindowResult result = await tcs.Task.ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(result.Error))
+        {
+            throw new InvalidOperationException($"CaptionsWorker timed window transcription failed: {result.Error}");
+        }
+
+        if (result.Entries.Count == 0)
+        {
+            return [];
+        }
+
+        var entries = new List<TimedCaptionEntry>(result.Entries.Count);
+        for (int i = 0; i < result.Entries.Count; i++)
+        {
+            CaptionPipeTimedEntry raw = result.Entries[i];
+            string text = (raw.Text ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(text))
+            {
+                continue;
+            }
+
+            long startMs = Math.Max(0L, raw.StartMs);
+            long endMs = raw.EndMs > startMs ? raw.EndMs : startMs + 500L;
+            entries.Add(new TimedCaptionEntry(
+                TimeSpan.FromMilliseconds(startMs),
+                TimeSpan.FromMilliseconds(endMs),
+                text));
+        }
+
+        return entries;
+    }
+
     private async Task ReadLoopAsync(NamedPipeServerStream pipe, CancellationToken ct)
     {
         try
@@ -366,6 +508,18 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
                         catch (Exception ex)
                         {
                             _logger.Warn("Captions", $"Error in SegmentReceived listener: {ex.Message}");
+                        }
+
+                        break;
+                    }
+
+                    case CaptionPipeMessageType.TimedWindowResult:
+                    {
+                        DecrementInFlight();
+                        CaptionPipeTimedWindowResult timedResult = CaptionPipeProtocol.DecodeTimedWindowResult(frame.Payload);
+                        if (_pendingTimedRequests.TryRemove(timedResult.RequestId, out var pendingTcs))
+                        {
+                            pendingTcs.TrySetResult(timedResult);
                         }
 
                         break;
@@ -455,6 +609,8 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
         _lastError = reason;
         _logger.Warn("Captions", reason);
 
+        FailAllPendingTimedRequests(new IOException(reason));
+
         try
         {
             _sessionCts?.Cancel();
@@ -465,6 +621,17 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
         }
 
         SetStatus(CaptionPipelineStatus.Faulted);
+    }
+
+    private void FailAllPendingTimedRequests(Exception exception)
+    {
+        foreach (int requestId in _pendingTimedRequests.Keys)
+        {
+            if (_pendingTimedRequests.TryRemove(requestId, out var pending))
+            {
+                pending.TrySetException(exception);
+            }
+        }
     }
 
     private async Task StopInternalAsync()
@@ -486,6 +653,7 @@ public sealed class NamedPipeSpeechTranscriber : ISegmentedSpeechTranscriber
         _stdoutDrainTask = null;
 
         _activeBackend = string.Empty;
+        FailAllPendingTimedRequests(new IOException("CaptionsWorker session stopped."));
 
         if (pipe is not null && pipe.IsConnected)
         {
